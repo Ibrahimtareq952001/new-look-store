@@ -1,12 +1,12 @@
 /**
- * Waits until Postgres, Redis and MinIO answer, retrying for up to `timeoutMs`.
+ * Waits until Postgres, Redis and the S3 store (SeaweedFS) answer, retrying for up to `timeoutMs`.
  * Used by `pnpm test:infra`, CI, and the README's first-run check.
  */
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { Redis } from 'ioredis';
 
-export type InfraService = 'postgres' | 'redis' | 'minio';
+export type InfraService = 'postgres' | 'redis' | 's3';
 
 export class InfraNotReadyError extends Error {
   constructor(
@@ -47,9 +47,10 @@ async function checkRedis(url: string): Promise<void> {
   }
 }
 
-async function checkMinio(endpoint: string): Promise<void> {
-  const res = await fetch(new URL('/minio/health/live', endpoint), { signal: AbortSignal.timeout(2000) });
-  if (!res.ok) throw new Error(`health returned ${res.status}`);
+// Any S3 reply counts as up: an unsigned request gets 403 from a live server.
+async function checkS3(endpoint: string): Promise<void> {
+  const res = await fetch(endpoint, { signal: AbortSignal.timeout(2000) });
+  if (res.status >= 500) throw new Error(`S3 returned ${res.status}`);
 }
 
 async function retry(service: InfraService, check: () => Promise<void>, deadline: number): Promise<true> {
@@ -68,22 +69,22 @@ async function retry(service: InfraService, check: () => Promise<void>, deadline
 
 export async function waitForInfra(
   opts: WaitOptions = {},
-): Promise<{ postgres: true; redis: true; minio: true }> {
+): Promise<{ postgres: true; redis: true; s3: true }> {
   const deadline = Date.now() + (opts.timeoutMs ?? 30_000);
   const postgresUrl =
     opts.postgresUrl ?? process.env.DATABASE_URL ?? 'postgresql://newlook:newlook@localhost:5432/newlook';
   const redisUrl = opts.redisUrl ?? process.env.REDIS_URL ?? 'redis://localhost:6379';
-  const s3Endpoint = opts.s3Endpoint ?? process.env.S3_ENDPOINT ?? 'http://localhost:9000';
+  const s3Endpoint = opts.s3Endpoint ?? process.env.S3_ENDPOINT ?? 'http://localhost:8333';
   // In order, so the error names the first service that is down.
   const postgres = await retry('postgres', () => checkPostgres(postgresUrl), deadline);
   const redis = await retry('redis', () => checkRedis(redisUrl), deadline);
-  const minio = await retry('minio', () => checkMinio(s3Endpoint), deadline);
-  return { postgres, redis, minio };
+  const s3 = await retry('s3', () => checkS3(s3Endpoint), deadline);
+  return { postgres, redis, s3 };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   waitForInfra()
-    .then(() => console.log('infra ready: postgres, redis, minio'))
+    .then(() => console.log('infra ready: postgres, redis, s3'))
     .catch((e: Error) => {
       console.error(e.message);
       process.exit(1);

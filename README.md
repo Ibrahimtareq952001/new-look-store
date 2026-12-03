@@ -10,7 +10,7 @@ Website and admin for **New Look**, a menswear shop in Hanoville, Agami, Alexand
 | Domain logic           | `packages/core`: sizes, product codes, passwords (pure TypeScript)                                |
 | Data                   | PostgreSQL 16, Drizzle ORM, SQL migrations (`packages/db`)                                        |
 | Sessions and limits    | Redis 7                                                                                           |
-| Files                  | MinIO (S3 API)                                                                                    |
+| Files                  | SeaweedFS (S3 API)                                                                                |
 | Background jobs and AI | `apps/worker` (Node, P6), `services/ai` (Python, FastAPI, P6)                                     |
 | Edge                   | Caddy (automatic HTTPS)                                                                           |
 | Quality                | Vitest, Playwright (mobile), ESLint, a logical-CSS check, GitHub Actions                          |
@@ -34,9 +34,10 @@ You need Docker, Node 22 and pnpm 10 (`corepack enable`).
 
 ```bash
 cp .env.example .env           # then set OWNER_USERNAME, OWNER_PASSWORD, WHATSAPP_NUMBER
-docker compose up -d           # postgres, redis, minio
+docker compose up -d           # postgres, redis, seaweedfs
 pnpm install
-pnpm test:infra                # checks that the three services answer
+pnpm s3:init                   # creates the buckets (safe to re-run)
+pnpm test:infra                # checks the three services, and S3 read/write/public access
 pnpm db:migrate
 pnpm db:seed                   # size systems, product types, shop settings, your owner account
 pnpm dev

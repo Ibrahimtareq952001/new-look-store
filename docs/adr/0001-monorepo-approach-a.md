@@ -9,7 +9,7 @@ New Look is one shop: a public bilingual catalog, a small admin for the family, 
 
 ## Options
 
-1. **Monorepo with clear services (chosen).** Next.js for site + admin, a Node worker for background jobs, a Python service for AI, Postgres, Redis, MinIO, all in Docker Compose behind Caddy.
+1. **Monorepo with clear services (chosen).** Next.js for site + admin, a Node worker for background jobs, a Python service for AI, Postgres, Redis, MinIO (replaced by SeaweedFS, see ADR 0004), all in Docker Compose behind Caddy.
 2. Separate frontend and backend (Next.js + React SPA + NestJS API). More "enterprise", twice the work and hard to justify for one shop.
 3. A ready CMS (Payload, Medusa). Fastest, but its admin is too complex for the shop owner and the engineering would not be ours.
 
