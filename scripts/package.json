@@ -1,0 +1,23 @@
+{
+  "name": "@newlook/scripts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests --exclude '**/*.infra.test.ts'",
+    "test:infra": "vitest run infra"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/pg": "^8.23.1",
+    "eslint": "^10.16.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "ioredis": "^6.1.1",
+    "pg": "^8.23.1"
+  }
+}

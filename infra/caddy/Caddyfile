@@ -1,0 +1,5 @@
+# HTTPS is automatic once SITE_DOMAIN is a real domain (P8).
+{$SITE_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:3000
+}
