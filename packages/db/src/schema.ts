@@ -1,0 +1,219 @@
+/**
+ * New Look database schema (design doc §7, plus sessions and login attempts for auth).
+ * Arabic fields are required; English fields are nullable until translated (§9 c).
+ */
+import { relations, sql } from 'drizzle-orm';
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+const id = () => uuid('id').primaryKey().defaultRandom();
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+
+export const sizeKind = pgEnum('size_kind', ['letters', 'numbers']);
+export const occasion = pgEnum('occasion', ['WEDDINGS', 'WORK', 'CASUAL', 'WINTER']);
+export const translationStatus = pgEnum('translation_status', ['COMPLETE', 'MISSING', 'STALE']);
+export const imageStatus = pgEnum('image_status', ['PENDING', 'PROCESSING', 'READY', 'FAILED']);
+export const role = pgEnum('role', ['OWNER', 'EDITOR']);
+
+/** Size systems are data, editable in the admin (letters S–4XL, numbers 30–54, …). */
+export const sizeSystems = pgTable('size_systems', {
+  id: id(),
+  key: text('key').notNull().unique(),
+  nameAr: text('name_ar').notNull(),
+  nameEn: text('name_en').notNull(),
+  kind: sizeKind('kind').notNull(),
+  values: text('values').array().notNull(),
+});
+
+/** Shirt, blazer, …: each has a default size system and range, filled in when chosen. */
+export const productTypes = pgTable('product_types', {
+  id: id(),
+  key: text('key').notNull().unique(),
+  nameAr: text('name_ar').notNull(),
+  nameEn: text('name_en').notNull(),
+  sizeSystemId: uuid('size_system_id')
+    .notNull()
+    .references(() => sizeSystems.id),
+  defaultFrom: text('default_from').notNull(),
+  defaultTo: text('default_to').notNull(),
+});
+
+export const products = pgTable(
+  'products',
+  {
+    id: id(),
+    // NL-0001…: from product_code_seq via next_product_code() (see migration 0000).
+    code: text('code')
+      .notNull()
+      .unique()
+      .default(sql`next_product_code()`),
+    nameAr: text('name_ar').notNull(),
+    nameEn: text('name_en'),
+    descriptionAr: text('description_ar'),
+    descriptionEn: text('description_en'),
+    materialAr: text('material_ar'),
+    materialEn: text('material_en'),
+    typeId: uuid('type_id')
+      .notNull()
+      .references(() => productTypes.id),
+    occasions: occasion('occasions')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    /** Whole Egyptian pounds. Null shows "اسأل عن السعر". */
+    price: integer('price'),
+    isNew: boolean('is_new').notNull().default(true),
+    isVisible: boolean('is_visible').notNull().default(true),
+    sizeSystemId: uuid('size_system_id')
+      .notNull()
+      .references(() => sizeSystems.id),
+    rangeFrom: text('range_from').notNull(),
+    rangeTo: text('range_to').notNull(),
+    translationStatus: translationStatus('translation_status').notNull().default('MISSING'),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [index('products_visible_new_idx').on(t.isVisible, t.createdAt)],
+);
+
+/** One colour of a product, with its ordered photos (first = cover). */
+export const variants = pgTable('variants', {
+  id: id(),
+  productId: uuid('product_id')
+    .notNull()
+    .references(() => products.id, { onDelete: 'cascade' }),
+  colorNameAr: text('color_name_ar').notNull(),
+  colorNameEn: text('color_name_en'),
+  colorHex: text('color_hex').notNull(),
+  position: integer('position').notNull().default(0),
+});
+
+export const variantSizes = pgTable(
+  'variant_sizes',
+  {
+    id: id(),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => variants.id, { onDelete: 'cascade' }),
+    size: text('size').notNull(),
+    available: boolean('available').notNull().default(true),
+    /** Reserved for stock tracking after launch; unused now. */
+    quantity: integer('quantity'),
+  },
+  (t) => [uniqueIndex('variant_sizes_variant_size_uq').on(t.variantId, t.size)],
+);
+
+export const productImages = pgTable('product_images', {
+  id: id(),
+  variantId: uuid('variant_id')
+    .notNull()
+    .references(() => variants.id, { onDelete: 'cascade' }),
+  originalKey: text('original_key').notNull(),
+  processedKey: text('processed_key'),
+  position: integer('position').notNull().default(0),
+  status: imageStatus('status').notNull().default('PENDING'),
+  /** True when the family chose the original over the processed photo. */
+  useOriginal: boolean('use_original').notNull().default(false),
+  createdAt: createdAt(),
+});
+
+/** Single row (id = 1). */
+export const shopSettings = pgTable('shop_settings', {
+  id: integer('id').primaryKey().default(1),
+  whatsappNumber: text('whatsapp_number').notNull(),
+  addressAr: text('address_ar').notNull(),
+  addressEn: text('address_en').notNull(),
+  mapsUrl: text('maps_url'),
+  openingHours: jsonb('opening_hours').$type<OpeningHours>().notNull(),
+  timezone: text('timezone').notNull().default('Africa/Cairo'),
+  sitePublic: boolean('site_public').notNull().default(false),
+});
+
+export type OpeningHours = { daily: { open: string; close: string } };
+
+export const users = pgTable('users', {
+  id: id(),
+  email: text('email').notNull().unique(),
+  name: text('name').notNull(),
+  passwordHash: text('password_hash').notNull(),
+  role: role('role').notNull().default('EDITOR'),
+  createdAt: createdAt(),
+});
+
+/** id = SHA-256 of the session token; the token itself is never stored. */
+export const sessions = pgTable('sessions', {
+  id: text('id').primaryKey(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  userAgent: text('user_agent'),
+  createdAt: createdAt(),
+});
+
+export const loginAttempts = pgTable(
+  'login_attempts',
+  {
+    id: id(),
+    emailOrIp: text('email_or_ip').notNull(),
+    succeeded: boolean('succeeded').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('login_attempts_key_time_idx').on(t.emailOrIp, t.createdAt)],
+);
+
+/** "زبون جه من النت" button. */
+export const walkInLogs = pgTable('walk_in_logs', {
+  id: id(),
+  createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+});
+
+export const auditLogs = pgTable('audit_logs', {
+  id: id(),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+  action: text('action').notNull(),
+  entity: text('entity').notNull(),
+  entityId: text('entity_id').notNull(),
+  diff: jsonb('diff')
+    .notNull()
+    .default(sql`'{}'::jsonb`),
+  createdAt: createdAt(),
+});
+
+// ── relations (for db.query.*.findMany({ with })) ──
+export const productsRelations = relations(products, ({ one, many }) => ({
+  type: one(productTypes, { fields: [products.typeId], references: [productTypes.id] }),
+  sizeSystem: one(sizeSystems, { fields: [products.sizeSystemId], references: [sizeSystems.id] }),
+  variants: many(variants),
+}));
+export const variantsRelations = relations(variants, ({ one, many }) => ({
+  product: one(products, { fields: [variants.productId], references: [products.id] }),
+  sizes: many(variantSizes),
+  images: many(productImages),
+}));
+export const variantSizesRelations = relations(variantSizes, ({ one }) => ({
+  variant: one(variants, { fields: [variantSizes.variantId], references: [variants.id] }),
+}));
+export const productImagesRelations = relations(productImages, ({ one }) => ({
+  variant: one(variants, { fields: [productImages.variantId], references: [variants.id] }),
+}));
+export const productTypesRelations = relations(productTypes, ({ one }) => ({
+  sizeSystem: one(sizeSystems, { fields: [productTypes.sizeSystemId], references: [sizeSystems.id] }),
+}));
+export const sessionsRelations = relations(sessions, ({ one }) => ({
+  user: one(users, { fields: [sessions.userId], references: [users.id] }),
+}));
