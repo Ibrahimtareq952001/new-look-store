@@ -1,2 +1,3 @@
-# new-look-store
-Luxury Men's Clothing E-Commerce Store - Full-featured MEAN application with payment integration, admin dashboard, and real-time features
+# New Look
+
+Website and admin for New Look, a menswear shop in Hanoville, Alexandria. Full README comes in P3.8.

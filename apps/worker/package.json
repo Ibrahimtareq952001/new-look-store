@@ -1,0 +1,16 @@
+{
+  "name": "@newlook/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit",
+    "test": "echo 'worker: no tests until P6'"
+  },
+  "devDependencies": {
+    "eslint": "^10.16.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
