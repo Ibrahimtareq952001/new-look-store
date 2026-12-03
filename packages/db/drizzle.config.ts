@@ -4,6 +4,6 @@ export default defineConfig({
   dialect: 'postgresql',
   schema: './src/schema.ts',
   out: './migrations',
-  dbCredentials: { url: process.env.DATABASE_URL ?? 'postgresql://newlook:newlook@localhost:5432/newlook' },
+  dbCredentials: { url: process.env.DATABASE_URL ?? 'postgresql://newlook:newlook@localhost:5433/newlook' },
   strict: true,
 });

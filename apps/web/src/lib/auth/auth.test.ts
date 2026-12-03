@@ -16,7 +16,7 @@ let editorId: string;
 
 beforeAll(async () => {
   t = await createTestDb();
-  redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', { keyPrefix: prefix });
+  redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6380', { keyPrefix: prefix });
   const [o] = await t.db
     .insert(users)
     .values({
