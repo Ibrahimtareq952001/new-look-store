@@ -7,7 +7,7 @@
     "lint": "eslint . && tsx check-logical-css.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests --exclude '**/*.infra.test.ts'",
-    "test:infra": "vitest run infra",
+    "test:infra": "node --env-file-if-exists=../.env ./node_modules/vitest/vitest.mjs run infra",
     "gen:tokens": "tsx gen-tokens.ts"
   },
   "devDependencies": {

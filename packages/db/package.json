@@ -15,9 +15,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "generate": "drizzle-kit generate",
-    "migrate": "tsx src/cli/migrate.ts",
+    "migrate": "tsx --env-file-if-exists=../../.env src/cli/migrate.ts",
     "studio": "drizzle-kit studio",
-    "seed": "tsx src/cli/seed.ts"
+    "seed": "tsx --env-file-if-exists=../../.env src/cli/seed.ts"
   },
   "dependencies": {
     "@newlook/core": "workspace:*",
