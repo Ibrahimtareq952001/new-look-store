@@ -1,0 +1,41 @@
+/* Generated from brand/tokens.json by scripts/gen-tokens.ts. Do not edit. */
+:root {
+  --color-charcoal: #1c1c1c;
+  --color-charcoal-2: #262626;
+  --color-ink: #1c1c1c;
+  --color-offwhite: #f3f1ec;
+  --color-crimson: #c8102e;
+  --color-crimson-light: #f05a70;
+  --color-crimson-dark: #a00c24;
+  --color-product-bg: #ecebe8;
+  --color-muted-on-dark: #a8a6a1;
+  --color-muted-on-light: #5e5c58;
+  --color-line-dark: #3a3a3a;
+  --color-line-light: #d6d3cc;
+  --color-success: #276b43;
+  --color-danger: #b3261e;
+  --color-soldout: #6e6c68;
+  --color-whatsapp: #1f7a4d;
+  --font-ar-display: 'Amiri', serif;
+  --font-ar-body: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --font-en-display: 'Playfair Display', Georgia, serif;
+  --font-en-body: 'IBM Plex Sans', system-ui, sans-serif;
+  --space-0: 0px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+  --space-10: 128px;
+  --radius-none: 0px;
+  --radius-sm: 2px;
+  --radius-md: 6px;
+  --radius-pill: 999px;
+  --touch-min: 48px;
+  --touch-admin-min: 56px;
+  --layout-max: 1280px;
+}

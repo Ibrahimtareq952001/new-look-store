@@ -1,0 +1,13 @@
+{
+  "meta": {
+    "title": "New Look · Fine Menswear",
+    "description": "Fine menswear in Hanoville, Agami, Alexandria. Expertise since 1986."
+  },
+  "home": { "tagline": "Fine Menswear", "since": "Expertise since 1986" },
+  "notFound": {
+    "title": "This hanger is empty",
+    "body": "The page you’re looking for isn’t here. The piece may have sold, or the link may have changed.",
+    "home": "Home"
+  },
+  "nav": { "switchLanguage": "عربي" }
+}

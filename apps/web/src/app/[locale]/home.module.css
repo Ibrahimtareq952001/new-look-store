@@ -1,0 +1,34 @@
+.main {
+  min-block-size: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  text-align: center;
+}
+.logo {
+  display: block;
+  inline-size: min(280px, 80vw);
+  block-size: auto;
+}
+.tagline {
+  margin: 0;
+  font-size: 40px;
+  font-weight: 700;
+}
+.since {
+  margin: 0;
+  color: var(--color-muted-on-dark);
+}
+.switch {
+  margin-block-start: var(--space-5);
+  min-block-size: var(--touch-min);
+  padding-inline: var(--space-4);
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-line-dark);
+  color: var(--color-offwhite);
+  text-decoration: none;
+}
