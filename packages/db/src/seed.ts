@@ -8,7 +8,7 @@ import type { Db } from './client';
 
 export type SeedEnv = {
   whatsappNumber: string;
-  ownerEmail: string;
+  ownerUsername: string;
   ownerPassword: string;
   hashPassword: (plain: string) => Promise<string>;
 };
@@ -84,11 +84,11 @@ export async function seed(db: Db, env: SeedEnv): Promise<void> {
     await tx
       .insert(users)
       .values({
-        email: env.ownerEmail.trim().toLowerCase(),
+        username: env.ownerUsername.trim().toLowerCase(),
         name: 'إبراهيم',
         passwordHash: await env.hashPassword(env.ownerPassword),
         role: 'OWNER',
       })
-      .onConflictDoNothing({ target: users.email });
+      .onConflictDoNothing({ target: users.username });
   });
 }

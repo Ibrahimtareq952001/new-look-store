@@ -1,5 +1,5 @@
 {
-  "id": "cb08effe-f878-4e34-a403-a85e90ffb7e6",
+  "id": "66878096-6e9c-4385-9207-f35fc66bfa65",
   "prevId": "72afe70f-9dd2-4cd4-be16-01a34298c89c",
   "version": "7",
   "dialect": "postgresql",
@@ -83,8 +83,8 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "email_or_ip": {
-          "name": "email_or_ip",
+        "key": {
+          "name": "key",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -108,7 +108,7 @@
           "name": "login_attempts_key_time_idx",
           "columns": [
             {
-              "expression": "email_or_ip",
+              "expression": "key",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -652,8 +652,8 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
-        "email": {
-          "name": "email",
+        "username": {
+          "name": "username",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -690,10 +690,10 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "users_email_unique": {
-          "name": "users_email_unique",
+        "users_username_unique": {
+          "name": "users_username_unique",
           "nullsNotDistinct": false,
-          "columns": ["email"]
+          "columns": ["username"]
         }
       },
       "policies": {},

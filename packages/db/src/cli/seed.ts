@@ -11,7 +11,7 @@ function required(name: string): string {
 const { db, pool } = createDb();
 await seed(db, {
   whatsappNumber: required('WHATSAPP_NUMBER'),
-  ownerEmail: required('OWNER_EMAIL'),
+  ownerUsername: required('OWNER_USERNAME'),
   ownerPassword: required('OWNER_PASSWORD'),
   hashPassword,
 });

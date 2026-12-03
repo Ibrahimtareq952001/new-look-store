@@ -15,7 +15,7 @@ CREATE TABLE "audit_logs" (
 --> statement-breakpoint
 CREATE TABLE "login_attempts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"email_or_ip" text NOT NULL,
+	"key" text NOT NULL,
 	"succeeded" boolean NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -96,12 +96,12 @@ CREATE TABLE "size_systems" (
 --> statement-breakpoint
 CREATE TABLE "users" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"email" text NOT NULL,
+	"username" text NOT NULL,
 	"name" text NOT NULL,
 	"password_hash" text NOT NULL,
 	"role" "role" DEFAULT 'EDITOR' NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "users_email_unique" UNIQUE("email")
+	CONSTRAINT "users_username_unique" UNIQUE("username")
 );
 --> statement-breakpoint
 CREATE TABLE "variant_sizes" (
@@ -136,6 +136,6 @@ ALTER TABLE "sessions" ADD CONSTRAINT "sessions_user_id_users_id_fk" FOREIGN KEY
 ALTER TABLE "variant_sizes" ADD CONSTRAINT "variant_sizes_variant_id_variants_id_fk" FOREIGN KEY ("variant_id") REFERENCES "public"."variants"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "variants" ADD CONSTRAINT "variants_product_id_products_id_fk" FOREIGN KEY ("product_id") REFERENCES "public"."products"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "walk_in_logs" ADD CONSTRAINT "walk_in_logs_created_by_id_users_id_fk" FOREIGN KEY ("created_by_id") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "login_attempts_key_time_idx" ON "login_attempts" USING btree ("email_or_ip","created_at");--> statement-breakpoint
+CREATE INDEX "login_attempts_key_time_idx" ON "login_attempts" USING btree ("key","created_at");--> statement-breakpoint
 CREATE INDEX "products_visible_new_idx" ON "products" USING btree ("is_visible","created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "variant_sizes_variant_size_uq" ON "variant_sizes" USING btree ("variant_id","size");

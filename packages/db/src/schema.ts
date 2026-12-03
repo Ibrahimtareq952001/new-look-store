@@ -146,7 +146,8 @@ export type OpeningHours = { daily: { open: string; close: string } };
 
 export const users = pgTable('users', {
   id: id(),
-  email: text('email').notNull().unique(),
+  /** Login name, lowercase (e.g. tarek). The frozen login screen asks for a username, not an email. */
+  username: text('username').notNull().unique(),
   name: text('name').notNull(),
   passwordHash: text('password_hash').notNull(),
   role: role('role').notNull().default('EDITOR'),
@@ -168,11 +169,11 @@ export const loginAttempts = pgTable(
   'login_attempts',
   {
     id: id(),
-    emailOrIp: text('email_or_ip').notNull(),
+    key: text('key').notNull(),
     succeeded: boolean('succeeded').notNull(),
     createdAt: createdAt(),
   },
-  (t) => [index('login_attempts_key_time_idx').on(t.emailOrIp, t.createdAt)],
+  (t) => [index('login_attempts_key_time_idx').on(t.key, t.createdAt)],
 );
 
 /** "زبون جه من النت" button. */

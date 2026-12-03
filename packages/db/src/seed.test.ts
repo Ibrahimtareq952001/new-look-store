@@ -5,7 +5,7 @@ import { productTypes, sizeSystems, shopSettings, users } from './schema';
 
 const env: SeedEnv = {
   whatsappNumber: '201234567890',
-  ownerEmail: 'ibrahim@example.com',
+  ownerUsername: 'ibrahim',
   ownerPassword: 'not-a-real-password',
   hashPassword: async (p) => `hashed:${p}`,
 };
