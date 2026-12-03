@@ -11,7 +11,10 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "format": "prettier --write .",
-    "test:infra": "pnpm --filter @newlook/scripts test:infra"
+    "test:infra": "pnpm --filter @newlook/scripts test:infra",
+    "db:migrate": "pnpm --filter @newlook/db migrate",
+    "db:seed": "pnpm --filter @newlook/db seed",
+    "db:generate": "pnpm --filter @newlook/db generate"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
