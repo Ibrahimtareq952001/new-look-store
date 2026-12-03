@@ -1,12 +1,14 @@
 /**
  * Username + password login. Wrong user and wrong password get the same answer.
- * Failures are limited per username and per IP (Review Focus 4), and every try is logged.
+ * Every attempt is reserved against the per-username and per-IP limits before the
+ * password is checked (Review Focus 4), and every attempt is logged.
  */
+import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { verifyPassword } from '@newlook/core';
+import { hashPassword, verifyPassword } from '@newlook/core';
 import { users, loginAttempts, type Db } from '@newlook/db';
-import { checkLoginAllowed, recordFailure, clearFailures } from './rate-limit';
+import { reserveAttempt, clearFailures } from './rate-limit';
 import { createSession } from './session';
 
 export type LoginContext = { db: Db; redis: Redis; ip: string; userAgent?: string };
@@ -16,28 +18,29 @@ export type LoginResult =
   | { ok: false; reason: 'invalid' }
   | { ok: false; reason: 'locked'; retryAfterSec: number };
 
-// Verifying against a real-looking hash keeps "unknown user" as slow as "wrong password".
-const DUMMY_HASH =
-  '$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$J0R0iCz6cOYQ1sZ5bU0x0m6h0yUuQe3nqv9b8mV2N2c';
+// Checking an unknown user against a real hash (same parameters as every stored one)
+// keeps "no such user" as slow as "wrong password".
+let dummyHash: Promise<string> | undefined;
+const getDummyHash = () => (dummyHash ??= hashPassword(randomBytes(16).toString('hex')));
 
 export async function login(ctx: LoginContext, input: LoginInput): Promise<LoginResult> {
-  const username = input.username.trim().toLowerCase();
+  const username = input.username.trim().toLowerCase().slice(0, 64);
   const keys = [`user:${username}`, `ip:${ctx.ip}`];
+  const audit = (succeeded: boolean) =>
+    ctx.db.insert(loginAttempts).values({ key: `${username}|${ctx.ip}`.slice(0, 200), succeeded });
 
-  for (const key of keys) {
-    const r = await checkLoginAllowed(ctx.redis, key);
-    if (!r.allowed) return { ok: false, reason: 'locked', retryAfterSec: r.retryAfterSec ?? 0 };
+  const reservations = await Promise.all(keys.map((key) => reserveAttempt(ctx.redis, key)));
+  const blocked = reservations.find((r) => !r.allowed);
+  if (blocked) {
+    await audit(false);
+    return { ok: false, reason: 'locked', retryAfterSec: blocked.retryAfterSec ?? 0 };
   }
 
   const [user] = await ctx.db.select().from(users).where(eq(users.username, username)).limit(1);
-  const ok = await verifyPassword(user?.passwordHash ?? DUMMY_HASH, input.password);
+  const ok = await verifyPassword(user?.passwordHash ?? (await getDummyHash()), input.password);
+  await audit(Boolean(user && ok));
 
-  await ctx.db.insert(loginAttempts).values({ key: `${username}|${ctx.ip}`, succeeded: Boolean(user && ok) });
-
-  if (!user || !ok) {
-    await Promise.all(keys.map((key) => recordFailure(ctx.redis, key)));
-    return { ok: false, reason: 'invalid' };
-  }
+  if (!user || !ok) return { ok: false, reason: 'invalid' };
   await Promise.all(keys.map((key) => clearFailures(ctx.redis, key)));
   const session = await createSession(ctx.db, user.id, ctx.userAgent);
   return { ok: true, ...session, remember: input.remember };

@@ -2,6 +2,7 @@
  * Waits until Postgres, Redis and MinIO answer, retrying for up to `timeoutMs`.
  * Used by `pnpm test:infra`, CI, and the README's first-run check.
  */
+import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { Redis } from 'ioredis';
 
@@ -80,7 +81,7 @@ export async function waitForInfra(
   return { postgres, redis, minio };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   waitForInfra()
     .then(() => console.log('infra ready: postgres, redis, minio'))
     .catch((e: Error) => {

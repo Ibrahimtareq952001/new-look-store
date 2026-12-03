@@ -2,10 +2,12 @@
  * RTL and LTR share every component (design §12), so CSS must use logical properties
  * (margin-inline-start, not margin-left). Fails CI on physical left/right in apps/web/src.
  */
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-const PROPERTY = /(?:^|[;{\s])((?:margin|padding|border)-(?:left|right)(?:-[a-z]+)?|left|right)\s*:/g;
+const PROPERTY =
+  /(?:^|[;{\s])((?:margin|padding|border)-(?:left|right)(?:-[a-z]+)?|border-(?:top|bottom)-(?:left|right)-radius|left|right)\s*:/g;
 const VALUE = /(?:^|[;{\s])(text-align|float|clear)\s*:\s*(left|right)\b/g;
 
 export type Finding = { property: string; line: number };
@@ -28,8 +30,8 @@ function* cssFiles(dir: string): Generator<string> {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../apps/web/src');
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../apps/web/src');
   let bad = 0;
   for (const file of cssFiles(root)) {
     for (const f of findPhysicalProperties(readFileSync(file, 'utf8'))) {

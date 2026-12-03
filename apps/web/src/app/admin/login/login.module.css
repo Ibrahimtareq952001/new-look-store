@@ -52,7 +52,7 @@
 .input {
   block-size: 54px;
   border: 1px solid var(--color-line-light, #d6d3cc);
-  background: #fff;
+  background: var(--color-surface);
   padding-inline: 14px;
   font: inherit;
   font-size: 17px;
@@ -77,7 +77,7 @@
   margin: 0;
   padding: 10px 14px;
   border-inline-start: 4px solid var(--color-danger, #b3261e);
-  background: #fff;
+  background: var(--color-surface);
   color: var(--color-danger, #b3261e);
   font-size: 15px;
 }

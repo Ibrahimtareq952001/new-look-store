@@ -53,6 +53,9 @@ importers:
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+      ioredis:
+        specifier: ^6.1.1
+        version: 6.1.1
       next:
         specifier: 16.5.0
         version: 16.5.0(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -93,9 +96,6 @@ importers:
       eslint-config-next:
         specifier: 16.5.0
         version: 16.5.0(@typescript-eslint/parser@8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3))(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
-      ioredis:
-        specifier: ^6.1.1
-        version: 6.1.1
       typescript:
         specifier: ^5
         version: 5.9.3

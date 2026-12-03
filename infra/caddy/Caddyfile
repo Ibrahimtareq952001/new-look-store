@@ -1,5 +1,10 @@
 # HTTPS is automatic once SITE_DOMAIN is a real domain (P8).
+# The web container is never published directly: Caddy is the only way in, and it
+# sets X-Real-IP to the connecting address, which the login rate limit trusts.
 {$SITE_DOMAIN} {
 	encode zstd gzip
-	reverse_proxy web:3000
+	reverse_proxy web:3000 {
+		header_up X-Real-IP {remote_host}
+		header_up -X-Forwarded-For
+	}
 }

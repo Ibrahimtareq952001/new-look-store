@@ -1,12 +1,13 @@
 /** Server-side helpers for pages and actions under /admin. */
 import 'server-only';
 import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
+import { forbidden, redirect } from 'next/navigation';
 import { getDb } from '@/lib/server/clients';
 import { validateSession, type SessionUser } from './session';
-import { assertRole, type Role } from './roles';
+import { decideAccess, type Role } from './roles';
+import { SESSION_COOKIE } from './cookie';
 
-export const SESSION_COOKIE = 'nl_session';
+export { SESSION_COOKIE };
 
 export async function getCurrentUser(): Promise<SessionUser | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
@@ -15,16 +16,15 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
   return s?.user ?? null;
 }
 
-/** For admin pages: no session → login screen. */
-export async function requireUser(): Promise<SessionUser> {
-  const user = await getCurrentUser();
-  if (!user) redirect('/admin/login');
-  return user;
+/**
+ * For admin pages and actions: no session → login screen; role too low → 403.
+ * EDITOR means "any logged-in family member".
+ */
+export async function requireRole(role: Role): Promise<SessionUser> {
+  const access = decideAccess(await getCurrentUser(), role);
+  if (access === 'login') redirect('/admin/login');
+  if (access === 'forbidden') forbidden();
+  return access;
 }
 
-/** For admin actions: throws ForbiddenError (403) when the role is not enough. */
-export async function requireRole(role: Role): Promise<SessionUser> {
-  const user = await requireUser();
-  assertRole(user, role);
-  return user;
-}
+export const requireUser = () => requireRole('EDITOR');

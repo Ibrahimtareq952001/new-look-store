@@ -22,6 +22,8 @@ describe('normalizeSize', () => {
     expect(normalizeSize('۴۲', NUMBERS)).toBe('42');
     expect(normalizeSize('٤XL', LETTERS)).toBe('4XL');
     expect(normalizeSize('٤ XL', LETTERS)).toBe('4XL');
+    expect(normalizeSize('٤\u200FXL', LETTERS)).toBe('4XL');
+    expect(normalizeSize('\u061C٤٢', NUMBERS)).toBe('42');
   });
   test('unknown sizes are rejected, never stored (Review Focus 2)', () => {
     for (const bad of ['5XL', 'XS', '', '   ', 'large']) {

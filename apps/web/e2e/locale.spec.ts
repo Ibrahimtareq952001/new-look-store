@@ -44,3 +44,10 @@ test('hreflang links and noindex while the site is hidden', async ({ page }) => 
   expect(hreflangs).toEqual(['ar', 'en', 'x-default']);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
 });
+
+test('a 404 outside the locale routes still has lang and dir', async ({ page }) => {
+  const res = await page.goto('/wp-login.php');
+  expect(res?.status()).toBe(404);
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+});

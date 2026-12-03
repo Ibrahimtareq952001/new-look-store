@@ -2,6 +2,7 @@
  * brand/tokens.json → apps/web/src/styles/tokens.css
  * The JSON is the frozen brand (P1); the CSS is generated, never edited by hand.
  */
+import { pathToFileURL } from 'node:url';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 type TokensFile = {
@@ -33,7 +34,7 @@ export function genTokens(t: TokensFile): string {
   return `/* Generated from brand/tokens.json by scripts/gen-tokens.ts. Do not edit. */\n:root {\n${lines.join('\n')}\n}\n`;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const root = new URL('..', import.meta.url);
   const tokens = JSON.parse(readFileSync(new URL('brand/tokens.json', root), 'utf8')) as TokensFile;
   writeFileSync(new URL('apps/web/src/styles/tokens.css', root), genTokens(tokens));

@@ -1,6 +1,7 @@
 # Local and server infrastructure for New Look.
 # Dev:   docker compose up -d            (postgres, redis, minio)
-# Prod:  docker compose --profile prod up -d   (adds web + caddy)
+# Prod:  the `web` service and its Dockerfile come in P8 (hidden launch); until then
+#        the prod profile only has caddy, which proxies to web:3000.
 name: newlook
 
 services:

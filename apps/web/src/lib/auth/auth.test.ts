@@ -4,9 +4,9 @@ import { users, sessions } from '@newlook/db';
 import { createTestDb, type TestDb } from '@newlook/db/test-utils';
 import { eq } from 'drizzle-orm';
 import { createSession, validateSession, invalidateSession, SESSION_DAYS } from './session';
-import { checkLoginAllowed, recordFailure, clearFailures, MAX_FAILURES } from './rate-limit';
+import { reserveAttempt, clearFailures, MAX_FAILURES } from './rate-limit';
 import { login } from './login';
-import { assertRole, ForbiddenError } from './roles';
+import { assertRole, decideAccess, ForbiddenError } from './roles';
 
 let t: TestDb;
 let redis: Redis;
@@ -74,17 +74,21 @@ describe('sessions', () => {
 });
 
 describe('rate limit (Review Focus 4)', () => {
-  test(`the ${MAX_FAILURES + 1}th try within 15 minutes is refused`, async () => {
+  test(`the ${MAX_FAILURES + 1}th try within 15 minutes is refused, with a TTL`, async () => {
     const key = 'user:someone';
-    for (let i = 0; i < MAX_FAILURES; i++) {
-      expect((await checkLoginAllowed(redis, key)).allowed).toBe(true);
-      await recordFailure(redis, key);
-    }
-    const r = await checkLoginAllowed(redis, key);
+    for (let i = 0; i < MAX_FAILURES; i++) expect((await reserveAttempt(redis, key)).allowed).toBe(true);
+    const r = await reserveAttempt(redis, key);
     expect(r.allowed).toBe(false);
     expect(r.retryAfterSec).toBeGreaterThan(0);
     await clearFailures(redis, key);
-    expect((await checkLoginAllowed(redis, key)).allowed).toBe(true);
+    expect((await reserveAttempt(redis, key)).allowed).toBe(true);
+    await clearFailures(redis, key);
+  });
+
+  test('parallel attempts cannot get past the limit (review blocker 1)', async () => {
+    const results = await Promise.all(Array.from({ length: 50 }, () => reserveAttempt(redis, 'user:race')));
+    expect(results.filter((r) => r.allowed)).toHaveLength(MAX_FAILURES);
+    await clearFailures(redis, 'user:race');
   });
 });
 
@@ -103,6 +107,17 @@ describe('login', () => {
     expect(b).toEqual({ ok: false, reason: 'invalid' });
   });
 
+  test('30 parallel wrong guesses: at most 10 are checked, the rest are locked', async () => {
+    const c = { ...ctx(), ip: '10.5.5.5' };
+    const rs = await Promise.all(
+      Array.from({ length: 30 }, () =>
+        login(c, { username: 'ghost-user', password: 'guess', remember: false }),
+      ),
+    );
+    expect(rs.filter((r) => !r.ok && r.reason === 'invalid').length).toBeLessThanOrEqual(MAX_FAILURES);
+    expect(rs.filter((r) => !r.ok && r.reason === 'locked').length).toBeGreaterThanOrEqual(20);
+  });
+
   test('after too many failures even the right password waits', async () => {
     const c = { ...ctx(), ip: '10.9.9.9' };
     for (let i = 0; i < MAX_FAILURES; i++)
@@ -117,5 +132,16 @@ describe('roles', () => {
     expect(() => assertRole({ role: 'EDITOR' }, 'OWNER')).toThrow(ForbiddenError);
     expect(() => assertRole({ role: 'OWNER' }, 'EDITOR')).not.toThrow();
     expect(() => assertRole({ role: 'EDITOR' }, 'EDITOR')).not.toThrow();
+  });
+});
+
+describe('decideAccess (what requireRole does)', () => {
+  const editor = { id: 'e', name: 'طارق', role: 'EDITOR' as const };
+  const owner = { id: 'o', name: 'إبراهيم', role: 'OWNER' as const };
+  test('no session goes to login, an editor on an owner page gets 403', () => {
+    expect(decideAccess(null, 'EDITOR')).toBe('login');
+    expect(decideAccess(editor, 'OWNER')).toBe('forbidden');
+    expect(decideAccess(editor, 'EDITOR')).toBe(editor);
+    expect(decideAccess(owner, 'OWNER')).toBe(owner);
   });
 });

@@ -44,14 +44,16 @@ pnpm dev
 
 - Site: <http://localhost:3000> (Arabic) and <http://localhost:3000/en> (English).
 - Admin: <http://localhost:3000/admin/login>, with `OWNER_USERNAME` and `OWNER_PASSWORD` from `.env`.
-- To open it from your phone on the same Wi-Fi, run `pnpm --filter @newlook/web dev --hostname 0.0.0.0` and visit `http://<your-computer-ip>:3000`.
+- To open it from your phone on the same Wi-Fi, run `pnpm --filter @newlook/web dev --hostname 0.0.0.0` and visit `http://<your-computer-ip>:3000` (192.168.x.x and 10.x.x.x are allowed in `next.config.ts`).
 
 The site starts **hidden**: every page has `noindex` while `SITE_PUBLIC=false`.
+
+In production the web container is never published directly: Caddy is the only way in. It sets `X-Real-IP`, which the login rate limit trusts.
 
 ## Tests
 
 ```bash
-createdb -h localhost -U newlook newlook_test   # once
+docker compose exec postgres createdb -U newlook newlook_test   # once
 pnpm lint && pnpm typecheck && pnpm test         # unit + integration (real Postgres and Redis)
 pnpm build && pnpm --filter @newlook/web test:e2e  # Playwright, mobile viewport
 ```

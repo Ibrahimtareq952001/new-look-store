@@ -46,16 +46,21 @@ jobs:
         run: pnpm lint
       - name: Typecheck
         run: pnpm typecheck
+      - name: tokens.css matches brand/tokens.json
+        run: pnpm --filter @newlook/scripts gen:tokens && git diff --exit-code apps/web/src/styles/tokens.css
 
       - name: Create the test database
         run: psql postgresql://newlook:newlook@localhost:5432/newlook -c 'CREATE DATABASE newlook_test'
       - name: Unit and integration tests
         run: pnpm test
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: AI service tests
         working-directory: services/ai
         run: |
-          python -m pip install -q fastapi httpx pytest
+          python -m pip install -q -e '.[dev]'
           python -m pytest -q
 
       - name: Migrate and seed

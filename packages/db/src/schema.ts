@@ -90,16 +90,20 @@ export const products = pgTable(
 );
 
 /** One colour of a product, with its ordered photos (first = cover). */
-export const variants = pgTable('variants', {
-  id: id(),
-  productId: uuid('product_id')
-    .notNull()
-    .references(() => products.id, { onDelete: 'cascade' }),
-  colorNameAr: text('color_name_ar').notNull(),
-  colorNameEn: text('color_name_en'),
-  colorHex: text('color_hex').notNull(),
-  position: integer('position').notNull().default(0),
-});
+export const variants = pgTable(
+  'variants',
+  {
+    id: id(),
+    productId: uuid('product_id')
+      .notNull()
+      .references(() => products.id, { onDelete: 'cascade' }),
+    colorNameAr: text('color_name_ar').notNull(),
+    colorNameEn: text('color_name_en'),
+    colorHex: text('color_hex').notNull(),
+    position: integer('position').notNull().default(0),
+  },
+  (t) => [index('variants_product_idx').on(t.productId)],
+);
 
 export const variantSizes = pgTable(
   'variant_sizes',
@@ -155,15 +159,19 @@ export const users = pgTable('users', {
 });
 
 /** id = SHA-256 of the session token; the token itself is never stored. */
-export const sessions = pgTable('sessions', {
-  id: text('id').primaryKey(),
-  userId: uuid('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-  userAgent: text('user_agent'),
-  createdAt: createdAt(),
-});
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: text('id').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    userAgent: text('user_agent'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('sessions_user_idx').on(t.userId)],
+);
 
 export const loginAttempts = pgTable(
   'login_attempts',

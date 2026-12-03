@@ -13,3 +13,4 @@ __pycache__/
 .venv/
 apps/web/test-results/
 apps/web/playwright-report/
+dump.rdb

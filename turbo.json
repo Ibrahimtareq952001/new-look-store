@@ -3,7 +3,8 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": [".next/**", "!.next/cache/**", "dist/**"]
+      "outputs": [".next/**", "!.next/cache/**", "dist/**"],
+      "env": ["SITE_PUBLIC", "SITE_URL"]
     },
     "lint": {},
     "typecheck": {
@@ -11,6 +12,13 @@
     },
     "test": {
       "dependsOn": ["^build"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "@newlook/scripts#lint": {
+      "inputs": ["$TURBO_DEFAULT$", "../apps/web/src/**/*.css"]
     }
   },
   "globalPassThroughEnv": [
@@ -18,9 +26,9 @@
     "TEST_DATABASE_URL",
     "REDIS_URL",
     "S3_*",
-    "SESSION_SECRET",
     "OWNER_*",
     "WHATSAPP_NUMBER",
     "SITE_*"
-  ]
+  ],
+  "globalDependencies": [".env", "brand/tokens.json"]
 }

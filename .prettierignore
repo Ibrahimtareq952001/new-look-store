@@ -2,3 +2,4 @@ pnpm-lock.yaml
 .next
 dist
 coverage
+apps/web/src/styles/tokens.css

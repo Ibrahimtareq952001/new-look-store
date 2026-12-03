@@ -50,7 +50,10 @@ function asciiDigits(s: string): string {
 }
 
 export function normalizeSize(input: string, system: SizeSystemDef): string {
-  const cleaned = asciiDigits(input).replace(/\s+/g, '').toUpperCase();
+  // Arabic keyboards slip in direction marks (LRM, RLM, ALM); they are invisible, so drop them.
+  const cleaned = asciiDigits(input)
+    .replace(/[\u200E\u200F\u061C\s]+/g, '')
+    .toUpperCase();
   const size = ALIASES[cleaned] ?? cleaned;
   if (!system.values.includes(size)) throw new UnknownSizeError(input, system.key);
   return size;

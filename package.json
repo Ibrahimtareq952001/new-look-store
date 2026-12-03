@@ -14,7 +14,8 @@
     "test:infra": "pnpm --filter @newlook/scripts test:infra",
     "db:migrate": "pnpm --filter @newlook/db migrate",
     "db:seed": "pnpm --filter @newlook/db seed",
-    "db:generate": "pnpm --filter @newlook/db generate"
+    "db:generate": "pnpm --filter @newlook/db generate",
+    "dev": "turbo run dev --filter @newlook/web"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -14,6 +14,10 @@ const nextConfig: NextConfig = {
   transpilePackages: ['@newlook/core', '@newlook/db'],
   // Native argon2 binding stays a runtime require on the server.
   serverExternalPackages: ['@node-rs/argon2'],
+  // forbidden() for EDITORs on OWNER-only admin pages and actions.
+  experimental: { authInterrupts: true },
+  // Phones on the same Wi-Fi can open `next dev` (README: "open it from your phone").
+  allowedDevOrigins: ['192.168.*.*', '10.*.*.*', '*.local'],
 };
 
 export default withNextIntl(nextConfig);
