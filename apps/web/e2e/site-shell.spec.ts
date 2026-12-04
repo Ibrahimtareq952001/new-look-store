@@ -33,6 +33,14 @@ test.describe('site shell', () => {
     ).toBeVisible();
   });
 
+  test('a 404 under /en is in English', async ({ page }) => {
+    for (const path of ['/en/does-not-exist', '/en/p/NL-9999', '/en/collection/fr']) {
+      expect((await page.goto(path))?.status(), path).toBe(404);
+      await expect(page.locator('html'), path).toHaveAttribute('lang', 'en');
+      await expect(page.getByRole('heading', { level: 1 }), path).toHaveText('This hanger is empty');
+    }
+  });
+
   test('"open now" follows the server clock in Cairo, not the device clock', async ({ page, request }) => {
     const server = (await (await request.get('/api/open-status')).json()) as { open: boolean };
     // Set the device to the opposite: 00:30 Cairo (closed) when the shop is open, 17:00 when closed.
