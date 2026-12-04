@@ -108,9 +108,11 @@
   flex-wrap: wrap;
 }
 .deskLink {
-  min-block-size: 44px;
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
   display: flex;
   align-items: center;
+  justify-content: center;
   text-decoration: none;
   font-size: 15px;
   color: var(--color-muted-on-dark);
@@ -247,8 +249,10 @@
 }
 .menuLanguageLink {
   min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   color: var(--color-offwhite);
   font-weight: 600;
 }

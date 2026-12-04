@@ -31,6 +31,12 @@
 }
 .breadcrumb a {
   color: inherit;
+  /* A 48px tap target around a small line of text. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
 }
 .title {
   margin: 0;
@@ -79,8 +85,8 @@
   outline-offset: 2px;
 }
 .searchButton {
-  inline-size: 44px;
-  block-size: 44px;
+  inline-size: var(--touch-min);
+  block-size: var(--touch-min);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -100,7 +106,7 @@
 }
 .tab {
   flex: none;
-  min-block-size: 40px;
+  min-block-size: var(--touch-min);
   padding-inline: var(--space-4);
   display: inline-flex;
   align-items: center;
@@ -147,7 +153,8 @@
 }
 .chip,
 .sizeChip {
-  min-block-size: 40px;
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
   padding-inline: var(--space-3);
   display: inline-flex;
   align-items: center;
@@ -158,7 +165,6 @@
   font-size: 14px;
 }
 .sizeChip {
-  min-inline-size: 44px;
   padding-inline: 10px;
 }
 .chip[aria-current='true'] {
@@ -184,7 +190,8 @@
   flex-basis: 100%;
 }
 .moreSummary {
-  min-block-size: 40px;
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
   display: inline-flex;
   align-items: center;
   font-size: 14px;
@@ -250,7 +257,7 @@
   flex: none;
 }
 .sortSelect {
-  min-block-size: 40px;
+  min-block-size: var(--touch-min);
   border: 0;
   background: transparent;
   color: inherit;
@@ -259,7 +266,7 @@
   cursor: pointer;
 }
 .noJsSubmit {
-  min-block-size: 40px;
+  min-block-size: var(--touch-min);
   padding-inline: var(--space-3);
   border: 1px solid var(--color-ink);
   background: transparent;
@@ -321,7 +328,7 @@
   align-self: stretch;
 }
 .clear {
-  min-block-size: 44px;
+  min-block-size: var(--touch-min);
   display: inline-flex;
   align-items: center;
   color: inherit;
@@ -357,7 +364,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-block-size: 32px;
+  min-block-size: var(--touch-min);
   font-size: 15px;
   cursor: pointer;
 }
@@ -386,8 +393,8 @@
   cursor: pointer;
 }
 .sizeToggle span {
-  min-block-size: 40px;
-  min-inline-size: 48px;
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
   padding-inline: 10px;
   display: inline-flex;
   align-items: center;
@@ -399,6 +406,14 @@
   border-color: var(--color-ink);
   background: var(--color-ink);
   color: var(--color-offwhite);
+}
+.swatchToggle {
+  /* A 48px tap target around the 32px swatch. */
+  inline-size: var(--touch-min);
+  block-size: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .swatchToggle span {
   display: block;
@@ -419,7 +434,7 @@
 }
 .applyButton {
   align-self: flex-start;
-  min-block-size: 44px;
+  min-block-size: var(--touch-min);
 }
 
 @media (min-width: 1024px) {
@@ -478,7 +493,7 @@
     display: none;
   }
   .sortSelect {
-    min-block-size: 44px;
+    min-block-size: var(--touch-min);
     border: 1px solid var(--color-line-light);
     background: var(--color-surface);
     padding-inline: var(--space-3);

@@ -21,7 +21,7 @@ export default defineConfig({
     {
       name: 'desktop',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
-      testMatch: /site-journey/,
+      testMatch: /site-journey|site-touch/,
     },
     // The same build, served with SITE_PUBLIC=true: launch-day sitemap and robots.
     {

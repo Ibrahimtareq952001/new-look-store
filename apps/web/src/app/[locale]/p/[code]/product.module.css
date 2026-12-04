@@ -107,6 +107,12 @@
 }
 .breadcrumb a {
   color: inherit;
+  /* A 48px tap target around a small line of text. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
 }
 .title {
   margin: 0;
@@ -146,8 +152,8 @@
   gap: 12px;
 }
 .colour {
-  inline-size: 44px;
-  block-size: 44px;
+  inline-size: var(--touch-min);
+  block-size: var(--touch-min);
   border-radius: 50%;
   border: 1px solid var(--color-line-light);
   padding: 0;
