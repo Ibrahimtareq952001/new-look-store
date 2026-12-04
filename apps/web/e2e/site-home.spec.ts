@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { serverSays } from './helpers';
 
 /** Every text node in a dark (charcoal) section whose colour is the brand crimson. */
 async function crimsonOnCharcoal(page: Page) {
@@ -54,7 +55,7 @@ test.describe('home', () => {
   });
 
   test('visit shows the address, the hours from the settings and WhatsApp', async ({ page }) => {
-    await page.clock.setFixedTime(new Date('2026-01-10T15:00:00Z')); // 17:00 Cairo
+    await serverSays(page, { open: true, closesAt: '24:00' });
     await page.goto('/');
     const visit = page.locator('#visit');
     await expect(visit).toContainText('العجمي – الهانوفيل، شارع رضوان');
@@ -66,7 +67,7 @@ test.describe('home', () => {
   });
 
   test('when the shop is closed, visit says so and offers a message', async ({ page }) => {
-    await page.clock.setFixedTime(new Date('2026-01-10T22:30:00Z')); // 00:30 Cairo
+    await serverSays(page, { open: false, opensAt: '12:00' });
     await page.goto('/');
     const visit = page.locator('#visit');
     await expect(visit).toContainText('مقفول دلوقتي · بيفتح الساعة ١٢ الظهر');

@@ -1,8 +1,10 @@
 'use client';
 /**
- * "مفتوح دلوقتي" / "مقفول دلوقتي · بيفتح الساعة ١٢ الظهر", worked out in the browser from the
- * shop's hours in Cairo time. The server renders an empty slot of the same size, so the cached
- * page never shows a stale status, and the line updates every minute.
+ * "مفتوح دلوقتي" / "مقفول دلوقتي · بيفتح الساعة ١٢ الظهر". The server works it out in Cairo time
+ * (/api/open-status), so the visitor's clock and its summer-time rules don't matter. The page
+ * renders an empty slot of the same size, so the cached page never shows a stale status, and the
+ * line asks again every minute. Only when the server can't be reached does the browser work it
+ * out from its own clock.
  */
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -13,10 +15,24 @@ import s from './site.module.css';
 export function useOpenStatus(hours: OpeningHours, timezone: string): Status | null {
   const [status, setStatus] = useState<Status | null>(null);
   useEffect(() => {
-    const tick = () => setStatus(openStatus(hours, timezone, new Date()));
-    tick();
+    let live = true;
+    const tick = async () => {
+      let next: Status;
+      try {
+        const res = await fetch('/api/open-status', { cache: 'no-store' });
+        if (!res.ok) throw new Error(String(res.status));
+        next = (await res.json()) as Status;
+      } catch {
+        next = openStatus(hours, timezone, new Date());
+      }
+      if (live) setStatus(next);
+    };
+    void tick();
     const id = setInterval(tick, 60_000);
-    return () => clearInterval(id);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
   }, [hours, timezone]);
   return status;
 }

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { serverSays } from './helpers';
 
 test.describe('site shell', () => {
   test('the menu opens, lists the pages and occasions, and closes on Escape', async ({ page }) => {
@@ -30,6 +31,17 @@ test.describe('site shell', () => {
     await expect(
       page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Close menu' }),
     ).toBeVisible();
+  });
+
+  test('"open now" follows the server clock in Cairo, not the device clock', async ({ page, request }) => {
+    const server = (await (await request.get('/api/open-status')).json()) as { open: boolean };
+    // Set the device to the opposite: 00:30 Cairo (closed) when the shop is open, 17:00 when closed.
+    await page.clock.setFixedTime(new Date(server.open ? '2026-07-15T21:30:00Z' : '2026-07-15T14:00:00Z'));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'القائمة' }).click();
+    await expect(page.getByRole('dialog', { name: 'القائمة' })).toContainText(
+      server.open ? 'مفتوح دلوقتي' : 'مقفول دلوقتي',
+    );
   });
 
   test('EN keeps the same page', async ({ page }) => {
@@ -71,8 +83,7 @@ test.describe('site shell', () => {
   });
 
   test('after midnight in Cairo the menu says closed, opening at noon', async ({ page }) => {
-    // 00:30 in Cairo (winter, UTC+2).
-    await page.clock.setFixedTime(new Date('2026-01-10T22:30:00Z'));
+    await serverSays(page, { open: false, opensAt: '12:00' });
     await page.goto('/');
     await page.getByRole('button', { name: 'القائمة' }).click();
     await expect(page.getByRole('dialog', { name: 'القائمة' })).toContainText(
@@ -81,7 +92,7 @@ test.describe('site shell', () => {
   });
 
   test('during opening hours the menu says open, until midnight', async ({ page }) => {
-    await page.clock.setFixedTime(new Date('2026-01-10T15:00:00Z')); // 17:00 Cairo
+    await serverSays(page, { open: true, closesAt: '24:00' });
     await page.goto('/');
     await page.getByRole('button', { name: 'القائمة' }).click();
     await expect(page.getByRole('dialog', { name: 'القائمة' })).toContainText('مفتوح دلوقتي · لحد ١٢ بالليل');

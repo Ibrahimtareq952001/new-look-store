@@ -171,7 +171,9 @@ const LANG_COOKIE_OPTIONS = {
 } as const;
 
 export const config = {
-  // Skip Next internals and real static files. Other dotted paths (/wp-login.php) still go
+  // Skip Next internals, route handlers (/api) and real static files. Other dotted paths (/wp-login.php) still go
   // through i18n so they get the localized 404 with lang and dir.
-  matcher: ['/((?!_next|_vercel|brand/|.*\\.(?:svg|png|jpe?g|webp|avif|ico|woff2?|txt|xml|webmanifest)$).*)'],
+  matcher: [
+    '/((?!_next|_vercel|api/|brand/|.*\\.(?:svg|png|jpe?g|webp|avif|ico|woff2?|txt|xml|webmanifest)$).*)',
+  ],
 };

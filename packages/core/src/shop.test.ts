@@ -11,6 +11,8 @@ test.each([
   ['2026-01-10T22:00:00Z', { open: false, opensAt: '12:00' }], // 00:00
   ['2026-07-10T20:59:00Z', { open: true, closesAt: '24:00' }], // 23:59 summer
   ['2026-07-10T21:00:00Z', { open: false, opensAt: '12:00' }], // 00:00 summer
+  ['2026-07-15T21:30:00Z', { open: false, opensAt: '12:00' }], // 00:30 summer (21:30 UTC, 23:30 on a UTC+2 clock)
+  ['2026-07-15T21:59:00Z', { open: false, opensAt: '12:00' }], // 00:59 summer
 ])('open status at %s', (iso, expected) => {
   expect(openStatus(hours, cairo, new Date(iso))).toEqual(expected);
 });
