@@ -1,5 +1,7 @@
 # P4 Site and Catalog Implementation Plan
 
+> **Status: built (2026-12-04)** on `nlk-p4-site-catalog`, all tests green. Open: the real-phone check and Lighthouse (Task 10, steps 3–4) with Ibrahim, and his approval of the new-copy table. The order message links to `/p/{code}` as in the frozen copy; the colour travels in the text.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 > **ملخص بالعربي:** دي خطة مرحلة P4: الموقع اللي الزبون بيشوفه. فيها 10 مهام بالترتيب: منطق المواعيد و"مفتوح دلوقتي"، ومنطق الكتالوج ورسالة واتساب، وصور الموقع أبيض وأسود، والـ queries، والهيكل (الهيدر والقائمة والفوتر واللغة)، والرئيسية، والكتالوج بالفلاتر والبحث، وصفحة المنتج، والـ SEO، وفي الآخر التجربة على موبايل حقيقي. كل مهمة فيها ملفاتها، والدوال وشكلها، والتستات اللي لازم تفشل الأول. النصوص كلها من الشاشات المتجمدة (`docs/spec/p2-site-copy.md`). الحاجات اللي أنا اخترتها ومحتاجة نظرتك متجمعة في قسم "Choices for Ibrahim" تحت.
