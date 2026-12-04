@@ -87,6 +87,11 @@ export function parseCatalogQuery(params: Params, occasion: Occasion | null): Ca
   };
 }
 
+/** The page to show: a page past the end is the last page, and page 1 when nothing matches. */
+export function pageWithin(page: number, total: number, pageSize: number): number {
+  return Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
+}
+
 /** The catalog path plus a sorted query string. Changing anything but `page` goes back to page 1. */
 export function catalogHref(
   locale: 'ar' | 'en',

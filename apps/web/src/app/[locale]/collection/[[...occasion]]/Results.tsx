@@ -5,6 +5,7 @@
 import { getTranslations } from 'next-intl/server';
 import { catalogHref, OCCASIONS, type CatalogQuery, type Occasion } from '@newlook/core/catalog';
 import { whatsappLink } from '@newlook/core/order';
+import { CATALOG_PAGE_SIZE } from '@newlook/db/catalog';
 import { ProductCard } from '@/components/site/ProductCard';
 import s from '@/components/site/site.module.css';
 import type { AppLocale } from '@/i18n/routing';
@@ -16,8 +17,6 @@ import { EmptyState } from './EmptyState';
 import { DesktopFilters, MobileFilters, typeChoices } from './Filters';
 import { SearchBox } from './SearchBox';
 import { SortSelect } from './SortSelect';
-
-export const PAGE_SIZE = 24;
 
 export async function Results({ locale, query }: { locale: AppLocale; query: CatalogQuery }) {
   const [{ items, total, facets }, allTypes, shop, t, o] = await Promise.all([
@@ -34,7 +33,7 @@ export async function Results({ locale, query }: { locale: AppLocale; query: Cat
     {},
   );
   const clearHref = catalogHref(locale, query, { types: [], sizes: [], colors: [], q: null });
-  const shown = Math.min(total, (query.page - 1) * PAGE_SIZE + items.length);
+  const shown = Math.min(total, (query.page - 1) * CATALOG_PAGE_SIZE + items.length);
   const filterProps = { locale, query, facets, allTypes };
 
   const countLine = query.q

@@ -5,6 +5,7 @@ import { seed } from './seed';
 import { DEMO, seedDemo, type DemoProduct } from './demo';
 import {
   completeTheLook,
+  countCatalog,
   getListedProduct,
   getShopInfo,
   isListedCode,
@@ -104,6 +105,14 @@ test('filters and facets', async () => {
   // No shirt or trousers come in XL, so only blazers are left as a type.
   expect(r.facets.types.map((x) => x.key)).toEqual(['blazer']);
   expect(r.facets.colors.map((c) => c.nameAr).sort()).toEqual(['رمادي فحمي', 'كحلي'].sort());
+});
+
+test('the count alone matches the listed total, with every filter', async () => {
+  for (const query of [{}, { size: ['XL'] }, { type: ['shirt'] }, { q: ['قميص'] }, { size: ['99'] }]) {
+    const q = parseCatalogQuery(query, null);
+    expect(await countCatalog(t.db, q), JSON.stringify(query)).toBe((await listCatalog(t.db, q)).total);
+  }
+  expect(await countCatalog(t.db, parseCatalogQuery({ size: ['99'] }, null))).toBe(0);
 });
 
 test('a colour filter only matches that colour while it is in stock', async () => {

@@ -6,6 +6,7 @@ import {
   normalizeArabic,
   occasionFromSlug,
   parseCatalogQuery,
+  pageWithin,
   sizeSpan,
 } from './catalog';
 import { LETTERS, NUMBERS } from './sizes';
@@ -181,5 +182,18 @@ describe('hostile and pasted input (final review)', () => {
     expect(codeFromSearch('*NL-0142*')).toBe('NL-0142');
     expect(codeFromSearch('\u2067NL\u2069-0142\uFEFF')).toBe('NL-0142');
     expect(parseCatalogQuery({ q: '\u200Fجاكت\u200E' }, null).q).toBe('جاكت');
+  });
+});
+
+describe('pageWithin', () => {
+  it('keeps a page that exists', () => {
+    expect(pageWithin(2, 30, 24)).toBe(2);
+  });
+  it('moves a page past the end to the last page', () => {
+    expect(pageWithin(5, 30, 24)).toBe(2);
+    expect(pageWithin(2, 24, 24)).toBe(1);
+  });
+  it('is page 1 when nothing matches', () => {
+    expect(pageWithin(3, 0, 24)).toBe(1);
   });
 });

@@ -102,6 +102,14 @@ test.describe('catalog', () => {
     await expect(page.locator('main a[href^="/p/"]')).toHaveCount(6);
   });
 
+  test('a page past the end goes to the last page, or page 1 when nothing matches', async ({ page }) => {
+    await page.goto('/collection?page=5');
+    await expect(page).toHaveURL(/\/collection\?page=2$/);
+    await expect(page.locator('main a[href^="/p/"]')).toHaveCount(6);
+    await page.goto('/collection?page=3&size=99');
+    await expect(page).toHaveURL(/\/collection\?size=99$/);
+  });
+
   test('English: the same page under /en', async ({ page }) => {
     await page.goto('/en/collection/weddings');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Weddings & Occasions');

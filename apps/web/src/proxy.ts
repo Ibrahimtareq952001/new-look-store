@@ -9,13 +9,19 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import createIntlMiddleware from 'next-intl/middleware';
-import { codeFromSearch, occasionFromSlug } from '@newlook/core/catalog';
+import {
+  catalogHref,
+  codeFromSearch,
+  occasionFromSlug,
+  pageWithin,
+  parseCatalogQuery,
+} from '@newlook/core/catalog';
 import { formatProductCode, parseProductCode } from '@newlook/core/product-code';
 import { getDb } from '@newlook/db';
-import { isListedCode } from '@newlook/db/catalog';
+import { CATALOG_PAGE_SIZE, countCatalog, isListedCode } from '@newlook/db/catalog';
 import { routing } from './i18n/routing';
 import { SESSION_COOKIE, REMEMBER_COOKIE, cookieOptions } from './lib/auth/cookie';
-import { canonicalCatalog, encodeQuery, QUERY_SEGMENT } from './lib/site/catalog-route';
+import { canonicalCatalog, encodeQuery, QUERY_SEGMENT, toParams } from './lib/site/catalog-route';
 import { LANG_COOKIE } from './lib/site/paths';
 
 const intl = createIntlMiddleware(routing);
@@ -97,7 +103,8 @@ export async function proxy(request: NextRequest) {
  * - an unknown occasion or extra segments → the 404 page, with status 404;
  * - a listed product code in ?q= → that product (307);
  * - any other query → its canonical form (307), then served from /collection/…/__q/<query>
- *   so the page renders whole, without JavaScript (lib/site/catalog-route.ts).
+ *   so the page renders whole, without JavaScript (lib/site/catalog-route.ts);
+ * - a canonical page past the end → the last page (307).
  */
 async function collectionRoute(request: NextRequest, [, prefix = '', rest]: RegExpExecArray) {
   const locale = prefix ? 'en' : 'ar';
@@ -134,6 +141,14 @@ async function collectionRoute(request: NextRequest, [, prefix = '', rest]: RegE
   url.search = canonical.search;
   if (url.pathname !== request.nextUrl.pathname || url.search !== request.nextUrl.search) {
     return NextResponse.redirect(url, 307);
+  }
+  // An old link past the last page goes to the last page (or page 1 when nothing is left), with a
+  // real redirect: the page itself can't, because a redirect thrown there streams into the shell.
+  const query = parseCatalogQuery(toParams(search), rest ? occasionFromSlug(rest) : null);
+  if (query.page > 1) {
+    const page = pageWithin(query.page, await countCatalog(getDb(), query), CATALOG_PAGE_SIZE);
+    if (page !== query.page)
+      return NextResponse.redirect(new URL(catalogHref(locale, query, { page }), url), 307);
   }
   return internal(`${bare}/${QUERY_SEGMENT}/${encodeQuery(canonical.search).join('/')}`);
 }

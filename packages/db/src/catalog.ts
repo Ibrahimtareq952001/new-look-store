@@ -179,12 +179,7 @@ async function cards(
     LIMIT ${o.limit} OFFSET ${o.offset}`);
 
   let total = rows[0]?.total ?? 0;
-  if (rows.length === 0 && o.offset > 0) {
-    const { rows: c } = await db.execute<{ n: number }>(sql`
-      SELECT count(*)::int AS n FROM products p JOIN product_types pt ON pt.id = p.type_id
-      WHERE ${o.where} AND ${productSellable(o.filter)}`);
-    total = c[0]?.n ?? 0;
-  }
+  if (rows.length === 0 && o.offset > 0) total = await countWhere(db, o.where, o.filter);
   if (rows.length === 0) return { items: [], total };
 
   const { rows: vs } = await db.execute<CardVariantRow>(sql`
@@ -217,6 +212,13 @@ async function cards(
     };
   });
   return { items, total };
+}
+
+async function countWhere(db: Db, where: SQL, filter: VariantFilter) {
+  const { rows } = await db.execute<{ n: number }>(sql`
+    SELECT count(*)::int AS n FROM products p JOIN product_types pt ON pt.id = p.type_id
+    WHERE ${where} AND ${productSellable(filter)}`);
+  return rows[0]?.n ?? 0;
 }
 
 // ── Facets ──────────────────────────────────────────────────────────────────
@@ -302,10 +304,13 @@ async function facets(db: Db, q: CatalogQuery): Promise<CatalogFacets> {
 
 // ── Public reads ────────────────────────────────────────────────────────────
 
+/** Cards on one catalog page. */
+export const CATALOG_PAGE_SIZE = 24;
+
 export async function listCatalog(
   db: Db,
   q: CatalogQuery,
-  pageSize = 24,
+  pageSize = CATALOG_PAGE_SIZE,
 ): Promise<{ items: CatalogCard[]; total: number; facets: CatalogFacets }> {
   const [page, facetCounts] = await Promise.all([
     cards(db, {
@@ -318,6 +323,11 @@ export async function listCatalog(
     facets(db, q),
   ]);
   return { ...page, facets: facetCounts };
+}
+
+/** How many products the catalog query lists, without fetching them (for page-past-the-end). */
+export function countCatalog(db: Db, q: CatalogQuery): Promise<number> {
+  return countWhere(db, sql`${baseWhere(q)} AND ${typeIn(q.types)}`, q);
 }
 
 export async function newArrivals(db: Db, limit = 4): Promise<CatalogCard[]> {
