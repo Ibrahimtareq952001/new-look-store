@@ -75,3 +75,68 @@ export function formatClock(hhmm: string, locale: ClockLocale): string {
 export function yearsOfExpertise(now: Date): number {
   return wallClock(SHOP_TIME_ZONE, now).year - FOUNDED;
 }
+
+export type Period = 'day' | 'week' | 'month' | 'all';
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function wallDate(timeZone: string, at: Date): { y: number; m: number; d: number; dow: number } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    weekday: 'short',
+  }).formatToParts(at);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return {
+    y: Number(get('year')),
+    m: Number(get('month')),
+    d: Number(get('day')),
+    dow: WEEKDAYS.indexOf(get('weekday')),
+  };
+}
+
+/** Minutes the zone's wall clock is ahead of UTC at `at`. */
+function offsetMinutes(timeZone: string, at: Date): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+    hourCycle: 'h23',
+  }).formatToParts(at);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const asUtc = Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour'),
+    get('minute'),
+    get('second'),
+  );
+  return Math.round((asUtc - Math.floor(at.getTime() / 1000) * 1000) / 60_000);
+}
+
+/** The first instant of a local calendar day. When midnight is skipped (summer time), the first minute after it. */
+function startOfLocalDay(timeZone: string, y: number, m: number, d: number): Date {
+  const base = Date.UTC(y, m - 1, d);
+  const first = base - offsetMinutes(timeZone, new Date(base)) * 60_000;
+  return new Date(base - offsetMinutes(timeZone, new Date(first)) * 60_000);
+}
+
+/**
+ * The start of the period that holds `now`, at midnight in `timeZone`: today, this week
+ * (weeks start on Saturday, as in Egypt) or this month. `all` has no start.
+ */
+export function periodStart(period: Period, now: Date, timeZone: string): Date | null {
+  if (period === 'all') return null;
+  const { y, m, d, dow } = wallDate(timeZone, now);
+  if (period === 'month') return startOfLocalDay(timeZone, y, m, 1);
+  const back = period === 'week' ? (dow + 1) % 7 : 0; // Saturday is 6
+  const day = new Date(Date.UTC(y, m - 1, d - back));
+  return startOfLocalDay(timeZone, day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate());
+}

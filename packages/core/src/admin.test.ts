@@ -1,0 +1,217 @@
+import {
+  COLOUR_PRESETS,
+  normalizeUsername,
+  normalizeWhatsapp,
+  parsePrice,
+  parseSizeList,
+  passwordProblem,
+  presetForName,
+  reconcileSizes,
+  translationStatusOf,
+  validateProductForm,
+  type ProductFormInput,
+} from './admin';
+import { NUMBERS } from './sizes';
+
+/** A complete form: a shirt in white, sizes 38–46, 42 and 44 marked available. */
+function validInput(): ProductFormInput {
+  return {
+    nameAr: '  قميص كلاسيك قطن ',
+    descriptionAr: '',
+    materialAr: ' قطن ١٠٠٪ ',
+    nameEn: '',
+    descriptionEn: '',
+    materialEn: '',
+    typeKey: 'shirt',
+    occasions: ['WORK', 'WEDDINGS'],
+    colour: { nameAr: ' أبيض ', nameEn: 'White', hex: '#F4F2EC' },
+    uploadIds: ['u1', 'u2'],
+    system: { key: NUMBERS.key, values: [...NUMBERS.values] },
+    rangeFrom: '٣٨',
+    rangeTo: '46',
+    available: ['42', '٤٤'],
+    price: '٩٥٠',
+    isNew: true,
+  };
+}
+
+test.each([
+  ['', null],
+  ['  ', null],
+  ['950', 950],
+  ['٩٥٠', 950],
+  ['١٬٢٥٠', 1250],
+  ['1,250', 1250],
+  [' 950 ج.م ', 950],
+  ['999999', 999999],
+  ['٩٥٠.٥', 'invalid'],
+  ['1,25', 'invalid'],
+  ['0', 'invalid'],
+  ['-5', 'invalid'],
+  ['1000000', 'invalid'],
+  ['abc', 'invalid'],
+])('parsePrice(%j)', (input, expected) => expect(parsePrice(input)).toBe(expected));
+
+test.each([
+  ['01001234567', '201001234567'],
+  ['+20 100 123 4567', '201001234567'],
+  ['00201001234567', '201001234567'],
+  ['٠١٠٠١٢٣٤٥٦٧', '201001234567'],
+  ['201551234567', '201551234567'],
+  ['0122-123-4567', '201221234567'],
+  ['1234', null],
+  ['01301234567', null],
+  ['0100123456', null],
+  ['', null],
+])('normalizeWhatsapp(%j)', (input, expected) => expect(normalizeWhatsapp(input)).toBe(expected));
+
+test('size lists: cleaned, in order, no duplicates', () => {
+  expect(parseSizeList('28, 29 ،30\n31')).toEqual(['28', '29', '30', '31']);
+  expect(parseSizeList('s, m, xxl')).toEqual(['S', 'M', '2XL']);
+  expect(parseSizeList('٣٨، ٤٠')).toEqual(['38', '40']);
+  expect(parseSizeList('40, 40')).toBe('invalid');
+  expect(parseSizeList('xxl, 2XL')).toBe('invalid');
+  expect(parseSizeList(' , ')).toBe('invalid');
+  expect(parseSizeList('')).toBe('invalid');
+  expect(parseSizeList(Array.from({ length: 41 }, (_, i) => String(i + 1)).join(','))).toBe('invalid');
+  expect(parseSizeList(Array.from({ length: 40 }, (_, i) => String(i + 1)).join(','))).toHaveLength(40);
+});
+
+test('a size keeps its state through a narrower and a wider range; new sizes start closed', () => {
+  const now = [
+    { size: '40', available: true },
+    { size: '41', available: false },
+    { size: '42', available: true },
+  ];
+  const narrow = reconcileSizes(now, ['41', '42']);
+  expect(narrow).toEqual([
+    { size: '41', available: false },
+    { size: '42', available: true },
+  ]);
+  expect(reconcileSizes(narrow, ['40', '41', '42', '43'])).toEqual([
+    { size: '40', available: false },
+    { size: '41', available: false },
+    { size: '42', available: true },
+    { size: '43', available: false },
+  ]);
+});
+
+test('colour presets: 16, unique, demo colours included; names match however they are spelled', () => {
+  expect(COLOUR_PRESETS).toHaveLength(16);
+  expect(new Set(COLOUR_PRESETS.map((c) => c.hex)).size).toBe(16);
+  expect(new Set(COLOUR_PRESETS.map((c) => c.key)).size).toBe(16);
+  // The demo colours (packages/db/src/demo.ts), with the same values.
+  const demo = {
+    أبيض: '#F4F2EC',
+    'أزرق غامق': '#22324F',
+    أسود: '#1C1C1C',
+    بيج: '#D9C9A8',
+    'رمادي فحمي': '#3A3A3C',
+    رمادي: '#8A8D91',
+    كحلي: '#1F2A44',
+    نبيتي: '#6B1E2E',
+  };
+  for (const [name, hex] of Object.entries(demo)) expect(presetForName(name)?.hex, name).toBe(hex);
+  expect(presetForName(' كحلى ')?.hex).toBe('#1F2A44');
+  expect(presetForName('ابيض')?.nameEn).toBe('White');
+  expect(presetForName('فوشيا')).toBeNull();
+  expect(presetForName('')).toBeNull();
+});
+
+test('publish needs photo, size and occasion; hidden needs only name, type and colour', () => {
+  const base = validInput();
+  expect(validateProductForm(base, 'publish').ok).toBe(true);
+  const bare = { ...base, uploadIds: [], available: [], occasions: [] };
+  expect(validateProductForm(bare, 'publish')).toEqual({
+    ok: false,
+    errors: { photos: 'photo', sizes: 'size', occasions: 'occasion' },
+  });
+  expect(validateProductForm(bare, 'hidden').ok).toBe(true);
+  expect(validateProductForm({ ...base, nameAr: '  ' }, 'hidden')).toMatchObject({
+    errors: { nameAr: 'name' },
+  });
+  expect(validateProductForm({ ...base, typeKey: '' }, 'hidden')).toMatchObject({
+    errors: { typeKey: 'type' },
+  });
+  expect(
+    validateProductForm({ ...base, colour: { nameAr: 'أبيض', nameEn: '', hex: '' } }, 'hidden'),
+  ).toMatchObject({ errors: { colour: 'colour' } });
+  expect(
+    validateProductForm({ ...base, colour: { nameAr: ' ', nameEn: '', hex: '#F4F2EC' } }, 'hidden'),
+  ).toMatchObject({ errors: { colour: 'colour' } });
+  expect(validateProductForm({ ...base, rangeFrom: '46', rangeTo: '38' }, 'hidden')).toMatchObject({
+    errors: { range: 'range' },
+  });
+  expect(validateProductForm({ ...base, rangeFrom: 'XL', rangeTo: '46' }, 'hidden')).toMatchObject({
+    errors: { range: 'range' },
+  });
+  expect(validateProductForm({ ...base, price: '٩٥٠.٥' }, 'hidden')).toMatchObject({
+    errors: { price: 'price' },
+  });
+});
+
+test('an available size outside the range does not count for publishing', () => {
+  const input = { ...validInput(), available: ['30'] };
+  expect(validateProductForm(input, 'publish')).toEqual({ ok: false, errors: { sizes: 'size' } });
+});
+
+test('the draft holds trimmed, typed values and every size of the range', () => {
+  const result = validateProductForm(validInput(), 'publish');
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  const d = result.value;
+  expect(d.nameAr).toBe('قميص كلاسيك قطن');
+  expect([d.descriptionAr, d.materialAr, d.nameEn, d.descriptionEn, d.materialEn]).toEqual([
+    null,
+    'قطن ١٠٠٪',
+    null,
+    null,
+    null,
+  ]);
+  expect(d.colour).toEqual({ nameAr: 'أبيض', nameEn: 'White', hex: '#F4F2EC' });
+  expect(d.price).toBe(950);
+  expect(d.occasions).toEqual(['WORK', 'WEDDINGS']);
+  expect([d.systemKey, d.rangeFrom, d.rangeTo]).toEqual(['numbers', '38', '46']);
+  expect(d.sizes).toEqual(
+    ['38', '39', '40', '41', '42', '43', '44', '45', '46'].map((size) => ({
+      size,
+      available: size === '42' || size === '44',
+    })),
+  );
+});
+
+test('unknown occasions are dropped, not stored', () => {
+  const result = validateProductForm({ ...validInput(), occasions: ['WORK', 'PARTY', 'WORK'] }, 'hidden');
+  expect(result.ok && result.value.occasions).toEqual(['WORK']);
+});
+
+test('translation status', () => {
+  const p = {
+    nameEn: 'Shirt',
+    descriptionAr: 'وصف',
+    descriptionEn: null,
+    materialAr: null,
+    materialEn: null,
+  };
+  expect(translationStatusOf(p, [{ colorNameEn: 'White' }])).toBe('MISSING');
+  expect(translationStatusOf({ ...p, descriptionEn: 'A shirt' }, [{ colorNameEn: 'White' }])).toBe(
+    'COMPLETE',
+  );
+  expect(translationStatusOf({ ...p, descriptionEn: 'A shirt' }, [{ colorNameEn: null }])).toBe('MISSING');
+  expect(translationStatusOf({ ...p, nameEn: ' ', descriptionEn: 'A shirt' }, [])).toBe('MISSING');
+  expect(translationStatusOf({ ...p, descriptionEn: 'A shirt', materialAr: 'قطن' }, [])).toBe('MISSING');
+});
+
+test.each([
+  [' Tarek ', 'tarek'],
+  ['abdelrahman.t', 'abdelrahman.t'],
+  ['ab', null],
+  ['a'.repeat(31), null],
+  ['طارق', null],
+  ['ta rek', null],
+])('normalizeUsername(%j)', (input, expected) => expect(normalizeUsername(input)).toBe(expected));
+
+test('passwords need 10 characters', () => {
+  expect(passwordProblem('123456789')).toBe('short');
+  expect(passwordProblem('١٢٣٤٥٦٧٨٩٠')).toBeNull();
+  expect(passwordProblem('a'.repeat(10))).toBeNull();
+});
