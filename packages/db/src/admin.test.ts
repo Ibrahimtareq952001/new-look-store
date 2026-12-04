@@ -150,6 +150,10 @@ const auditRows = (entityId: string, action: string) =>
     .where(and(eq(auditLogs.entityId, entityId), eq(auditLogs.action, action)))
     .orderBy(asc(auditLogs.createdAt));
 
+/** The database's clock: created_at comes from it, and Node's clock can be a few ms apart. */
+const dbNow = async () =>
+  new Date((await t.db.execute<{ now: Date }>(sql`SELECT now() AS now`)).rows[0]!.now);
+
 const auditCount = async () => (await t.db.select({ n: sql<number>`count(*)::int` }).from(auditLogs))[0]!.n;
 
 // ── products ──
@@ -390,8 +394,7 @@ test('accounts: the owner adds, resets and closes; the owner account cannot be c
 // ── walk-ins ──
 
 test('walk-ins: undo only your own, within 10 minutes; counts since a date', async () => {
-  // created_at is the database's clock; start a second early so a few ms of skew doesn't matter.
-  const start = new Date(Date.now() - 1000);
+  const start = await dbNow();
   const a = await logWalkIn(t.db, editor);
   const b = await logWalkIn(t.db, editor);
   await logWalkIn(t.db, other);
@@ -430,7 +433,7 @@ test('a size system in use reports inUse; a new one with digit values is kind nu
 
 test('listed products are counted with the site rule', async () => {
   const before = await countListedProducts(t.db, null);
-  const since = new Date();
+  const since = await dbNow();
   await publishedProduct(['40']);
   await createProduct(t.db, editor, draft(), 'hidden');
   expect(await countListedProducts(t.db, null)).toBe(before + 1);
