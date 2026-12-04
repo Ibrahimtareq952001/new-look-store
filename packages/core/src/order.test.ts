@@ -28,7 +28,7 @@ test('the English order message', () => {
       url: 'https://x.test/en/p/NL-0142',
     }),
   ).toBe(
-    'Hello, I’d like to order:\nClassic cotton shirt (NL-0142)\nColour: White · Size: 42\nhttps://x.test/en/p/NL-0142',
+    'Hello, I’d like:\nClassic cotton shirt (NL-0142)\nColour: White · Size: 42\nhttps://x.test/en/p/NL-0142',
   );
 });
 

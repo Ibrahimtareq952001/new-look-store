@@ -1,0 +1,57 @@
+/** The site's database reads, cached and tagged so the admin (P5) can refresh them. */
+import 'server-only';
+import { cacheLife, cacheTag } from 'next/cache';
+import type { CatalogQuery } from '@newlook/core';
+import { getDb } from '@newlook/db';
+import {
+  completeTheLook,
+  getListedProduct,
+  getShopInfo,
+  listCatalog,
+  listedCodes,
+  newArrivals,
+  type ProductDetail,
+} from '@newlook/db/catalog';
+import { TAGS } from './cache-tags';
+
+export async function shopInfo() {
+  'use cache';
+  cacheTag(TAGS.settings);
+  cacheLife('hours');
+  return getShopInfo(getDb());
+}
+
+export async function catalog(q: CatalogQuery) {
+  'use cache';
+  cacheTag(TAGS.products);
+  cacheLife('hours');
+  return listCatalog(getDb(), q);
+}
+
+export async function arrivals() {
+  'use cache';
+  cacheTag(TAGS.products);
+  cacheLife('hours');
+  return newArrivals(getDb());
+}
+
+export async function product(code: string) {
+  'use cache';
+  cacheTag(TAGS.products);
+  cacheLife('hours');
+  return getListedProduct(getDb(), code);
+}
+
+export async function lookFor(p: ProductDetail) {
+  'use cache';
+  cacheTag(TAGS.products);
+  cacheLife('hours');
+  return completeTheLook(getDb(), p);
+}
+
+export async function codes() {
+  'use cache';
+  cacheTag(TAGS.products);
+  cacheLife('hours');
+  return listedCodes(getDb());
+}

@@ -1,13 +1,164 @@
 {
   "meta": {
     "title": "نيو لوك · للملابس الراقية",
-    "description": "ملابس رجالي راقية في العجمي، الهانوفيل. خبرة منذ ١٩٨٦."
+    "description": "ملابس رجالي راقية في العجمي، الهانوفيل. خبرة منذ ١٩٨٦.",
+    "productFallback": "{type} من نيو لوك للملابس الراقية في العجمي"
   },
-  "home": { "tagline": "للملابس الراقية", "since": "خبرة منذ ١٩٨٦" },
+  "brand": {
+    "name": "نيو لوك",
+    "since": "خبرة منذ ١٩٨٦",
+    "footer": "نيو لوك للملابس الراقية · خبرة منذ ١٩٨٦"
+  },
+  "nav": {
+    "menu": "القائمة",
+    "home": "الرئيسية",
+    "collection": "التشكيلة",
+    "story": "حكايتنا",
+    "service": "في خدمتك",
+    "visit": "زورنا",
+    "whatsapp": "واتساب",
+    "search": "بحث",
+    "back": "رجوع",
+    "share": "مشاركة",
+    "switchLabel": "English",
+    "switchShort": "EN",
+    "occasionsTitle": "تسوّق حسب المناسبة",
+    "language": "اللغة:",
+    "arabic": "العربية",
+    "english": "English",
+    "breadcrumb": "مسار الصفحة",
+    "whatsappLong": "كلّمنا واتساب"
+  },
+  "status": {
+    "open": "مفتوح دلوقتي",
+    "openUntil": "مفتوح دلوقتي · لحد {time}",
+    "closed": "مقفول دلوقتي · بيفتح الساعة {time}"
+  },
+  "occasions": {
+    "WEDDINGS": "أفراح ومناسبات",
+    "WORK": "الشغل",
+    "CASUAL": "كاجوال",
+    "WINTER": "الشتا"
+  },
+  "home": {
+    "heroAlt": "متر خياطة ومقص على قماش صوف غامق",
+    "heroTitle": "أناقة الرجل",
+    "heroYears": "بخبرة {years} سنة",
+    "heroBody": "نيو لوك للملابس الراقية: قمصان وبدل وجواكيت رجالي في العجمي.",
+    "explore": "اكتشف التشكيلة",
+    "visit": "زورنا",
+    "occasionsTitle": "تسوّق حسب المناسبة",
+    "occasionsBody": "قولّنا رايح فين، وإحنا نلبّسك.",
+    "occasionHints": {
+      "WEDDINGS": "بليزر، قميص، بنطلون قماش",
+      "WORK": "قمصان وبنطلونات قماش",
+      "CASUAL": "جينز، تيشيرت، جاكت خفيف",
+      "WINTER": "جوخ، جلد، بالطوهات"
+    },
+    "arrivalsTitle": "وصل حديثًا",
+    "viewAll": "عرض الكل",
+    "yearsLabel": "سنة خبرة في الهدوم",
+    "since2016": "٢٠١٦",
+    "since2016Label": "في الهانوفيل، شارع رضوان",
+    "alterationsValue": "٠ ج.م",
+    "alterationsLabel": "تقصير وتضييق لأي قطعة من عندنا",
+    "storyAlt": "ترابيزة خياطة عليها متر وخيوط ومقص",
+    "storyTitle": "حكايتنا",
+    "storyBody": "من سنة ١٩٨٦ وأ/ طارق عبدالعال شغال في الهدوم: يعرف الخامة من لمستها، والمقاس من نظرة. ومن ٢٠١٦ ونيو لوك في قلب الهانوفيل، بيختارلك القطعة اللي تليق بيك فعلًا.",
+    "storySignature": "أ/ طارق عبدالعال",
+    "serviceTitle": "في خدمتك",
+    "serviceAlt": "إيدين بتظبّط طول بنطلون",
+    "alterationsTitle": "تقصير وتضييق ببلاش",
+    "alterationsBody": "لأي قطعة تشتريها من عندنا، لحد ما تبقى على مقاسك بالظبط.",
+    "stylingTitle": "استشارة في الطقم",
+    "stylingBody": "قولّنا المناسبة، وإحنا نختارلك اللي يليق.",
+    "askTitle": "اسأل على المقاس قبل ما تيجي",
+    "askBody": "ابعتلنا على واتساب ونقولك المتوفر."
+  },
+  "visit": {
+    "title": "زورنا",
+    "hours": "كل يوم من {open} لـ {close}",
+    "map": "افتح الخريطة",
+    "whatsapp": "كلّمنا واتساب",
+    "closedBody": "ابعتلنا على واتساب دلوقتي، ونرد عليك أول ما نفتح.",
+    "closedCta": "ابعت رسالة"
+  },
+  "card": {
+    "new": "جديد",
+    "askPrice": "اسأل عن السعر",
+    "colors": "الألوان: {names}"
+  },
+  "catalog": {
+    "allTitle": "التشكيلة",
+    "all": "الكل",
+    "type": "النوع",
+    "mySize": "مقاسي",
+    "moreSizes": "مقاسات تانية",
+    "color": "اللون",
+    "clear": "امسح الفلاتر",
+    "sortBy": "رتّب حسب",
+    "sort": {
+      "newest": "الأحدث",
+      "priceAsc": "السعر: من الأقل للأعلى",
+      "priceDesc": "السعر: من الأعلى للأقل"
+    },
+    "count": "{count, plural, zero {مفيش قطع} one {قطعة واحدة} two {قطعتين} few {{n} قطع} many {{n} قطعة} other {{n} قطعة}}",
+    "countInSize": "{count, plural, zero {مفيش قطع متوفر منها {size}} one {قطعة واحدة متوفر منها {size}} two {قطعتين متوفر منهم {size}} few {{n} قطع متوفر منها {size}} many {{n} قطعة متوفر منها {size}} other {{n} قطعة متوفر منها {size}}}",
+    "searchPlaceholder": "ابحث بالاسم أو الكود",
+    "searchSubmit": "ابحث",
+    "searchClose": "اقفل البحث",
+    "searchResults": "{count, plural, zero {مفيش نتايج} one {نتيجة واحدة} two {نتيجتين} few {{n} نتايج} many {{n} نتيجة} other {{n} نتيجة}} لـ \"{q}\"",
+    "showing": "بتشوف {shown} من {total}",
+    "showMore": "اعرض أكتر",
+    "askSize": "مش لاقي مقاسك؟ اسألنا واتساب",
+    "filters": "الفلاتر",
+    "apply": "اعرض النتايج",
+    "empty": {
+      "titleType": "مفيش {type} {size} دلوقتي",
+      "titleSize": "مفيش قطع مقاس {size} دلوقتي",
+      "titleAny": "مفيش قطع هنا دلوقتي",
+      "body": "البضاعة بتتجدد كل أسبوع. ابعتلنا على واتساب ونقولك أول ما يوصل مقاسك، أو شوف أقرب مقاس.",
+      "ask": "اسألنا على واتساب",
+      "nearest": "شوف مقاس {size} ({count, plural, one {قطعة واحدة} two {قطعتين} few {{n} قطع} other {{n} قطعة}})",
+      "clear": "امسح الفلاتر"
+    }
+  },
+  "product": {
+    "code": "كود {code}",
+    "fits": "يناسب: {occasions}",
+    "occasions": {
+      "WEDDINGS": "أفراح ومناسبات",
+      "WORK": "الشغل",
+      "CASUAL": "كاجوال",
+      "WINTER": "الشتا"
+    },
+    "color": "اللون:",
+    "size": "المقاس:",
+    "soldOutHint": "المشطوب خلصان",
+    "sizeSoldOut": "{size} خلصان",
+    "colorInStock": "{color}، متوفر",
+    "pickSize": "اختار المقاس واطلب على واتساب",
+    "order": "اطلب مقاس {size} على واتساب",
+    "tryInStore": "جرّبه في المحل",
+    "alterations": "تقصير وتضييق ببلاش لحد ما يبقى على مقاسك",
+    "preview": "الرسالة اللي هتتبعت على واتساب",
+    "details": "التفاصيل",
+    "completeLook": "كمّل الطقم",
+    "photo": "صورة {n}",
+    "photoCount": "{n} / {total}",
+    "soldOutBadge": "اللون ده خلصان",
+    "soldOutTitle": "كل مقاسات اللون {color} خلصت",
+    "soldOutBody": "نفس القطعة موجودة بلون {color} من {from} لـ {to}. أو ابعتلنا ونقولك لو هيوصل تاني.",
+    "soldOutSee": "شوف لون {color}",
+    "soldOutAsk": "اسأل عليه",
+    "shareCopied": "اللينك اتنسخ"
+  },
   "notFound": {
+    "code": "٤٠٤",
+    "alt": "شماعة فاضية متعلقة على حديدة",
     "title": "الشماعة دي فاضية",
     "body": "الصفحة اللي بتدور عليها مش موجودة. يمكن القطعة اتباعت، أو اللينك اتغيّر.",
+    "collection": "شوف التشكيلة",
     "home": "الرئيسية"
-  },
-  "nav": { "switchLanguage": "English" }
+  }
 }

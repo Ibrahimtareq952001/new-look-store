@@ -1,11 +1,15 @@
 /**
  * 1. /admin: optimistic gate (no session cookie → login). The real check is requireUser/requireRole.
- * 2. Everything else: next-intl routing (Arabic at /, English at /en).
+ * 2. Everything else: next-intl routing (Arabic at /, English at /en), plus language memory:
+ *    - any /en page remembers English (nl_lang=en);
+ *    - ?lang=ar (the "عربي" link) remembers Arabic and drops the parameter;
+ *    - only `/` redirects by the cookie, so a shared link always opens in its own language.
  */
 import { NextResponse, type NextRequest } from 'next/server';
 import createIntlMiddleware from 'next-intl/middleware';
 import { routing } from './i18n/routing';
 import { SESSION_COOKIE, REMEMBER_COOKIE, cookieOptions } from './lib/auth/cookie';
+import { LANG_COOKIE } from './lib/site/paths';
 
 const intl = createIntlMiddleware(routing);
 
@@ -34,8 +38,33 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(url, 308);
   }
 
-  return intl(request);
+  if (request.nextUrl.searchParams.get('lang') === 'ar') {
+    const url = request.nextUrl.clone();
+    url.searchParams.delete('lang');
+    const res = NextResponse.redirect(url, 307);
+    res.cookies.set(LANG_COOKIE, 'ar', LANG_COOKIE_OPTIONS);
+    return res;
+  }
+
+  if (pathname === '/' && request.cookies.get(LANG_COOKIE)?.value === 'en') {
+    const url = request.nextUrl.clone();
+    url.pathname = '/en';
+    return NextResponse.redirect(url, 307);
+  }
+
+  const res = intl(request);
+  if ((first === 'en' || pathname === '/en') && request.cookies.get(LANG_COOKIE)?.value !== 'en') {
+    res.cookies.set(LANG_COOKIE, 'en', LANG_COOKIE_OPTIONS);
+  }
+  return res;
 }
+
+const LANG_COOKIE_OPTIONS = {
+  path: '/',
+  maxAge: 60 * 60 * 24 * 365,
+  sameSite: 'lax',
+  httpOnly: true,
+} as const;
 
 export const config = {
   // Skip Next internals and real static files. Other dotted paths (/wp-login.php) still go

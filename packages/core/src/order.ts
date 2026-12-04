@@ -15,7 +15,7 @@ export type OrderInput = {
 export function orderMessage(i: OrderInput): string {
   return i.locale === 'ar'
     ? `السلام عليكم، عايز:\n${i.name} (${i.code})\nاللون: ${i.color} · المقاس: ${i.size}\n${i.url}`
-    : `Hello, I’d like to order:\n${i.name} (${i.code})\nColour: ${i.color} · Size: ${i.size}\n${i.url}`;
+    : `Hello, I’d like:\n${i.name} (${i.code})\nColour: ${i.color} · Size: ${i.size}\n${i.url}`;
 }
 
 export function whatsappLink(number: string, text?: string): string {

@@ -1,19 +1,43 @@
-import { useLocale, useTranslations } from 'next-intl';
-import s from './home.module.css';
+import Image from 'next/image';
+import { getLocale, getTranslations } from 'next-intl/server';
+import { Footer } from '@/components/site/Footer';
+import { Header } from '@/components/site/Header';
+import s from '@/components/site/site.module.css';
+import type { AppLocale } from '@/i18n/routing';
+import { localePath } from '@/lib/site/paths';
+import photo from '../../../public/photos/not-found.jpg';
 
-export default function NotFound() {
-  const t = useTranslations('notFound');
-  const locale = useLocale();
+// The empty hanger (NotFound board): photo, ٤٠٤, the title, and two ways back.
+export default async function NotFound() {
+  const locale = (await getLocale()) as AppLocale;
+  const t = await getTranslations({ locale, namespace: 'notFound' });
   return (
-    <main className={s.main}>
-      <p className={s.tagline} aria-hidden="true">
-        {locale === 'ar' ? '٤٠٤' : '404'}
-      </p>
-      <h1>{t('title')}</h1>
-      <p className={s.since}>{t('body')}</p>
-      <a href={locale === 'ar' ? '/' : '/en'} className={s.switch}>
-        {t('home')}
-      </a>
-    </main>
+    <>
+      <Header locale={locale} variant="plain" path="/" />
+      <main className={s.notFound}>
+        <Image
+          src={photo}
+          alt={t('alt')}
+          className={s.notFoundPhoto}
+          sizes="(min-width: 1024px) 50vw, 100vw"
+        />
+        <div className={s.notFoundBody}>
+          <div className={s.notFoundCode} aria-hidden="true">
+            {t('code')}
+          </div>
+          <h1 className={s.notFoundTitle}>{t('title')}</h1>
+          <p className={s.notFoundText}>{t('body')}</p>
+          <div className={s.notFoundActions}>
+            <a href={localePath(locale, '/collection')} className={s.buttonPrimary}>
+              {t('collection')}
+            </a>
+            <a href={localePath(locale, '/')} className={s.buttonSecondary}>
+              {t('home')}
+            </a>
+          </div>
+        </div>
+      </main>
+      <Footer locale={locale} />
+    </>
   );
 }
