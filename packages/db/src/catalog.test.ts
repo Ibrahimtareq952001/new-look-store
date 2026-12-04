@@ -7,9 +7,11 @@ import {
   completeTheLook,
   getListedProduct,
   getShopInfo,
+  isListedCode,
   listCatalog,
   listedCodes,
   newArrivals,
+  productTypes,
 } from './catalog';
 import { products } from './schema';
 
@@ -223,6 +225,30 @@ test('shop info and listed codes', async () => {
   expect(codes).toHaveLength(8);
   expect(codes.map((c) => c.code)).not.toContain(hiddenCode());
   expect(codes[0]!.updatedAt).toBeInstanceOf(Date);
+});
+
+test('size facets carry the whole system order, for the nearest-size link', async () => {
+  const { total, facets } = await listCatalog(
+    t.db,
+    parseCatalogQuery({ type: 'overcoat', size: '4XL' }, 'WINTER'),
+  );
+  expect(total).toBe(0);
+  const letters = facets.sizes.find((s) => s.systemKey === 'letters')!;
+  expect(letters.allValues).toEqual(['S', 'M', 'L', 'XL', '2XL', '3XL', '4XL']);
+  expect(letters.values.find((v) => v.size === '3XL')?.count).toBeGreaterThan(0);
+  expect(letters.values.map((v) => v.size)).not.toContain('4XL');
+});
+
+test('product types, for chip labels even when a type has nothing in stock', async () => {
+  const types = await productTypes(t.db);
+  expect(types).toContainEqual({ key: 'overcoat', nameAr: 'بالطو', nameEn: 'Overcoat' });
+});
+
+test('a code typed into search is listed only when the product page would show', async () => {
+  expect(await isListedCode(t.db, byName('قميص كلاسيك قطن'))).toBe(true);
+  expect(await isListedCode(t.db, hiddenCode())).toBe(false);
+  expect(await isListedCode(t.db, noPhotoCode())).toBe(false);
+  expect(await isListedCode(t.db, 'NL-9999')).toBe(false);
 });
 
 test('seeding the demo twice adds nothing; extra products are for paging', async () => {

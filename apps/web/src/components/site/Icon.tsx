@@ -5,6 +5,7 @@
 import {
   IconArrowLeft,
   IconArrowRight,
+  IconArrowsSort,
   IconBook,
   IconBrandWhatsapp,
   IconClock,
@@ -31,6 +32,7 @@ const ICONS = {
   menu: IconMenu2,
   alterations: IconScissors,
   search: IconSearch,
+  sort: IconArrowsSort,
   share: IconShare,
   styling: IconUser,
   close: IconX,

@@ -37,10 +37,15 @@ export type CatalogFacets = {
     systemKey: string;
     nameAr: string;
     nameEn: string;
+    /** Every size of the system, in order (for the nearest size when a size has nothing). */
+    allValues: string[];
+    /** Sizes with pieces, in system order. */
     values: { size: string; count: number }[];
   }[];
   colors: CardColor[];
 };
+
+export type ProductTypeName = { key: string; nameAr: string; nameEn: string };
 
 export type ProductDetail = {
   code: string;
@@ -268,7 +273,7 @@ async function facets(db: Db, q: CatalogQuery): Promise<CatalogFacets> {
         GROUP BY lvs.hex) c) AS colors`);
 
   const row = rows[0]!;
-  const systems = new Map<string, CatalogFacets['sizes'][number] & { order: string[] }>();
+  const systems = new Map<string, Omit<CatalogFacets['sizes'][number], 'allValues'> & { order: string[] }>();
   for (const s of row.sizes) {
     const sys = systems.get(s.systemKey) ?? {
       systemKey: s.systemKey,
@@ -286,6 +291,7 @@ async function facets(db: Db, q: CatalogQuery): Promise<CatalogFacets> {
       .sort((a, b) => a.systemKey.localeCompare(b.systemKey))
       .map(({ order, ...sys }) => ({
         ...sys,
+        allValues: order,
         values: sys.values
           .filter((v) => order.includes(v.size))
           .sort((a, b) => order.indexOf(a.size) - order.indexOf(b.size)),
@@ -439,4 +445,21 @@ export async function listedCodes(db: Db): Promise<{ code: string; updatedAt: Da
     WHERE p.is_visible AND ${productSellable({ sizes: [], colors: [] })}
     ORDER BY p.code`);
   return rows.map((r) => ({ code: r.code, updatedAt: new Date(r.updatedAt) }));
+}
+
+/** All product types, for chip and empty-state labels. */
+export async function productTypes(db: Db): Promise<ProductTypeName[]> {
+  const { rows } = await db.execute<ProductTypeName>(sql`
+    SELECT key, name_ar AS "nameAr", name_en AS "nameEn" FROM product_types ORDER BY key`);
+  return rows;
+}
+
+/** True when this code's product page would show (the listed rule), for search by code. */
+export async function isListedCode(db: Db, code: string): Promise<boolean> {
+  const { rows } = await db.execute<{ ok: boolean }>(sql`
+    SELECT EXISTS (
+      SELECT 1 FROM products p
+      WHERE p.code = ${code} AND p.is_visible AND ${productSellable({ sizes: [], colors: [] })}
+    ) AS ok`);
+  return rows[0]?.ok === true;
 }

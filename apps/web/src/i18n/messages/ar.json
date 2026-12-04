@@ -121,7 +121,13 @@
       "ask": "اسألنا على واتساب",
       "nearest": "شوف مقاس {size} ({count, plural, one {قطعة واحدة} two {قطعتين} few {{n} قطع} other {{n} قطعة}})",
       "clear": "امسح الفلاتر"
-    }
+    },
+    "sizeGroups": {
+      "letters": "بليزر وجواكيت وتيشيرتات",
+      "numbers": "قمصان وبنطلونات"
+    },
+    "loading": "بيحمّل المنتجات",
+    "occasionsNav": "المناسبات"
   },
   "product": {
     "code": "كود {code}",

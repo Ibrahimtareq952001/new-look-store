@@ -121,7 +121,13 @@
       "ask": "Ask us on WhatsApp",
       "nearest": "See size {size} ({count})",
       "clear": "Clear filters"
-    }
+    },
+    "sizeGroups": {
+      "letters": "Blazers, jackets, knitwear",
+      "numbers": "Shirts and trousers"
+    },
+    "loading": "Loading products",
+    "occasionsNav": "Occasions"
   },
   "product": {
     "code": "Ref. {code}",

@@ -1,19 +1,27 @@
 /**
  * 1. /admin: optimistic gate (no session cookie → login). The real check is requireUser/requireRole.
- * 2. Everything else: next-intl routing (Arabic at /, English at /en), plus language memory:
+ * 2. The collection: an unknown occasion (/collection/fr) is a real 404, and a product code
+ *    typed into search (?q=nl0142) goes straight to that product when it is listed.
+ * 3. Everything else: next-intl routing (Arabic at /, English at /en), plus language memory:
  *    - any /en page remembers English (nl_lang=en);
  *    - ?lang=ar (the "عربي" link) remembers Arabic and drops the parameter;
  *    - only `/` redirects by the cookie, so a shared link always opens in its own language.
  */
-import { NextResponse, type NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import createIntlMiddleware from 'next-intl/middleware';
+import { codeFromSearch, occasionFromSlug } from '@newlook/core/catalog';
+import { getDb } from '@newlook/db';
+import { isListedCode } from '@newlook/db/catalog';
 import { routing } from './i18n/routing';
 import { SESSION_COOKIE, REMEMBER_COOKIE, cookieOptions } from './lib/auth/cookie';
+import { canonicalCatalog, encodeQuery, QUERY_SEGMENT } from './lib/site/catalog-route';
 import { LANG_COOKIE } from './lib/site/paths';
 
 const intl = createIntlMiddleware(routing);
 
-export function proxy(request: NextRequest) {
+const COLLECTION = /^(\/en)?\/collection(?:\/(.*?))?\/?$/;
+
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
@@ -52,8 +60,55 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(url, 307);
   }
 
-  const res = intl(request);
-  if ((first === 'en' || pathname === '/en') && request.cookies.get(LANG_COOKIE)?.value !== 'en') {
+  const collection = COLLECTION.exec(pathname);
+  if (collection) return rememberEnglish(request, await collectionRoute(request, collection));
+
+  return rememberEnglish(request, intl(request));
+}
+
+/**
+ * /collection[/occasion][?query]:
+ * - an unknown occasion or extra segments → the 404 page, with status 404;
+ * - a listed product code in ?q= → that product (307);
+ * - any other query → its canonical form (307), then served from /collection/…/__q/<query>
+ *   so the page renders whole, without JavaScript (lib/site/catalog-route.ts).
+ */
+async function collectionRoute(request: NextRequest, [, prefix = '', rest]: RegExpExecArray) {
+  const locale = prefix ? 'en' : 'ar';
+  const internal = (path: string) => {
+    const url = request.nextUrl.clone();
+    url.pathname = `/${locale}${path}`;
+    url.search = '';
+    return NextResponse.rewrite(url);
+  };
+  if (rest && (rest.includes('/') || !occasionFromSlug(rest))) return internal('/collection-not-found');
+
+  const search = request.nextUrl.searchParams;
+  const q = search.get('q');
+  const code = q ? codeFromSearch(q) : null;
+  if (code && (await isListedCode(getDb(), code))) {
+    const url = request.nextUrl.clone();
+    url.pathname = `${prefix}/p/${code}`;
+    url.search = '';
+    return NextResponse.redirect(url, 307);
+  }
+
+  const bare = `/collection${rest ? `/${rest}` : ''}`;
+  if (!request.nextUrl.search) return internal(bare);
+  const canonical = canonicalCatalog(locale, request.nextUrl.pathname, search);
+  if (canonical.path !== request.nextUrl.pathname || `?${canonical.search}` !== request.nextUrl.search) {
+    const url = request.nextUrl.clone();
+    url.pathname = canonical.path;
+    url.search = canonical.search;
+    return NextResponse.redirect(url, 307);
+  }
+  return internal(`${bare}/${QUERY_SEGMENT}/${encodeQuery(canonical.search)}`);
+}
+
+/** Any /en page remembers English (nl_lang=en). */
+function rememberEnglish(request: NextRequest, res: NextResponse) {
+  const first = request.nextUrl.pathname.split('/')[1] ?? '';
+  if (first === 'en' && request.cookies.get(LANG_COOKIE)?.value !== 'en') {
     res.cookies.set(LANG_COOKIE, 'en', LANG_COOKIE_OPTIONS);
   }
   return res;

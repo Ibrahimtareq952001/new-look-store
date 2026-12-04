@@ -10,6 +10,7 @@ import {
   listCatalog,
   listedCodes,
   newArrivals,
+  productTypes,
   type ProductDetail,
 } from '@newlook/db/catalog';
 import { TAGS } from './cache-tags';
@@ -26,6 +27,14 @@ export async function catalog(q: CatalogQuery) {
   cacheTag(TAGS.products);
   cacheLife('hours');
   return listCatalog(getDb(), q);
+}
+
+/** Every product type's names, for chip and empty-state labels. */
+export async function types() {
+  'use cache';
+  cacheTag(TAGS.products);
+  cacheLife('hours');
+  return productTypes(getDb());
 }
 
 export async function arrivals() {

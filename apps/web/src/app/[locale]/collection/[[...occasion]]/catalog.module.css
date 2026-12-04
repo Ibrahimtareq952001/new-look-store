@@ -1,0 +1,505 @@
+/*
+ * The catalog (Catalog / CatalogEn at 390px, DeskCatalog at 1440px, StateCatalogEmpty).
+ * Light page under the dark header.
+ */
+.page {
+  background: var(--color-offwhite);
+  color: var(--color-ink);
+  --fs-title: clamp(2.25rem, 1.879rem + 1.52vw, 3.25rem);
+}
+:global(html[lang='en']) .page {
+  --fs-title: clamp(2rem, 1.629rem + 1.52vw, 3rem);
+}
+.inner {
+  max-inline-size: var(--layout-max);
+  margin-inline: auto;
+  padding-block-end: var(--space-7);
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Title, breadcrumb, search ── */
+.titleBlock {
+  padding: 22px 20px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.breadcrumb {
+  font-size: 13px;
+  color: var(--color-muted-on-light);
+}
+.breadcrumb a {
+  color: inherit;
+}
+.title {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 700;
+}
+/* The search takes the title's place: opened from the header (#search) or showing results. */
+.page:has(.search:target) .title,
+.page:has(.searchOpen) .title {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.search {
+  display: none;
+  margin: 4px 16px 8px;
+  align-items: center;
+  gap: var(--space-1);
+  border: 1px solid var(--color-ink);
+  background: var(--color-surface);
+  scroll-margin-block-start: 80px;
+}
+.search:target,
+.searchOpen {
+  display: flex;
+}
+.searchInput {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: var(--touch-min);
+  padding-inline: var(--space-3);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+}
+.searchInput:focus {
+  outline: none;
+}
+.search:focus-within {
+  outline: 2px solid var(--color-crimson);
+  outline-offset: 2px;
+}
+.searchButton {
+  inline-size: 44px;
+  block-size: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* ── Occasion tabs ── */
+.tabs {
+  padding: 10px 16px;
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tab {
+  flex: none;
+  min-block-size: 40px;
+  padding-inline: var(--space-4);
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--color-line-light);
+  color: inherit;
+  text-decoration: none;
+  font-size: 14px;
+}
+.tab[aria-current='page'] {
+  background: var(--color-charcoal);
+  border-color: var(--color-charcoal);
+  color: var(--color-offwhite);
+}
+
+/* ── Phone filters ── */
+.filters {
+  margin: 8px 16px 0;
+  padding: 14px 0;
+  border-block: 1px solid var(--color-line-light);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.mobileRows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rowLabel {
+  inline-size: 52px;
+  font-size: 13px;
+  color: var(--color-muted-on-light);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.chip,
+.sizeChip {
+  min-block-size: 40px;
+  padding-inline: var(--space-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-line-light);
+  color: inherit;
+  text-decoration: none;
+  font-size: 14px;
+}
+.sizeChip {
+  min-inline-size: 44px;
+  padding-inline: 10px;
+}
+.chip[aria-current='true'] {
+  border-color: var(--color-ink);
+  background: var(--color-surface);
+}
+.sizeChip[aria-current='true'] {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-offwhite);
+}
+.chip:focus-visible,
+.sizeChip:focus-visible,
+.tab:focus-visible,
+.clear:focus-visible {
+  outline: 2px solid var(--color-crimson);
+  outline-offset: 2px;
+}
+.more {
+  display: block;
+}
+.more[open] {
+  flex-basis: 100%;
+}
+.moreSummary {
+  min-block-size: 40px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+  text-decoration: underline;
+  cursor: pointer;
+  list-style: none;
+}
+.moreSummary::-webkit-details-marker {
+  display: none;
+}
+.more[open] > .moreSummary {
+  text-decoration-thickness: 2px;
+}
+.moreBody {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-block-start: var(--space-1);
+}
+.moreGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.groupLabel {
+  font-size: 13px;
+  color: var(--color-muted-on-light);
+}
+
+/* ── Count and sort ── */
+.bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.count {
+  color: var(--color-muted-on-light);
+}
+.sort {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.sortLabel {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sortText {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.sortIcon {
+  flex: none;
+}
+.sortSelect {
+  min-block-size: 40px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.noJsSubmit {
+  min-block-size: 40px;
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-ink);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+[data-js] .noJsSubmit {
+  display: none;
+}
+
+/* ── Grid and paging ── */
+.grid {
+  padding: 20px 16px 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 10px;
+}
+.pager {
+  padding: 20px 16px 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.showing {
+  font-size: 13px;
+  color: var(--color-muted-on-light);
+}
+.ask {
+  align-self: stretch;
+}
+
+/* ── Empty ── */
+.empty {
+  padding: 48px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+.emptyIcon {
+  color: var(--color-muted-on-light);
+}
+.emptyTitle {
+  margin: 0;
+  font-size: clamp(1.75rem, 1.471rem + 1.14vw, 2.5rem);
+  font-weight: 700;
+}
+.emptyText {
+  margin: 0;
+  max-inline-size: 34em;
+  color: var(--color-muted-on-light);
+  font-size: 16px;
+}
+.emptyButton {
+  align-self: stretch;
+}
+.clear {
+  min-block-size: 44px;
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  font-size: 15px;
+  text-decoration: underline;
+}
+
+/* ── Desktop sidebar (hidden on phones) ── */
+.aside {
+  display: none;
+}
+.asideForm {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.fieldset {
+  margin: 0;
+  padding: 0 0 22px;
+  border: 0;
+  border-block-end: 1px solid var(--color-line-light);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.legend {
+  padding: 0;
+  margin-block-end: var(--space-3);
+  font-weight: 600;
+  font-size: 16px;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 32px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.check input {
+  inline-size: 18px;
+  block-size: 18px;
+  margin: 0;
+  accent-color: var(--color-ink);
+}
+.sizeGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.sizeToggle,
+.swatchToggle {
+  position: relative;
+  cursor: pointer;
+}
+.sizeToggle input,
+.swatchToggle input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.sizeToggle span {
+  min-block-size: 40px;
+  min-inline-size: 48px;
+  padding-inline: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-line-light);
+  font-size: 14px;
+}
+.sizeToggle:has(input:checked) span {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-offwhite);
+}
+.swatchToggle span {
+  display: block;
+  inline-size: 32px;
+  block-size: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--color-line-light);
+}
+.swatchToggle:has(input:checked) span {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 3px;
+}
+.sizeToggle:has(input:focus-visible) span,
+.swatchToggle:has(input:focus-visible) span,
+.check:has(input:focus-visible) {
+  outline: 2px solid var(--color-crimson);
+  outline-offset: 2px;
+}
+.applyButton {
+  align-self: flex-start;
+  min-block-size: 44px;
+}
+
+@media (min-width: 1024px) {
+  .inner {
+    padding: 40px var(--space-7) var(--space-9);
+    gap: 28px;
+  }
+  .titleBlock,
+  .tabs {
+    padding: 0;
+  }
+  .search {
+    margin: 0;
+    max-inline-size: 640px;
+  }
+  .tabs {
+    flex-wrap: wrap;
+    gap: 10px;
+    overflow: visible;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+    gap: var(--space-7);
+    align-items: start;
+  }
+  .aside {
+    display: block;
+  }
+  .mobileRows {
+    display: none;
+  }
+  .content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+  }
+  .filters {
+    margin: 0;
+    padding: 0 0 16px;
+    border-block-start: 0;
+  }
+  .bar,
+  .sortSelect,
+  .count {
+    font-size: 15px;
+  }
+  .sortText {
+    position: static;
+    inline-size: auto;
+    block-size: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+  .sortIcon {
+    display: none;
+  }
+  .sortSelect {
+    min-block-size: 44px;
+    border: 1px solid var(--color-line-light);
+    background: var(--color-surface);
+    padding-inline: var(--space-3);
+  }
+  .grid {
+    padding: 0;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 40px 24px;
+  }
+  .pager {
+    padding: 24px 0 0;
+    gap: 12px;
+  }
+  .ask {
+    align-self: center;
+  }
+  .empty {
+    padding: var(--space-8) var(--space-6);
+  }
+  .emptyButton {
+    align-self: center;
+    min-inline-size: 320px;
+  }
+}
