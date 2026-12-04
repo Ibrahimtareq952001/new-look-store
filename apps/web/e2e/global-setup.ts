@@ -1,11 +1,13 @@
 import { Redis } from 'ioredis';
 import { hashPassword } from '@newlook/core';
-import { createDb, runMigrations } from '@newlook/db';
+import { createDb, runMigrations, users } from '@newlook/db';
 import { seed } from '@newlook/db/seed';
 import { seedDemo } from '@newlook/db/demo';
 import { refuseUnlessDevDatabase } from '@newlook/db/guard';
 
 export const E2E_USER = { username: 'e2e-owner', password: 'e2e-pass-123' };
+/** An account that adds and edits, like Abdelrahman's (P5). */
+export const E2E_EDITOR = { username: 'e2e-editor', password: 'e2e-editor-pass-1', name: 'عبدالرحمن' };
 
 export default async function globalSetup() {
   // It creates a known e2e owner and resets the WhatsApp number: never outside this machine.
@@ -21,10 +23,20 @@ export default async function globalSetup() {
   // Demo products for the site specs: 8 listed + 22 plain ones, so paging has 30 (Task 7).
   // Photos are not uploaded; the specs check links and text, not pixels.
   await seedDemo(db, 22);
+  const editorHash = await hashPassword(E2E_EDITOR.password);
+  await db
+    .insert(users)
+    .values({
+      username: E2E_EDITOR.username,
+      name: E2E_EDITOR.name,
+      role: 'EDITOR',
+      passwordHash: editorHash,
+    })
+    .onConflictDoUpdate({ target: users.username, set: { passwordHash: editorHash, closedAt: null } });
   await pool.end();
-  // Start every run with no login lockouts.
+  // Start every run with no login lockouts and no upload limits.
   const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:16379');
-  const keys = await redis.keys('login-fail:*');
+  const keys = [...(await redis.keys('login-fail:*')), ...(await redis.keys('upload-rate:*'))];
   if (keys.length) await redis.del(...keys);
   redis.disconnect();
 }

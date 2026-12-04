@@ -5,7 +5,7 @@ import { createTestDb, type TestDb } from '@newlook/db/test-utils';
 import { closeUser } from '@newlook/db/admin';
 import { eq } from 'drizzle-orm';
 import { createSession, validateSession, invalidateSession, SESSION_DAYS } from './session';
-import { reserveAttempt, clearFailures, MAX_FAILURES } from './rate-limit';
+import { reserveAttempt, reserveInWindow, clearFailures, MAX_FAILURES } from './rate-limit';
 import { login } from './login';
 import { assertRole, decideAccess, ForbiddenError } from './roles';
 
@@ -90,6 +90,16 @@ describe('rate limit (Review Focus 4)', () => {
     const results = await Promise.all(Array.from({ length: 50 }, () => reserveAttempt(redis, 'user:race')));
     expect(results.filter((r) => r.allowed)).toHaveLength(MAX_FAILURES);
     await clearFailures(redis, 'user:race');
+  });
+
+  test('any limit: 60 uploads in 10 minutes, the 61st waits (P5)', async () => {
+    const key = 'upload-rate:someone';
+    const results = await Promise.all(Array.from({ length: 61 }, () => reserveInWindow(redis, key, 60, 600)));
+    expect(results.filter((r) => r.allowed)).toHaveLength(60);
+    const refused = results.find((r) => !r.allowed)!;
+    expect(refused.retryAfterSec).toBeGreaterThan(0);
+    expect(refused.retryAfterSec).toBeLessThanOrEqual(600);
+    await redis.del(key);
   });
 });
 
