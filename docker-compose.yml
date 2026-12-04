@@ -4,8 +4,9 @@
 #        the prod profile only has caddy, which proxies to web:3000.
 name: newlook
 
-# Host ports are 5433 (Postgres) and 6380 (Redis), not the defaults, so a Postgres or
-# Redis installed on the machine (Homebrew, Postgres.app) can keep 5432 and 6379.
+# Host ports are 15432 (Postgres) and 16379 (Redis), not the defaults, so a Postgres or
+# Redis on the machine (Homebrew, Postgres.app, another project's containers) can keep
+# 5432/5433 and 6379/6380.
 
 services:
   postgres:
@@ -15,7 +16,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-newlook}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-newlook}
       POSTGRES_DB: ${POSTGRES_DB:-newlook}
-    ports: ['127.0.0.1:${POSTGRES_PORT:-5433}:5432']
+    ports: ['127.0.0.1:${POSTGRES_PORT:-15432}:5432']
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-newlook} -d ${POSTGRES_DB:-newlook}']
@@ -27,7 +28,7 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     command: ['redis-server', '--appendonly', 'yes']
-    ports: ['127.0.0.1:${REDIS_PORT:-6380}:6379']
+    ports: ['127.0.0.1:${REDIS_PORT:-16379}:6379']
     volumes: [redisdata:/data]
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']

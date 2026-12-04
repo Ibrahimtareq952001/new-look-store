@@ -16,7 +16,7 @@ export default async function globalSetup() {
   });
   await pool.end();
   // Start every run with no login lockouts.
-  const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6380');
+  const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:16379');
   const keys = await redis.keys('login-fail:*');
   if (keys.length) await redis.del(...keys);
   redis.disconnect();
