@@ -79,6 +79,7 @@ export default async function ProductPage({ params }: Props) {
   const variants: PickerVariant[] = item.variants.map((v) => ({
     id: v.id,
     name: localText(locale, v.nameAr, v.nameEn).text,
+    arabicName: localText(locale, v.nameAr, v.nameEn).fallback,
     hex: v.hex,
     sizes: [...v.sizes].sort((a, b) => order(a.size) - order(b.size)),
     images: v.imageKeys.map(mediaUrl),

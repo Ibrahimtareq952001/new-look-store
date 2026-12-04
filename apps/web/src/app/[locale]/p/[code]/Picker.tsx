@@ -17,12 +17,34 @@ import { comma } from '@/lib/site/format';
 export type PickerVariant = {
   id: string;
   name: string;
+  /** True on /en when the colour has no English name yet: the Arabic name is shown, marked as Arabic. */
+  arabicName: boolean;
   hex: string;
   sizes: { size: string; available: boolean }[];
   images: string[];
 };
 
 const inStock = (v: PickerVariant) => v.sizes.some((x) => x.available);
+
+/** A colour name in running text, marked as Arabic when it is the Arabic fallback on /en. */
+/** For t.rich: <c>{color}</c> in the messages, marked as Arabic the same way. */
+const marked = (v: PickerVariant) => (chunks: ReactNode) =>
+  v.arabicName ? (
+    <span lang="ar" dir="rtl">
+      {chunks}
+    </span>
+  ) : (
+    chunks
+  );
+
+const colourName = (v: PickerVariant) =>
+  v.arabicName ? (
+    <span lang="ar" dir="rtl">
+      {v.name}
+    </span>
+  ) : (
+    v.name
+  );
 
 const noSubscribe = () => () => {};
 const colorFromUrl = () => new URLSearchParams(window.location.search).get('color');
@@ -81,7 +103,9 @@ export function ProductView({
 
   // The link opens the product on the colour that was ordered.
   const orderUrl = `${pageUrl}?color=${colorKey(current.hex)}`;
-  const message = size ? orderMessage({ locale, name, code, color: current.name, size, url: orderUrl }) : null;
+  const message = size
+    ? orderMessage({ locale, name, code, color: current.name, size, url: orderUrl })
+    : null;
   const available = (v: PickerVariant) => v.sizes.filter((x) => x.available).map((x) => x.size);
 
   return (
@@ -100,7 +124,7 @@ export function ProductView({
 
         <section className={p.block}>
           <div className={p.line}>
-            <span className={p.muted}>{t('color')}</span> {current.name}
+            <span className={p.muted}>{t('color')}</span> {colourName(current)}
           </div>
           <div role="group" aria-label={t('color')} className={p.colours}>
             {variants.map((v) => (
@@ -110,6 +134,8 @@ export function ProductView({
                 className={p.colour}
                 style={{ backgroundColor: v.hex }}
                 aria-label={anySoldOut && inStock(v) ? t('colorInStock', { color: v.name }) : v.name}
+                // The label is the name alone: say it in Arabic when that is what it is.
+                lang={v.arabicName && !(anySoldOut && inStock(v)) ? 'ar' : undefined}
                 aria-pressed={v.id === current.id}
                 onClick={() => choose(v)}
               />
@@ -150,17 +176,20 @@ export function ProductView({
 
         {soldOut && alternative ? (
           <section role="status" className={p.soldOut}>
-            <div className={p.soldOutTitle}>{t('soldOutTitle', { color: current.name })}</div>
+            <div className={p.soldOutTitle}>
+              {t.rich('soldOutTitle', { color: current.name, c: marked(current) })}
+            </div>
             <div className={p.soldOutText}>
-              {t('soldOutBody', {
+              {t.rich('soldOutBody', {
                 color: alternative.name,
+                c: marked(alternative),
                 from: available(alternative)[0]!,
                 to: available(alternative).at(-1)!,
               })}
             </div>
             <div className={p.soldOutActions}>
               <button type="button" className={s.buttonSecondaryDark} onClick={() => choose(alternative)}>
-                {t('soldOutSee', { color: alternative.name })}
+                {t.rich('soldOutSee', { color: alternative.name, c: marked(alternative) })}
               </button>
               <a
                 href={whatsappLink(whatsappNumber)}

@@ -152,9 +152,9 @@
     "photo": "Photo {n}",
     "photoCount": "{n} / {total}",
     "soldOutBadge": "This colour is sold out",
-    "soldOutTitle": "Every size in {color} is sold out",
-    "soldOutBody": "The same piece is available in {color}, {from} to {to}. Or message us and we’ll tell you if it’s coming back.",
-    "soldOutSee": "See {color}",
+    "soldOutTitle": "Every size in <c>{color}</c> is sold out",
+    "soldOutBody": "The same piece is available in <c>{color}</c>, {from} to {to}. Or message us and we’ll tell you if it’s coming back.",
+    "soldOutSee": "See <c>{color}</c>",
     "soldOutAsk": "Ask about it",
     "shareCopied": "Link copied"
   },

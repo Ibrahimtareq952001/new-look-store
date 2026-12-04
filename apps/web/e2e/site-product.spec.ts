@@ -123,6 +123,18 @@ test.describe('product page', () => {
     );
   });
 
+  test('on /en, an Arabic colour name is marked as Arabic', async ({ page }) => {
+    await page.goto('/en/p/NL-0007');
+    const name = page.locator('main [lang="ar"]', { hasText: 'رمادي فحمي' }).first();
+    await expect(name).toBeVisible();
+    await expect(name).toHaveAttribute('dir', 'rtl');
+    await expect(
+      colours(page)
+        .getByRole('button', { name: /رمادي فحمي/ })
+        .first(),
+    ).toHaveAttribute('lang', 'ar');
+  });
+
   test('complete the look never shows the product itself or its own type', async ({ page }) => {
     await page.goto('/p/NL-0001');
     const look = page.getByRole('region', { name: 'كمّل الطقم' });

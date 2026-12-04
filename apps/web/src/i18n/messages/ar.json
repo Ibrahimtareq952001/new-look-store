@@ -152,9 +152,9 @@
     "photo": "صورة {n}",
     "photoCount": "{n} / {total}",
     "soldOutBadge": "اللون ده خلصان",
-    "soldOutTitle": "كل مقاسات اللون {color} خلصت",
-    "soldOutBody": "نفس القطعة موجودة بلون {color} من {from} لـ {to}. أو ابعتلنا ونقولك لو هيوصل تاني.",
-    "soldOutSee": "شوف لون {color}",
+    "soldOutTitle": "كل مقاسات اللون <c>{color}</c> خلصت",
+    "soldOutBody": "نفس القطعة موجودة بلون <c>{color}</c> من {from} لـ {to}. أو ابعتلنا ونقولك لو هيوصل تاني.",
+    "soldOutSee": "شوف لون <c>{color}</c>",
     "soldOutAsk": "اسأل عليه",
     "shareCopied": "اللينك اتنسخ"
   },
