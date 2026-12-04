@@ -8,7 +8,7 @@ import type { CatalogFacets } from '@newlook/db/catalog';
 import { Icon } from '@/components/site/Icon';
 import s from '@/components/site/site.module.css';
 import type { AppLocale } from '@/i18n/routing';
-import { num } from '@/lib/site/format';
+import { joinList, num } from '@/lib/site/format';
 import c from './catalog.module.css';
 
 export async function EmptyState({
@@ -28,7 +28,7 @@ export async function EmptyState({
   clearHref: string;
 }) {
   const t = await getTranslations({ locale, namespace: 'catalog.empty' });
-  const size = query.sizes.join('، ');
+  const size = joinList(query.sizes, locale);
   const title =
     typeLabel && size
       ? t('titleType', { type: typeLabel, size })

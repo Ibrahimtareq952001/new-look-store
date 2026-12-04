@@ -148,3 +148,38 @@ test('size span covers the unique sizes in system order', () => {
   expect(sizeSpan(LETTERS, ['L'])).toBe('L');
   expect(sizeSpan(LETTERS, [])).toBe('');
 });
+
+describe('hostile and pasted input (final review)', () => {
+  it('cuts a long search by characters, never through an emoji', () => {
+    const q = parseCatalogQuery({ q: 'ا'.repeat(59) + '👔👔' }, null).q!;
+    expect(Array.from(q)).toHaveLength(60);
+    expect(() => encodeURIComponent(q)).not.toThrow();
+  });
+
+  it('drops filter values that cannot be a type, a colour or a size', () => {
+    const q = parseCatalogQuery(
+      {
+        type: ['wool-jacket', 'x'.repeat(200), 'a b', '<script>'],
+        color: ['#C8102E', 'zzz', '12345'],
+        size: ['xxl', 'ABCDEFG', '99'],
+      },
+      null,
+    );
+    expect(q.types).toEqual(['wool-jacket']);
+    expect(q.colors).toEqual(['c8102e']);
+    expect(q.sizes).toEqual(['2XL', '99']);
+  });
+
+  it("encodes ' ( ) ! * so the URL parser leaves the canonical query as it is", () => {
+    const href = catalogHref('en', parseCatalogQuery({}, null), { q: "men's (new)! *" });
+    expect(href).toBe('/en/collection?q=men%27s%20%28new%29%21%20%2A');
+  });
+
+  it('ignores invisible direction marks and WhatsApp bold around a code or a search', () => {
+    expect(codeFromSearch('\u200FNL-0142')).toBe('NL-0142');
+    expect(codeFromSearch('NL-0142\u200F')).toBe('NL-0142');
+    expect(codeFromSearch('*NL-0142*')).toBe('NL-0142');
+    expect(codeFromSearch('\u2067NL\u2069-0142\uFEFF')).toBe('NL-0142');
+    expect(parseCatalogQuery({ q: '\u200Fجاكت\u200E' }, null).q).toBe('جاكت');
+  });
+});

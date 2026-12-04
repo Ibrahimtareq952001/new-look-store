@@ -8,12 +8,33 @@ import { catalogHref, occasionFromSlug, parseCatalogQuery } from '@newlook/core/
 
 export const QUERY_SEGMENT = '__q';
 
-export function encodeQuery(search: string): string {
-  return Buffer.from(search, 'utf8').toString('base64url');
+/** Each cached page is a file named after its path: keep every segment well under 255 bytes. */
+const SEGMENT_MAX = 200;
+
+/**
+ * The query as path segments: base64url of the decoded pairs (an Arabic word is 2 bytes a letter,
+ * not 6 as %-escapes), cut into pieces of at most SEGMENT_MAX characters.
+ */
+export function encodeQuery(search: string): string[] {
+  const text = JSON.stringify([...new URLSearchParams(search)]);
+  const all = Buffer.from(text, 'utf8').toString('base64url');
+  const out: string[] = [];
+  for (let i = 0; i < all.length; i += SEGMENT_MAX) out.push(all.slice(i, i + SEGMENT_MAX));
+  return out;
 }
 
-export function decodeQuery(segment: string): string {
-  return Buffer.from(segment, 'base64url').toString('utf8');
+/** Back to a query string. Anything that does not decode is an empty query. */
+export function decodeQuery(segments: readonly string[]): string {
+  try {
+    const pairs: unknown = JSON.parse(Buffer.from(segments.join(''), 'base64url').toString('utf8'));
+    if (!Array.isArray(pairs)) return '';
+    const ok = pairs.filter(
+      (p): p is [string, string] => Array.isArray(p) && typeof p[0] === 'string' && typeof p[1] === 'string',
+    );
+    return new URLSearchParams(ok).toString();
+  } catch {
+    return '';
+  }
 }
 
 export function toParams(search: URLSearchParams): Record<string, string[]> {

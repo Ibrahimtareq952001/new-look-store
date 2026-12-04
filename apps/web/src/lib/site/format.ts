@@ -7,3 +7,12 @@ const en = new Intl.NumberFormat('en-US', { useGrouping: false });
 export function num(n: number, locale: AppLocale): string {
   return (locale === 'ar' ? ar : en).format(n);
 }
+
+/** The list separator in the visitor's language: "، " in Arabic, ", " in English. */
+export function comma(locale: AppLocale): string {
+  return locale === 'ar' ? '، ' : ', ';
+}
+
+export function joinList(items: readonly string[], locale: AppLocale): string {
+  return items.join(comma(locale));
+}

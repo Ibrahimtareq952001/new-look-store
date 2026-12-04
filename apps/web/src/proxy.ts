@@ -121,14 +121,21 @@ async function collectionRoute(request: NextRequest, [, prefix = '', rest]: RegE
 
   const bare = `/collection${rest ? `/${rest}` : ''}`;
   if (!request.nextUrl.search) return internal(bare);
-  const canonical = canonicalCatalog(locale, request.nextUrl.pathname, search);
-  if (canonical.path !== request.nextUrl.pathname || `?${canonical.search}` !== request.nextUrl.search) {
-    const url = request.nextUrl.clone();
-    url.pathname = canonical.path;
-    url.search = canonical.search;
+  let canonical: ReturnType<typeof canonicalCatalog>;
+  try {
+    canonical = canonicalCatalog(locale, request.nextUrl.pathname, search);
+  } catch {
+    // A query no rule expected: show the plain page rather than an error.
+    return internal(bare);
+  }
+  // Compare as the URL parser writes them, so an escape it adds can never cause a redirect loop.
+  const url = request.nextUrl.clone();
+  url.pathname = canonical.path;
+  url.search = canonical.search;
+  if (url.pathname !== request.nextUrl.pathname || url.search !== request.nextUrl.search) {
     return NextResponse.redirect(url, 307);
   }
-  return internal(`${bare}/${QUERY_SEGMENT}/${encodeQuery(canonical.search)}`);
+  return internal(`${bare}/${QUERY_SEGMENT}/${encodeQuery(canonical.search).join('/')}`);
 }
 
 /** Any /en page remembers English (nl_lang=en). */

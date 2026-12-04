@@ -12,6 +12,7 @@ import s from '@/components/site/site.module.css';
 import type { AppLocale } from '@/i18n/routing';
 import { Gallery } from './Gallery';
 import p from './product.module.css';
+import { comma } from '@/lib/site/format';
 
 export type PickerVariant = {
   id: string;
@@ -82,7 +83,7 @@ export function ProductView({
       <Gallery
         key={current.id}
         images={current.images}
-        alt={`${name}، ${current.name}`}
+        alt={`${name}${comma(locale)}${current.name}`}
         locale={locale}
         badge={
           soldOut ? { text: t('soldOutBadge'), dark: true } : isNew ? { text: tc('new'), dark: false } : null

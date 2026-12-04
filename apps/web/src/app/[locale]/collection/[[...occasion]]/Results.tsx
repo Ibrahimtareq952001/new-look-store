@@ -9,7 +9,7 @@ import { ProductCard } from '@/components/site/ProductCard';
 import s from '@/components/site/site.module.css';
 import type { AppLocale } from '@/i18n/routing';
 import { catalog, shopInfo, types } from '@/lib/site/data';
-import { num } from '@/lib/site/format';
+import { joinList, num } from '@/lib/site/format';
 import { localePath } from '@/lib/site/paths';
 import c from './catalog.module.css';
 import { EmptyState } from './EmptyState';
@@ -40,7 +40,7 @@ export async function Results({ locale, query }: { locale: AppLocale; query: Cat
   const countLine = query.q
     ? t('searchResults', { count: total, n: num(total, locale), q: query.q })
     : query.sizes.length
-      ? t('countInSize', { count: total, n: num(total, locale), size: query.sizes.join('، ') })
+      ? t('countInSize', { count: total, n: num(total, locale), size: joinList(query.sizes, locale) })
       : t('count', { count: total, n: num(total, locale) });
 
   const chosenTypes = typeChoices(filterProps).filter((x) => query.types.includes(x.key));

@@ -3,10 +3,13 @@ import { hashPassword } from '@newlook/core';
 import { createDb, runMigrations } from '@newlook/db';
 import { seed } from '@newlook/db/seed';
 import { seedDemo } from '@newlook/db/demo';
+import { refuseUnlessDevDatabase } from '@newlook/db/guard';
 
 export const E2E_USER = { username: 'e2e-owner', password: 'e2e-pass-123' };
 
 export default async function globalSetup() {
+  // It creates a known e2e owner and resets the WhatsApp number: never outside this machine.
+  refuseUnlessDevDatabase(process.env.DATABASE_URL, process.env);
   const { db, pool } = createDb();
   await runMigrations(db);
   await seed(db, {

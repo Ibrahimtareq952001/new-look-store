@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { createDb } from '@newlook/db';
 import { seedDemo } from '@newlook/db/demo';
+import { refuseUnlessDevDatabase } from '@newlook/db/guard';
 import { createS3Client, ensureBuckets, s3ConfigFromEnv } from './ensure-buckets';
 
 /** A jacket silhouette in the colour, on a transparent 4:5 canvas (the card shape). */
@@ -24,6 +25,7 @@ export function refuseWhenPublic(env: NodeJS.ProcessEnv): void {
 
 async function main() {
   refuseWhenPublic(process.env);
+  refuseUnlessDevDatabase(process.env.DATABASE_URL, process.env);
   const extra = Number(process.argv[2] ?? 0) || 0;
   const { db, pool } = createDb();
   const cfg = s3ConfigFromEnv();

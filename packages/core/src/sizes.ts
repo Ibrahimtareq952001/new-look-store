@@ -53,7 +53,7 @@ export function asciiDigits(s: string): string {
 export function cleanSize(input: string): string {
   // Arabic keyboards slip in direction marks (LRM, RLM, ALM); they are invisible, so drop them.
   const cleaned = asciiDigits(input)
-    .replace(/[\u200E\u200F\u061C\s]+/g, '')
+    .replace(/[\u200B-\u200F\u061C\u202A-\u202E\u2066-\u2069\uFEFF\s]+/g, '')
     .toUpperCase();
   return ALIASES[cleaned] ?? cleaned;
 }

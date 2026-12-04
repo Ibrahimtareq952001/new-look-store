@@ -3,6 +3,7 @@
  * the filters build, product codes typed into search, and Arabic search normalization.
  */
 import { formatProductCode } from './product-code';
+import { stripInvisible } from './text';
 import { asciiDigits, cleanSize, compareSizes, formatRange, type SizeSystemDef } from './sizes';
 
 export type Occasion = 'WEDDINGS' | 'WORK' | 'CASUAL' | 'WINTER';
@@ -62,16 +63,24 @@ function list(v: string | string[] | undefined, clean: (s: string) => string): s
   return out;
 }
 
+const shaped = (pattern: RegExp, value: string) => (pattern.test(value) ? value : '');
+
 export function parseCatalogQuery(params: Params, occasion: Occasion | null): CatalogQuery {
   const pageText = asciiDigits(first(params.page) ?? '').trim();
   const page = /^\d{1,3}$/.test(pageText) ? Number(pageText) : 1;
   const sort = first(params.sort) as CatalogSort;
-  const q = (first(params.q) ?? '').trim().slice(0, MAX_Q).trim();
+  // Cut by characters (code points), so an emoji at the limit is never split in half.
+  const q = Array.from(stripInvisible(first(params.q) ?? '').trim())
+    .slice(0, MAX_Q)
+    .join('')
+    .trim();
   return {
     occasion,
-    types: list(params.type, (s) => s.trim().toLowerCase()),
-    sizes: list(params.size, cleanSize),
-    colors: list(params.color, (s) => s.trim().toLowerCase().replace(/^#/, '')),
+    // Only values shaped like a type key, a hex colour or a size: anything else can match nothing,
+    // and keeping it would make every random value its own cached page.
+    types: list(params.type, (s) => shaped(/^[a-z0-9-]{1,32}$/, s.trim().toLowerCase())),
+    sizes: list(params.size, (s) => shaped(/^[0-9A-Z]{1,4}$/, cleanSize(s))),
+    colors: list(params.color, (s) => shaped(/^[0-9a-f]{6}$/, s.trim().toLowerCase().replace(/^#/, ''))),
     q: q || null,
     sort: SORTS.includes(sort) ? sort : 'newest',
     page: page >= 1 && page <= MAX_PAGE ? page : 1,
@@ -98,7 +107,11 @@ export function catalogHref(
 
   const path = `${locale === 'en' ? '/en' : ''}/collection${next.occasion ? `/${slugOf(next.occasion)}` : ''}`;
   // Core has no DOM or Node types, so no URLSearchParams: encode by hand.
-  const search = pairs.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  // encodeURIComponent leaves ' ( ) ! * alone, but the URL parser escapes ' in a query: encode all five,
+  // so the canonical query is exactly what the browser sends back (no redirect loop).
+  const encode = (v: string) =>
+    encodeURIComponent(v).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  const search = pairs.map(([k, v]) => `${k}=${encode(v)}`).join('&');
   return search ? `${path}?${search}` : path;
 }
 
@@ -107,7 +120,10 @@ export function catalogHref(
  * or four or more digits alone. One to three digits alone are a search, because "42" is a size.
  */
 export function codeFromSearch(q: string): string | null {
-  const s = asciiDigits(q).trim();
+  // WhatsApp bold (*NL-0142*) and invisible direction marks come along when a code is copied.
+  const s = asciiDigits(stripInvisible(q))
+    .replace(/^\*+|\*+$/g, '')
+    .trim();
   const prefixed = /^nl[\s-]*(\d{1,6})$/i.exec(s);
   if (prefixed) return formatProductCode(Number(prefixed[1]));
   if (/^\d{4,6}$/.test(s)) return formatProductCode(Number(s));

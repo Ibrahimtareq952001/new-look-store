@@ -10,6 +10,7 @@ import { localePath } from '@/lib/site/paths';
 import { LocalText, localText } from './LocalText';
 import { Price } from './Price';
 import s from './site.module.css';
+import { comma } from '@/lib/site/format';
 
 export function ProductCard({
   card,
@@ -21,7 +22,7 @@ export function ProductCard({
   eager?: boolean;
 }) {
   const t = useTranslations('card');
-  const colorNames = card.colors.map((c) => localText(locale, c.nameAr, c.nameEn).text).join('، ');
+  const colorNames = card.colors.map((c) => localText(locale, c.nameAr, c.nameEn).text).join(comma(locale));
   return (
     <a href={localePath(locale, `/p/${card.code}`)} className={s.card}>
       <div className={s.cardPhoto}>

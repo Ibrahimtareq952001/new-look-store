@@ -81,6 +81,18 @@ test.describe('catalog', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('التشكيلة');
   });
 
+  test("a search with ' or a long emoji line loads, without a redirect loop or an error", async ({
+    page,
+  }) => {
+    const res = await page.goto("/en/collection?q=men's");
+    expect(res?.status()).toBe(200);
+    await expect(page).toHaveURL(/\/en\/collection\?q=men%27s$/);
+    const long = encodeURIComponent('ا'.repeat(59) + '👔👔');
+    expect((await page.goto(`/collection?q=${long}`))?.status()).toBe(200);
+    expect((await page.goto(`/collection?type=${'x'.repeat(300)}&color=zzz`))?.status()).toBe(200);
+    await expect(page).toHaveURL(/\/collection$/);
+  });
+
   test('thirty listed pieces: page one shows 24, "اعرض أكتر" shows the other 6', async ({ page }) => {
     await page.goto('/collection');
     await expect(page.getByText('بتشوف ٢٤ من ٣٠')).toBeVisible();

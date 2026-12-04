@@ -34,10 +34,10 @@ function route(segments: string[] | undefined): { query: CatalogQuery; path: str
   const all = segments ?? [];
   const at = all.indexOf(QUERY_SEGMENT);
   const head = at < 0 ? all : all.slice(0, at);
-  if (head.length > 1 || (at >= 0 && all.length !== at + 2)) notFound();
+  if (head.length > 1 || (at >= 0 && all.length < at + 2)) notFound();
   const occasion: Occasion | null = head[0] ? occasionFromSlug(head[0]) : null;
   if (head[0] && !occasion) notFound();
-  const search = at < 0 ? '' : decodeQuery(all[at + 1]!);
+  const search = at < 0 ? '' : decodeQuery(all.slice(at + 1));
   return {
     query: parseCatalogQuery(toParams(new URLSearchParams(search)), occasion),
     path: head[0] ? `/collection/${head[0]}` : '/collection',

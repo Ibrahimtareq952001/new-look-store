@@ -7,7 +7,7 @@
 import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import type { AppLocale } from '@/i18n/routing';
-import { num } from '@/lib/site/format';
+import { comma, num } from '@/lib/site/format';
 import p from './product.module.css';
 
 export function Gallery({
@@ -50,7 +50,7 @@ export function Gallery({
           <img
             key={src}
             src={src}
-            alt={`${alt}، ${t('photo', { n: num(i + 1, locale) })}`}
+            alt={`${alt}${comma(locale)}${t('photo', { n: num(i + 1, locale) })}`}
             width={800}
             height={1000}
             loading={i === 0 ? 'eager' : 'lazy'}
