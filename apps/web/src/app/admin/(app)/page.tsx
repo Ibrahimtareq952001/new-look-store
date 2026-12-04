@@ -1,18 +1,38 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import { listAdminProducts } from '@newlook/db/admin';
 import { requireUser } from '@/lib/auth/current';
-import { AdminHeader } from '@/components/admin/AdminHeader';
+import { getDb } from '@/lib/server/clients';
+import { walkInsToday } from '@/lib/admin/walk-ins';
 import { copy } from '@/lib/admin/copy';
+import { AdminSearch } from '@/components/admin/AdminSearch';
+import { ProductList } from '@/components/admin/ProductList';
+import { WalkInButton } from '@/components/admin/WalkInButton';
+import { PlusIcon } from '@/components/admin/icons';
 import styles from '@/components/admin/admin.module.css';
 
 export const metadata: Metadata = { title: `${copy.list.title} · لوحة التحكم` };
 
-// Placeholder until Task 5 builds the products screen.
-export default async function AdminHome() {
+/** The daily screen: walk-ins, a new product, and every product's sizes, one tap each. */
+export default async function AdminHome({ searchParams }: PageProps<'/admin'>) {
   const user = await requireUser();
+  const raw = (await searchParams).q;
+  const q = (Array.isArray(raw) ? raw[0] : raw)?.trim() ?? '';
+  const [products, today] = await Promise.all([listAdminProducts(getDb(), q), walkInsToday()]);
   return (
     <>
-      <AdminHeader title={copy.list.title} sub={copy.list.greeting(user.name)} />
-      <main className={styles.main} />
+      <AdminSearch title={copy.list.title} sub={copy.list.greeting(user.name)} q={q} />
+      <main className={styles.main}>
+        <div className={styles.tiles}>
+          <WalkInButton today={today} />
+          <Link href="/admin/products/new" className={styles.newProduct}>
+            <PlusIcon />
+            {copy.list.newProduct}
+          </Link>
+        </div>
+        <p className={styles.hint}>{copy.list.sizeHint}</p>
+        <ProductList products={products} searched={q !== ''} />
+      </main>
     </>
   );
 }

@@ -1,0 +1,43 @@
+/**
+ * Direct database access for the admin specs: each spec puts back what it changes in afterAll,
+ * so a test that stops halfway does not leave the demo data changed for the next run.
+ */
+import { and, eq, inArray } from 'drizzle-orm';
+import { createDb, products, users, variants, variantSizes, walkInLogs } from '@newlook/db';
+import { E2E_EDITOR, E2E_USER } from './global-setup';
+
+export async function withDb<T>(fn: (db: ReturnType<typeof createDb>['db']) => Promise<T>): Promise<T> {
+  const { db, pool } = createDb();
+  try {
+    return await fn(db);
+  } finally {
+    await pool.end();
+  }
+}
+
+/** Open these sizes again in a product's colour (by its Arabic name). */
+export function openSizes(code: string, colourAr: string, sizes: string[]) {
+  return withDb(async (db) => {
+    const [v] = await db
+      .select({ id: variants.id })
+      .from(variants)
+      .innerJoin(products, eq(products.id, variants.productId))
+      .where(and(eq(products.code, code), eq(variants.colorNameAr, colourAr)));
+    if (!v) throw new Error(`no colour ${colourAr} on ${code}`);
+    await db
+      .update(variantSizes)
+      .set({ available: true })
+      .where(and(eq(variantSizes.variantId, v.id), inArray(variantSizes.size, sizes)));
+  });
+}
+
+/** Remove the walk-ins the e2e accounts logged. */
+export function deleteE2eWalkIns() {
+  return withDb(async (db) => {
+    const ids = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(inArray(users.username, [E2E_USER.username, E2E_EDITOR.username]));
+    if (ids.length) await db.delete(walkInLogs).where(inArray(walkInLogs.createdById, ids.map((u) => u.id)));
+  });
+}

@@ -549,8 +549,8 @@ export async function setSizeAvailable(
   variantId: string,
   size: string,
   available: boolean,
-): Promise<void> {
-  await db.transaction(async (tx) => {
+): Promise<{ code: string }> {
+  return db.transaction(async (tx) => {
     const { code } = await variantForUpdate(tx, variantId);
     const wanted = cleanSize(size);
     const [row] = await tx
@@ -558,13 +558,14 @@ export async function setSizeAvailable(
       .from(variantSizes)
       .where(and(eq(variantSizes.variantId, variantId), eq(variantSizes.size, wanted)));
     if (!row) throw new NotFoundError('size', `${variantId}/${wanted}`);
-    if (row.available === available) return;
+    if (row.available === available) return { code };
     await tx.update(variantSizes).set({ available }).where(eq(variantSizes.id, row.id));
     await audit(tx, actor, 'size.set', 'product', code, {
       variantId,
       size: wanted,
       available: [row.available, available],
     });
+    return { code };
   });
 }
 

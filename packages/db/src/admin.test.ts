@@ -187,8 +187,9 @@ test("someone else's upload can't be attached", async () => {
 test('closing the last size hides the product; setting the same state twice changes nothing', async () => {
   const { code } = await publishedProduct(['42']);
   const v = (await getAdminProduct(t.db, code))!.variants[0]!;
-  await setSizeAvailable(t.db, editor, v.id, '42', false);
-  await setSizeAvailable(t.db, editor, v.id, '42', false);
+  // The product's code comes back, so the caller knows which site page to warm.
+  expect(await setSizeAvailable(t.db, editor, v.id, '42', false)).toEqual({ code });
+  expect(await setSizeAvailable(t.db, editor, v.id, '42', false)).toEqual({ code });
   expect(await isListedCode(t.db, code)).toBe(false);
   await setSizeAvailable(t.db, owner, v.id, '42', true);
   expect(await isListedCode(t.db, code)).toBe(true);
