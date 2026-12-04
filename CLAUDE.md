@@ -62,4 +62,4 @@ The 33 approved screens are on a Claude Design canvas, version `1796298070-e112`
 
 ## Where we are
 
-P1, P2 and P3 are done. P4 (site and catalog) is built on branch `nlk-p4-site-catalog` from `docs/plans/2026-12-04-p4-site-catalog.md`. Left for P4: the real-phone check and Lighthouse with Ibrahim (NLK-48), his approval of the plan's new-copy table, then merge. **Next: P5 (admin),** plan first.
+P1, P2 and P3 are done. P4 (site and catalog) is merged to `main` (PR #6, from `docs/plans/2026-12-04-p4-site-catalog.md`). Left for P4: the real-phone check and Lighthouse with Ibrahim (NLK-48). **Next: P5 (admin),** plan first.
