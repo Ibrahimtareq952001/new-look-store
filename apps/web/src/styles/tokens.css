@@ -1,22 +1,22 @@
 /* Generated from brand/tokens.json by scripts/gen-tokens.ts. Do not edit. */
 :root {
-  --color-charcoal: #1c1c1c;
+  --color-charcoal: #1C1C1C;
   --color-charcoal-2: #262626;
-  --color-ink: #1c1c1c;
-  --color-offwhite: #f3f1ec;
-  --color-surface: #ffffff;
-  --color-crimson: #c8102e;
-  --color-crimson-light: #f05a70;
-  --color-crimson-dark: #a00c24;
-  --color-product-bg: #ecebe8;
-  --color-muted-on-dark: #a8a6a1;
-  --color-muted-on-light: #5e5c58;
-  --color-line-dark: #3a3a3a;
-  --color-line-light: #d6d3cc;
-  --color-success: #276b43;
-  --color-danger: #b3261e;
-  --color-soldout: #6e6c68;
-  --color-whatsapp: #1f7a4d;
+  --color-ink: #1C1C1C;
+  --color-offwhite: #F3F1EC;
+  --color-surface: #FFFFFF;
+  --color-crimson: #C8102E;
+  --color-crimson-light: #F05A70;
+  --color-crimson-dark: #A00C24;
+  --color-product-bg: #ECEBE8;
+  --color-muted-on-dark: #A8A6A1;
+  --color-muted-on-light: #5E5C58;
+  --color-line-dark: #3A3A3A;
+  --color-line-light: #D6D3CC;
+  --color-success: #276B43;
+  --color-danger: #B3261E;
+  --color-soldout: #6E6C68;
+  --color-whatsapp: #1F7A4D;
   --font-ar-display: 'Amiri', serif;
   --font-ar-body: 'IBM Plex Sans Arabic', system-ui, sans-serif;
   --font-en-display: 'Playfair Display', Georgia, serif;
