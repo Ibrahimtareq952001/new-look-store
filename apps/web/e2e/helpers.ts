@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
 import { E2E_EDITOR, E2E_USER } from './global-setup';
 
@@ -21,13 +22,15 @@ export async function loginWith(page: Page, username: string, password: string) 
   await expect(page).toHaveURL(/\/admin$/);
 }
 
-// Every tap target is at least 48×48 CSS px (brand/tokens.json touch.min), measured on the
-// rendered element at the phone viewport (the "mobile" project, Pixel 7).
-const MIN = 48;
+// Every tap target is at least touch.min (48) CSS px on the site and touch.admin-min (56) in the
+// admin (brand/tokens.json), measured on the rendered element at the phone viewport.
+const TOKENS = JSON.parse(readFileSync(new URL('../../../brand/tokens.json', import.meta.url), 'utf8'));
+export const TOUCH_MIN: number = TOKENS.touch.min;
+export const TOUCH_ADMIN_MIN: number = TOKENS.touch['admin-min'];
 const INTERACTIVE =
   'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"]';
 
-export async function smallTargets(page: Page): Promise<string[]> {
+export async function smallTargets(page: Page, min = TOUCH_MIN): Promise<string[]> {
   return page.locator(INTERACTIVE).evaluateAll(
     (els, min) =>
       els
@@ -48,6 +51,6 @@ export async function smallTargets(page: Page): Promise<string[]> {
             el.getAttribute('aria-label') ?? (el.textContent ?? '').trim().slice(0, 30) ?? el.tagName;
           return `${el.tagName.toLowerCase()} "${name}" ${Math.round(box.width)}×${Math.round(box.height)}`;
         }),
-    MIN,
+    min,
   );
 }

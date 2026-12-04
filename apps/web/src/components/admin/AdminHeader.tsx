@@ -8,7 +8,7 @@ type Props = {
   sub?: string;
   /** A way out at the start of the header: "إلغاء" shows an ×, anything else an arrow. */
   back?: { href: string; label: string };
-  /** A 48×48 button or link at the end of the header (search, …). */
+  /** A 56×56 button or link at the end of the header (search, …). */
   action?: ReactNode;
 };
 

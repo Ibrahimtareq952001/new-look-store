@@ -1,14 +1,21 @@
 import { test, expect } from '@playwright/test';
-import { loginAs, smallTargets } from './helpers';
+import { loginAs, smallTargets, TOUCH_ADMIN_MIN } from './helpers';
 
-// The 48×48 scan of site-touch.spec.ts, on the admin screens (logged in). /admin/products/new
-// joins this list in Task 6, when it exists.
+// The admin is used standing in the shop, one-handed: every tap target is at least
+// touch.admin-min (56×56, brand/tokens.json), not the site's 48 (Ibrahim, 2026-12-04).
+// /admin/products/new joins this list in Task 6, when it exists.
 const PAGES = ['/admin', '/admin/numbers', '/admin/settings'];
 
-test('every tap target on the admin screens is at least 48×48', async ({ page }) => {
+test(`every tap target on the login screen is at least ${TOUCH_ADMIN_MIN}×${TOUCH_ADMIN_MIN}`, async ({ page }) => {
+  expect(TOUCH_ADMIN_MIN).toBe(56);
+  await page.goto('/admin/login');
+  expect(await smallTargets(page, TOUCH_ADMIN_MIN)).toEqual([]);
+});
+
+test(`every tap target on the admin screens is at least ${TOUCH_ADMIN_MIN}×${TOUCH_ADMIN_MIN}`, async ({ page }) => {
   await loginAs(page, 'editor');
   for (const path of PAGES) {
     await page.goto(path);
-    expect(await smallTargets(page), path).toEqual([]);
+    expect(await smallTargets(page, TOUCH_ADMIN_MIN), path).toEqual([]);
   }
 });

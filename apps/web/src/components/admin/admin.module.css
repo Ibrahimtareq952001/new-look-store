@@ -1,6 +1,7 @@
 /*
  * The admin shell, from the frozen boards (canvas 1796298070-e112): AdminProducts,
  * AdminAddPhotos, AdminSettings, AdminDashboard. Logical properties only.
+ * Tap targets are --touch-admin-min (56px), not the boards' 48 (Ibrahim, 2026-12-04).
  * One column: full width on a phone, 480px and centred on anything wider.
  */
 .page {
@@ -65,8 +66,8 @@
   color: var(--color-muted-on-dark);
 }
 .headerBack {
-  inline-size: 48px;
-  block-size: 48px;
+  inline-size: var(--touch-admin-min, 56px);
+  block-size: var(--touch-admin-min, 56px);
   flex: none;
   display: flex;
   align-items: center;
@@ -78,8 +79,8 @@
   display: flex;
 }
 .headerAction > :is(a, button) {
-  inline-size: 48px;
-  block-size: 48px;
+  inline-size: var(--touch-admin-min, 56px);
+  block-size: var(--touch-admin-min, 56px);
   background: none;
   border: 1px solid var(--color-line-dark);
   color: var(--color-offwhite);
@@ -164,9 +165,9 @@
   pointer-events: auto;
   max-inline-size: 448px;
   inline-size: 100%;
-  min-block-size: 56px;
+  min-block-size: 64px;
   box-sizing: border-box;
-  padding-inline: 16px 8px;
+  padding-inline: 16px 4px;
   background: var(--color-charcoal);
   color: var(--color-offwhite);
   display: flex;
@@ -176,8 +177,8 @@
   font-size: 15px;
 }
 .toastAction {
-  min-block-size: 48px;
-  min-inline-size: 48px;
+  min-block-size: var(--touch-admin-min, 56px);
+  min-inline-size: var(--touch-admin-min, 56px);
   padding-inline: 12px;
   background: none;
   border: 0;

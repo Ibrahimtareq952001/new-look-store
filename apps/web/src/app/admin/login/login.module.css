@@ -50,7 +50,8 @@
   font-weight: 500;
 }
 .input {
-  block-size: 54px;
+  box-sizing: border-box;
+  block-size: var(--touch-admin-min, 56px);
   border: 1px solid var(--color-line-light, #d6d3cc);
   background: var(--color-surface);
   padding-inline: 14px;
@@ -66,7 +67,7 @@
   align-items: center;
   gap: 10px;
   font-size: 15px;
-  min-block-size: 44px;
+  min-block-size: var(--touch-admin-min, 56px);
 }
 .check input {
   inline-size: 22px;
