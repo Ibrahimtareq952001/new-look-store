@@ -8,8 +8,8 @@ import { useToast } from './Toast';
 import { WalkInIcon } from './icons';
 import styles from './admin.module.css';
 
-/** How long "تراجع" stays on screen. The server allows an undo for 10 minutes. */
-const UNDO_MS = 8000;
+/** How long "تراجع" stays on screen: 10 seconds (approved plan). The server allows 10 minutes. */
+const UNDO_MS = 10_000;
 
 /** "زبون جه من النت": one tap per customer who came because of the site, with an undo. */
 export function WalkInButton({ today: initial }: { today: number }) {
