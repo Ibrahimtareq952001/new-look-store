@@ -26,17 +26,20 @@ export type PickerVariant = {
 
 const inStock = (v: PickerVariant) => v.sizes.some((x) => x.available);
 
-/** A colour name in running text, marked as Arabic when it is the Arabic fallback on /en. */
-/** For t.rich: <c>{color}</c> in the messages, marked as Arabic the same way. */
-const marked = (v: PickerVariant) => (chunks: ReactNode) =>
-  v.arabicName ? (
-    <span lang="ar" dir="rtl">
-      {chunks}
-    </span>
-  ) : (
-    chunks
-  );
+/** For t.rich: <c>{color}</c> in the messages, marked as Arabic when it is the Arabic fallback on /en. */
+function marked(v: PickerVariant) {
+  return function MarkedColour(chunks: ReactNode) {
+    return v.arabicName ? (
+      <span lang="ar" dir="rtl">
+        {chunks}
+      </span>
+    ) : (
+      chunks
+    );
+  };
+}
 
+/** A colour name in running text, marked as Arabic when it is the Arabic fallback on /en. */
 const colourName = (v: PickerVariant) =>
   v.arabicName ? (
     <span lang="ar" dir="rtl">
