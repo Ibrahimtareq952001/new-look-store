@@ -1,0 +1,223 @@
+/*
+ * The admin shell, from the frozen boards (canvas 1796298070-e112): AdminProducts,
+ * AdminAddPhotos, AdminSettings, AdminDashboard. Logical properties only.
+ * One column: full width on a phone, 480px and centred on anything wider.
+ */
+.page {
+  min-block-size: 100dvh;
+  background: var(--color-offwhite);
+}
+.app {
+  min-block-size: 100dvh;
+  box-sizing: border-box;
+  max-inline-size: 480px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-offwhite);
+  color: var(--color-ink);
+  font-family: var(--font-ar-body);
+}
+@media (min-width: 481px) {
+  .app {
+    border-inline: 1px solid var(--color-line-light);
+  }
+}
+.main {
+  flex: 1;
+  padding: var(--space-4, 16px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4, 16px);
+}
+
+/* Header: charcoal, Amiri title. */
+.header {
+  padding: 14px 16px;
+  background: var(--color-charcoal);
+  color: var(--color-offwhite);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.headerCompact {
+  padding: 10px 12px;
+}
+.headerText {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+.headerTitle {
+  margin: 0;
+  font-family: var(--font-ar-display);
+  font-weight: 700;
+  font-size: 26px;
+  line-height: 1.3;
+}
+.headerCompact .headerTitle {
+  font-size: 24px;
+}
+.headerSub {
+  font-size: 13px;
+  color: var(--color-muted-on-dark);
+}
+.headerBack {
+  inline-size: 48px;
+  block-size: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-offwhite);
+}
+.headerAction {
+  flex: none;
+  display: flex;
+}
+.headerAction > :is(a, button) {
+  inline-size: 48px;
+  block-size: 48px;
+  background: none;
+  border: 1px solid var(--color-line-dark);
+  color: var(--color-offwhite);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+/* Cards and lines. */
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-light);
+  padding: 14px;
+}
+
+/* Bottom bar: 72px, 13px labels, crimson for the current tab. */
+.nav {
+  position: sticky;
+  inset-block-end: 0;
+  block-size: 72px;
+  background: var(--color-surface);
+  border-block-start: 1px solid var(--color-line-light);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  z-index: 10;
+}
+.navLink {
+  text-decoration: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--color-muted-on-light);
+}
+.navLink[aria-current='page'] {
+  color: var(--color-crimson);
+  font-weight: 600;
+}
+.navLink:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: -4px;
+}
+
+/* Buttons used across the admin. */
+.button {
+  min-block-size: var(--touch-admin-min, 56px);
+  padding-inline: 20px;
+  border: 1px solid var(--color-line-light);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.buttonDark {
+  background: var(--color-charcoal);
+  border-color: var(--color-charcoal);
+  color: var(--color-offwhite);
+}
+.buttonDanger {
+  background: var(--color-crimson);
+  border-color: var(--color-crimson);
+  color: var(--color-offwhite);
+}
+
+/* Toast: above the bottom bar, read out politely. */
+.toastRegion {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 88px;
+  display: flex;
+  justify-content: center;
+  padding-inline: 16px;
+  pointer-events: none;
+  z-index: 20;
+}
+.toast {
+  pointer-events: auto;
+  max-inline-size: 448px;
+  inline-size: 100%;
+  min-block-size: 56px;
+  box-sizing: border-box;
+  padding-inline: 16px 8px;
+  background: var(--color-charcoal);
+  color: var(--color-offwhite);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+}
+.toastAction {
+  min-block-size: 48px;
+  min-inline-size: 48px;
+  padding-inline: 12px;
+  background: none;
+  border: 0;
+  color: var(--color-offwhite);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Confirm: a native dialog. */
+.dialog {
+  border: 0;
+  padding: 24px;
+  inline-size: min(400px, calc(100% - 32px));
+  box-sizing: border-box;
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+.dialog::backdrop {
+  background: rgb(28 28 28 / 60%);
+}
+.dialogText {
+  margin: 0 0 20px;
+  font-size: 18px;
+  line-height: 1.6;
+}
+.dialogButtons {
+  display: flex;
+  gap: 12px;
+}
+.dialogButtons > * {
+  flex: 1;
+}
+
+.visuallyHidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -1,35 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
-
-// Every tap target is at least 48×48 CSS px (brand/tokens.json touch.min), measured on the
-// rendered element at the phone viewport (the "mobile" project, Pixel 7).
-const MIN = 48;
-const INTERACTIVE =
-  'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"]';
-
-async function smallTargets(page: Page): Promise<string[]> {
-  return page.locator(INTERACTIVE).evaluateAll(
-    (els, min) =>
-      els
-        .filter((el) => {
-          const box = el.getBoundingClientRect();
-          // Not shown (closed menu, desktop-only parts) or visually hidden for screen readers only.
-          return (
-            (el as HTMLElement).checkVisibility({ visibilityProperty: true }) &&
-            box.width > 1 &&
-            box.height > 1
-          );
-        })
-        // A checkbox or radio is tapped through its label: measure the label.
-        .map((el) => ({ el, box: (el.closest('label') ?? el).getBoundingClientRect() }))
-        .filter(({ box }) => box.width < min - 0.5 || box.height < min - 0.5)
-        .map(({ el, box }) => {
-          const name =
-            el.getAttribute('aria-label') ?? (el.textContent ?? '').trim().slice(0, 30) ?? el.tagName;
-          return `${el.tagName.toLowerCase()} "${name}" ${Math.round(box.width)}×${Math.round(box.height)}`;
-        }),
-    MIN,
-  );
-}
+import { test, expect } from '@playwright/test';
+import { smallTargets } from './helpers';
 
 const PAGES = [
   '/',

@@ -17,11 +17,19 @@ export default defineConfig({
     ...(process.env.PW_CHROME_PATH ? { launchOptions: { executablePath: process.env.PW_CHROME_PATH } } : {}),
   },
   projects: [
-    { name: 'mobile', use: { ...devices['Pixel 7'] }, testIgnore: /site-seo-public/ },
+    { name: 'mobile', use: { ...devices['Pixel 7'] }, testIgnore: /site-seo-public|admin-/ },
     {
       name: 'desktop',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
       testMatch: /site-journey|site-touch/,
+    },
+    // The admin, on a phone (P5). It runs after the site specs, which need the demo data
+    // as seeded, and each admin spec puts back what it changes.
+    {
+      name: 'admin',
+      use: { ...devices['Pixel 7'] },
+      testMatch: /admin-/,
+      dependencies: ['mobile', 'desktop'],
     },
     // The same build, served with SITE_PUBLIC=true: launch-day sitemap and robots.
     {

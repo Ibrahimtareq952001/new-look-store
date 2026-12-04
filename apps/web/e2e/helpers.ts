@@ -9,9 +9,45 @@ export async function serverSays(page: Page, status: object) {
 /** Log in through the real login screen, as the e2e owner or the e2e editor. */
 export async function loginAs(page: Page, who: 'owner' | 'editor') {
   const account = who === 'owner' ? E2E_USER : E2E_EDITOR;
+  await loginWith(page, account.username, account.password);
+}
+
+/** Log in through the real login screen with any account (one a spec has just made, say). */
+export async function loginWith(page: Page, username: string, password: string) {
   await page.goto('/admin/login');
-  await page.getByLabel('اسم المستخدم').fill(account.username);
-  await page.getByLabel('كلمة السر').fill(account.password);
+  await page.getByLabel('اسم المستخدم').fill(username);
+  await page.getByLabel('كلمة السر').fill(password);
   await page.getByRole('button', { name: 'دخول' }).click();
   await expect(page).toHaveURL(/\/admin$/);
+}
+
+// Every tap target is at least 48×48 CSS px (brand/tokens.json touch.min), measured on the
+// rendered element at the phone viewport (the "mobile" project, Pixel 7).
+const MIN = 48;
+const INTERACTIVE =
+  'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"]';
+
+export async function smallTargets(page: Page): Promise<string[]> {
+  return page.locator(INTERACTIVE).evaluateAll(
+    (els, min) =>
+      els
+        .filter((el) => {
+          const box = el.getBoundingClientRect();
+          // Not shown (closed menu, desktop-only parts) or visually hidden for screen readers only.
+          return (
+            (el as HTMLElement).checkVisibility({ visibilityProperty: true }) &&
+            box.width > 1 &&
+            box.height > 1
+          );
+        })
+        // A checkbox or radio is tapped through its label: measure the label.
+        .map((el) => ({ el, box: (el.closest('label') ?? el).getBoundingClientRect() }))
+        .filter(({ box }) => box.width < min - 0.5 || box.height < min - 0.5)
+        .map(({ el, box }) => {
+          const name =
+            el.getAttribute('aria-label') ?? (el.textContent ?? '').trim().slice(0, 30) ?? el.tagName;
+          return `${el.tagName.toLowerCase()} "${name}" ${Math.round(box.width)}×${Math.round(box.height)}`;
+        }),
+    MIN,
+  );
 }
