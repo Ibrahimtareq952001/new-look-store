@@ -129,7 +129,15 @@ export default async function ProductPage({ params }: Props) {
         variant="product"
         path={path}
         current="collection"
-        action={<ShareButton title={name} label={n('share')} copied={t('shareCopied')} />}
+        action={
+          <ShareButton
+            title={name}
+            label={n('share')}
+            copied={t('shareCopied')}
+            copyLabel={t('shareCopyLabel')}
+            close={t('shareClose')}
+          />
+        }
       />
       <main className={p.page}>
         <script

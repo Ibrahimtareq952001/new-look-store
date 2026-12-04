@@ -156,7 +156,9 @@
     "soldOutBody": "The same piece is available in <c>{color}</c>, {from} to {to}. Or message us and we’ll tell you if it’s coming back.",
     "soldOutSee": "See <c>{color}</c>",
     "soldOutAsk": "Ask about it",
-    "shareCopied": "Link copied"
+    "shareCopied": "Link copied",
+    "shareCopyLabel": "Copy this link",
+    "shareClose": "Close"
   },
   "notFound": {
     "code": "404",

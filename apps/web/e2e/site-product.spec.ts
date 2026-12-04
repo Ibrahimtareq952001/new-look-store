@@ -140,6 +140,48 @@ test.describe('product page', () => {
     ).toHaveAttribute('lang', 'ar');
   });
 
+  test('share without a share sheet or clipboard shows the link to copy, never "Link copied"', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    });
+    await page.goto('/p/NL-0001');
+    await page.getByRole('banner').getByRole('button', { name: 'مشاركة' }).click();
+    await expect(page.getByText('اللينك اتنسخ')).toHaveCount(0);
+    const box = page.getByRole('textbox', { name: 'انسخ اللينك ده' });
+    await expect(box).toBeVisible();
+    await expect(box).toHaveValue(/\/p\/NL-0001/);
+  });
+
+  test('a clipboard that refuses the link also shows it to copy, and the box closes', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: () => Promise.reject(new Error('denied')) },
+        configurable: true,
+      });
+    });
+    await page.goto('/p/NL-0001');
+    await page.getByRole('banner').getByRole('button', { name: 'مشاركة' }).click();
+    const box = page.getByRole('textbox', { name: 'انسخ اللينك ده' });
+    await expect(box).toBeFocused();
+    await expect(page.getByText('اللينك اتنسخ')).toHaveCount(0);
+    await page.getByRole('button', { name: 'اقفل', exact: true }).click();
+    await expect(box).toHaveCount(0);
+  });
+
+  test('share says "copied" only after the clipboard accepted the link', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+    });
+    await page.goto('/p/NL-0001');
+    await page.getByRole('banner').getByRole('button', { name: 'مشاركة' }).click();
+    await expect(page.getByText('اللينك اتنسخ')).toBeVisible();
+  });
+
   test('complete the look never shows the product itself or its own type', async ({ page }) => {
     await page.goto('/p/NL-0001');
     const look = page.getByRole('region', { name: 'كمّل الطقم' });

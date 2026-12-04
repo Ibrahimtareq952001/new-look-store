@@ -156,7 +156,9 @@
     "soldOutBody": "نفس القطعة موجودة بلون <c>{color}</c> من {from} لـ {to}. أو ابعتلنا ونقولك لو هيوصل تاني.",
     "soldOutSee": "شوف لون <c>{color}</c>",
     "soldOutAsk": "اسأل عليه",
-    "shareCopied": "اللينك اتنسخ"
+    "shareCopied": "اللينك اتنسخ",
+    "shareCopyLabel": "انسخ اللينك ده",
+    "shareClose": "اقفل"
   },
   "notFound": {
     "code": "٤٠٤",
