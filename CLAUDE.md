@@ -1,0 +1,64 @@
+# CLAUDE.md: New Look
+
+Website and admin for New Look, a menswear shop in Hanoville (Agami, Alexandria). It is Ibrahim's surprise for his father, a source of customers for the shop, and a Full Stack portfolio project.
+
+## Read first
+
+| File                           | What                                                                               |
+| ------------------------------ | ---------------------------------------------------------------------------------- |
+| `docs/workflow.md`             | How we work: roles, gates, the definition of done, change requests. **Follow it.** |
+| `docs/spec/new-look-design.md` | What we build and why (approved).                                                  |
+| `docs/decisions.md`            | Every decision since approval. It wins over the spec where they differ.            |
+| `docs/plans/`                  | One plan per code phase, written and approved before any code.                     |
+| `docs/adr/`                    | Engineering decisions.                                                             |
+| `brand/tokens.json`            | The frozen brand. Colours, fonts and spacing come only from here.                  |
+
+Tasks live in **Linear**: team `NLK`, project "New Look Website". At the start of a session, read the issues that are In Progress, In Review, or labelled `needs-ibrahim`, then say in two lines where we are and what's next.
+
+## Working with Ibrahim
+
+- Ibrahim is the product owner. Talk to him in **Egyptian Arabic**. Code, commits, PRs, plans and ADRs are in English.
+- **One question at a time.** When there are options, give each one with its trade-off and say which you recommend.
+- Never make a product decision alone. Never start a phase before its gate is approved. Never merge to `main` or deploy without his say.
+- Brand (P1) and screens (P2) are **frozen**. Any change is a Linear issue titled "طلب تغيير: …" with four lines: what, why, cost, recommendation.
+- If something gets harder than expected, say so right away.
+- Every piece of work has a Linear issue. Close it with a comment that holds the evidence (test output, link, screenshot).
+
+## Hard rules for the product
+
+- Nothing on the site may hint that it is a gift.
+- No copy about low prices, sales, offers or discounts.
+- Product photos keep their true colours.
+- No invented history, signage or numbers.
+- Arabic is the default at `/` (RTL), English at `/en` (LTR), the admin is Arabic only. Use CSS logical properties only (`pnpm lint` checks this).
+- Self-hosted only: no managed services or third-party SaaS at runtime. Fonts are self-hosted.
+
+## Code
+
+- Monorepo: pnpm 10 + Turborepo, TypeScript strict, Next.js 16 (App Router, `proxy.ts`, cache components), next-intl, Drizzle + Postgres 16, Redis 7, SeaweedFS (S3), Vitest, Playwright.
+- `apps/web` (site + `/admin`), `apps/worker` (P6), `services/ai` (Python, P6), `packages/core` (pure domain logic), `packages/db` (schema, SQL migrations, seed), `scripts/`.
+- TDD: write the test, watch it fail, then make it pass.
+- `main` is protected. Work on a branch per task, use conventional commits, and open a PR. CI must be green.
+- Before saying something works, run it and show the output.
+
+## Run it
+
+```bash
+cp .env.example .env
+docker compose up -d        # Postgres 15432, Redis 16379, SeaweedFS 8333
+pnpm install
+pnpm s3:init && pnpm test:infra
+pnpm db:migrate && pnpm db:seed
+pnpm dev                    # http://localhost:3000, admin at /admin/login
+pnpm lint && pnpm typecheck && pnpm test
+```
+
+The host ports are not the defaults on purpose: Ibrahim's Mac also runs another project (Daleelak) and Homebrew Postgres/Redis.
+
+## Frozen screens (P2)
+
+The 33 approved screens are on a Claude Design canvas, version `1796298070-e112`: https://claude.ai/artifact/LPVBrQkoQHoLVCV6fxoEgb. P4 and P5 must match them. If you can't open it, ask Ibrahim for exports of the boards you need.
+
+## Where we are
+
+P1, P2 and P3 are done. **Next: P4 (site and catalog).** Write the plan in `docs/plans/` with the superpowers `writing-plans` skill, from the spec (sections 6, 7, 12) and the frozen screens. Get Ibrahim's approval before writing any code.
