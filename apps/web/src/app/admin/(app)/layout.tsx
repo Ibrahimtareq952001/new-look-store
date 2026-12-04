@@ -4,7 +4,14 @@ import { ConfirmProvider } from '@/components/admin/ConfirmDialog';
 import { ToastProvider } from '@/components/admin/Toast';
 import styles from '@/components/admin/admin.module.css';
 
-/** Every admin screen but the login: one session check, the bottom bar, toasts and confirms. */
+/**
+ * Every admin screen but the login: the session check, the bottom bar, toasts and confirms.
+ *
+ * Every page.tsx under here must check the session itself too (requireUser / requireRole) before
+ * it renders anything. Next renders a page beside its layout, not inside the layout's check: a page
+ * with no check of its own is prerendered into the static shell and shipped to anyone whose
+ * cookie gets past the proxy (admin-shell.spec.ts, "a made-up session cookie …").
+ */
 export default async function AdminAppLayout({ children }: { children: React.ReactNode }) {
   await requireUser();
   return (
