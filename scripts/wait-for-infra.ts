@@ -72,8 +72,8 @@ export async function waitForInfra(
 ): Promise<{ postgres: true; redis: true; s3: true }> {
   const deadline = Date.now() + (opts.timeoutMs ?? 30_000);
   const postgresUrl =
-    opts.postgresUrl ?? process.env.DATABASE_URL ?? 'postgresql://newlook:newlook@localhost:5433/newlook';
-  const redisUrl = opts.redisUrl ?? process.env.REDIS_URL ?? 'redis://localhost:6380';
+    opts.postgresUrl ?? process.env.DATABASE_URL ?? 'postgresql://newlook:newlook@localhost:15432/newlook';
+  const redisUrl = opts.redisUrl ?? process.env.REDIS_URL ?? 'redis://localhost:16379';
   const s3Endpoint = opts.s3Endpoint ?? process.env.S3_ENDPOINT ?? 'http://localhost:8333';
   // In order, so the error names the first service that is down.
   const postgres = await retry('postgres', () => checkPostgres(postgresUrl), deadline);
