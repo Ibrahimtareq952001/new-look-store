@@ -11,3 +11,8 @@ test('parseProductCode accepts any case and Arabic digits, rejects junk', () => 
   expect(parseProductCode('NL-')).toBeNull();
   expect(parseProductCode('0142')).toBeNull();
 });
+
+it('reads a code pasted with invisible direction marks', () => {
+  expect(parseProductCode('\u200FNL-0142\u200E')).toBe(142);
+  expect(parseProductCode('\u2066NL-0142\u2069')).toBe(142);
+});

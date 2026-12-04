@@ -70,12 +70,15 @@ jobs:
           OWNER_USERNAME: ci-owner
           OWNER_PASSWORD: ci-password-123
 
+      - name: E2E data (before the build, so prerendered pages hold the demo products)
+        run: pnpm --filter @newlook/web e2e:prepare
+
       - name: Build
         run: pnpm build
       - name: Install Playwright Chromium
         working-directory: apps/web
         run: pnpm exec playwright install --with-deps chromium
-      - name: E2E (mobile)
+      - name: E2E (mobile, desktop journey, public sitemap)
         working-directory: apps/web
         run: pnpm test:e2e
       - uses: actions/upload-artifact@v4

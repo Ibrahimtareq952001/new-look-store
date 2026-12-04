@@ -4,7 +4,7 @@ test('/ is Arabic, right to left, in the brand fonts', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('للملابس الراقية');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('أناقة الرجل بخبرة ٤٠ سنة');
   const font = await page
     .getByRole('heading', { level: 1 })
     .evaluate((el) => getComputedStyle(el).fontFamily);
@@ -16,7 +16,9 @@ for (const path of ['/en', '/en/']) {
     await page.goto(path);
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fine Menswear');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+      'The Gentleman’s Wardrobe Forty years of expertise',
+    );
   });
 }
 

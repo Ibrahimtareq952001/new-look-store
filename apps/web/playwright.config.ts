@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = Number(process.env.E2E_PORT ?? 3100);
+const PUBLIC_PORT = PORT + 1;
 
 export default defineConfig({
   testDir: './e2e',
@@ -15,11 +16,35 @@ export default defineConfig({
     // CI installs Playwright's Chromium; elsewhere a system Chrome can be named.
     ...(process.env.PW_CHROME_PATH ? { launchOptions: { executablePath: process.env.PW_CHROME_PATH } } : {}),
   },
-  projects: [{ name: 'mobile', use: { ...devices['Pixel 7'] } }],
-  webServer: {
-    command: `pnpm start --port ${PORT}`,
-    url: `http://localhost:${PORT}/admin/login`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  projects: [
+    { name: 'mobile', use: { ...devices['Pixel 7'] }, testIgnore: /site-seo-public/ },
+    {
+      name: 'desktop',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+      testMatch: /site-journey|site-touch/,
+    },
+    // The same build, served with SITE_PUBLIC=true: launch-day sitemap and robots.
+    {
+      name: 'public',
+      use: { ...devices['Pixel 7'], baseURL: `http://localhost:${PUBLIC_PORT}` },
+      testMatch: /site-seo-public/,
+    },
+  ],
+  webServer: [
+    {
+      command: `pnpm start --port ${PORT}`,
+      url: `http://localhost:${PORT}/admin/login`,
+      // A production build on localhost: allow the local SITE_URL / S3_PUBLIC_URL (instrumentation.ts).
+      env: { ALLOW_LOCAL_URLS: 'true' },
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      command: `pnpm start --port ${PUBLIC_PORT}`,
+      url: `http://localhost:${PUBLIC_PORT}/admin/login`,
+      env: { SITE_PUBLIC: 'true', ALLOW_LOCAL_URLS: 'true' },
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+  ],
 });

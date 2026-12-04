@@ -2,6 +2,7 @@
  * New Look database schema (design doc §7, plus sessions and login attempts for auth).
  * Arabic fields are required; English fields are nullable until translated (§9 c).
  */
+import type { OpeningHours } from '@newlook/core';
 import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
@@ -146,7 +147,7 @@ export const shopSettings = pgTable('shop_settings', {
   sitePublic: boolean('site_public').notNull().default(false),
 });
 
-export type OpeningHours = { daily: { open: string; close: string } };
+export type { OpeningHours };
 
 export const users = pgTable('users', {
   id: id(),

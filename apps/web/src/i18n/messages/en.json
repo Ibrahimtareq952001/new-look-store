@@ -1,13 +1,172 @@
 {
   "meta": {
     "title": "New Look · Fine Menswear",
-    "description": "Fine menswear in Hanoville, Agami, Alexandria. Expertise since 1986."
+    "description": "Fine menswear in Hanoville, Agami, Alexandria. Expertise since 1986.",
+    "productFallback": "{type} from New Look, fine menswear in Agami, Alexandria"
   },
-  "home": { "tagline": "Fine Menswear", "since": "Expertise since 1986" },
+  "brand": {
+    "name": "New Look",
+    "since": "Expertise since 1986",
+    "footer": "Fine menswear · Expertise since 1986"
+  },
+  "nav": {
+    "menu": "Menu",
+    "closeMenu": "Close menu",
+    "home": "Home",
+    "collection": "Collection",
+    "story": "Our story",
+    "service": "At your service",
+    "visit": "Visit us",
+    "whatsapp": "WhatsApp",
+    "search": "Search",
+    "back": "Back",
+    "share": "Share",
+    "switchLabel": "العربية",
+    "switchShort": "عربي",
+    "occasionsTitle": "Dress for the occasion",
+    "language": "Language:",
+    "arabic": "العربية",
+    "english": "English",
+    "breadcrumb": "Breadcrumb",
+    "whatsappLong": "Message on WhatsApp"
+  },
+  "status": {
+    "open": "Open now",
+    "openUntil": "Open now · until {time}",
+    "closed": "Closed now · opens at {time}"
+  },
+  "occasions": {
+    "WEDDINGS": "Weddings & Occasions",
+    "WORK": "The Office",
+    "CASUAL": "Casual",
+    "WINTER": "Winter"
+  },
+  "home": {
+    "heroAlt": "A tailor's measuring tape and scissors on dark wool",
+    "heroTitle": "The Gentleman’s Wardrobe",
+    "heroYears": "Forty years of expertise",
+    "heroBody": "Fine menswear in Agami, Alexandria. Shirts, suits and jackets, chosen with forty years of expertise.",
+    "explore": "Explore the collection",
+    "visit": "Visit us",
+    "occasionsTitle": "Dress for the occasion",
+    "occasionsBody": "Tell us where you’re going. We’ll take care of the rest.",
+    "occasionHints": {
+      "WEDDINGS": "Blazers, shirts, tailored trousers",
+      "WORK": "Shirts and tailored trousers",
+      "CASUAL": "Jeans, polos, light jackets",
+      "WINTER": "Wool, leather, overcoats"
+    },
+    "arrivalsTitle": "New arrivals",
+    "viewAll": "View all",
+    "yearsLabel": "Years in menswear",
+    "since2016": "2016",
+    "since2016Label": "On Radwan Street, Hanoville",
+    "alterationsValue": "Free",
+    "alterationsLabel": "Hemming and alterations on every piece you buy",
+    "storyAlt": "A tailor's workbench with tape, thread and scissors",
+    "storyTitle": "Our story",
+    "storyBody": "Since 1986, Tarek Abdelaal has worked in menswear. He knows a fabric by touch and a fit at a glance. Since 2016, New Look has brought that eye to the heart of Hanoville, helping every man find the piece that truly suits him.",
+    "storySignature": "Tarek Abdelaal",
+    "serviceTitle": "At your service",
+    "serviceAlt": "Hands pinning a trouser hem",
+    "alterationsTitle": "Complimentary alterations",
+    "alterationsBody": "Hemming and taking-in on any piece you buy from us, until it fits perfectly.",
+    "stylingTitle": "Personal styling",
+    "stylingBody": "Tell us the occasion, and we’ll help you put the look together.",
+    "askTitle": "Check sizes before you visit",
+    "askBody": "Message us on WhatsApp and we’ll tell you what’s in stock."
+  },
+  "visit": {
+    "title": "Visit us",
+    "hours": "Open daily, {open} to {close}",
+    "map": "Open in Maps",
+    "whatsapp": "Message on WhatsApp",
+    "closedBody": "Message us now on WhatsApp, and we’ll reply as soon as we open.",
+    "closedCta": "Send a message"
+  },
+  "card": {
+    "new": "New",
+    "askPrice": "Price on request",
+    "colors": "Colours: {names}"
+  },
+  "catalog": {
+    "allTitle": "The collection",
+    "all": "All",
+    "type": "Type",
+    "mySize": "My size",
+    "moreSizes": "More sizes",
+    "color": "Colour",
+    "clear": "Clear filters",
+    "sortBy": "Sort by",
+    "sort": {
+      "newest": "Newest",
+      "priceAsc": "Price: low to high",
+      "priceDesc": "Price: high to low"
+    },
+    "count": "{count, plural, one {{n} piece} other {{n} pieces}}",
+    "countInSize": "{count, plural, one {{n} piece available in {size}} other {{n} pieces available in {size}}}",
+    "searchPlaceholder": "Search by name or code",
+    "searchSubmit": "Search",
+    "searchClose": "Close search",
+    "searchResults": "{count, plural, one {{n} result} other {{n} results}} for \"{q}\"",
+    "showing": "Showing {shown} of {total}",
+    "showMore": "Show more",
+    "askSize": "Can’t find your size? Ask us on WhatsApp",
+    "filters": "Filters",
+    "apply": "Show results",
+    "empty": {
+      "titleType": "No {type} in {size} right now",
+      "titleSize": "Nothing in {size} right now",
+      "titleAny": "Nothing here right now",
+      "body": "New pieces arrive every week. Message us on WhatsApp and we’ll tell you when your size is in, or see the nearest size.",
+      "ask": "Ask us on WhatsApp",
+      "nearest": "See size {size} ({count})",
+      "clear": "Clear filters"
+    },
+    "sizeGroups": {
+      "letters": "Blazers, jackets, knitwear",
+      "numbers": "Shirts and trousers"
+    },
+    "occasionsNav": "Occasions"
+  },
+  "product": {
+    "code": "Ref. {code}",
+    "fits": "Ideal for: {occasions}",
+    "occasions": {
+      "WEDDINGS": "Weddings & occasions",
+      "WORK": "The office",
+      "CASUAL": "Casual",
+      "WINTER": "Winter"
+    },
+    "color": "Colour:",
+    "size": "Size:",
+    "soldOutHint": "Crossed out = sold out",
+    "sizeSoldOut": "{size} sold out",
+    "colorInStock": "{color}, in stock",
+    "pickSize": "Choose a size and order on WhatsApp",
+    "order": "Order size {size} on WhatsApp",
+    "tryInStore": "Try it on in store",
+    "alterations": "Complimentary alterations until it fits perfectly",
+    "preview": "Message sent on WhatsApp",
+    "details": "Details",
+    "completeLook": "Complete the look",
+    "photo": "Photo {n}",
+    "photoCount": "{n} / {total}",
+    "soldOutBadge": "This colour is sold out",
+    "soldOutTitle": "Every size in <c>{color}</c> is sold out",
+    "soldOutBody": "The same piece is available in <c>{color}</c>, {from} to {to}. Or message us and we’ll tell you if it’s coming back.",
+    "soldOutSee": "See <c>{color}</c>",
+    "soldOutAsk": "Ask about it",
+    "shareCopied": "Link copied",
+    "shareCopyLabel": "Copy this link",
+    "shareClose": "Close"
+  },
   "notFound": {
+    "code": "404",
+    "alt": "An empty hanger on a rail",
     "title": "This hanger is empty",
     "body": "The page you’re looking for isn’t here. The piece may have sold, or the link may have changed.",
+    "collection": "Browse the collection",
     "home": "Home"
-  },
-  "nav": { "switchLanguage": "عربي" }
+  }
 }

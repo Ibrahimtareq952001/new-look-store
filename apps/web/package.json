@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "e2e:prepare": "tsx --env-file-if-exists=../../.env e2e/prepare.ts"
   },
   "dependencies": {
     "@fontsource/amiri": "^5.3.0",
@@ -18,14 +19,15 @@
     "@fontsource/playfair-display": "^5.3.0",
     "@newlook/core": "workspace:*",
     "@newlook/db": "workspace:*",
+    "@tabler/icons-react": "^3.55.0",
     "drizzle-orm": "^0.45.4",
+    "ioredis": "^6.1.1",
     "next": "16.5.0",
     "next-intl": "^4.16.3",
     "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "server-only": "^0.0.1",
-    "ioredis": "^6.1.1"
+    "server-only": "^0.0.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
@@ -35,6 +37,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"
   },
