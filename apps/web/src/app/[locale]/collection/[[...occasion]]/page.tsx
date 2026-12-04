@@ -14,6 +14,7 @@ import { Icon } from '@/components/site/Icon';
 import s from '@/components/site/site.module.css';
 import type { AppLocale } from '@/i18n/routing';
 import { alternates } from '@/lib/seo/alternates';
+import { openGraph } from '@/lib/seo/meta';
 import { decodeQuery, QUERY_SEGMENT, toParams } from '@/lib/site/catalog-route';
 import { localePath } from '@/lib/site/paths';
 import c from './catalog.module.css';
@@ -48,19 +49,23 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const locale = l as AppLocale;
   const { query, path } = route(segments);
   const occasion = query.occasion;
-  const [t, o, b] = await Promise.all([
+  const [t, o, b, m] = await Promise.all([
     getTranslations({ locale, namespace: 'catalog' }),
     getTranslations({ locale, namespace: 'occasions' }),
     getTranslations({ locale, namespace: 'brand' }),
+    getTranslations({ locale, namespace: 'meta' }),
   ]);
   const filtered =
     query.types.length + query.sizes.length + query.colors.length > 0 ||
     query.q !== null ||
     query.sort !== 'newest';
   const isPublic = process.env.SITE_PUBLIC === 'true';
+  const title = `${occasion ? o(occasion) : t('allTitle')} · ${b('name')}`;
   return {
-    title: `${occasion ? o(occasion) : t('allTitle')} · ${b('name')}`,
+    title,
+    description: m('description'),
     alternates: alternates(path, undefined, locale),
+    openGraph: openGraph(locale, { title, description: m('description'), url: localePath(locale, path) }),
     robots: !isPublic
       ? { index: false, follow: false }
       : filtered

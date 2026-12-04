@@ -8,6 +8,8 @@ import { Price } from '@/components/site/Price';
 import { ProductCard } from '@/components/site/ProductCard';
 import type { AppLocale } from '@/i18n/routing';
 import { alternates } from '@/lib/seo/alternates';
+import { jsonLdScript, productJsonLd } from '@/lib/seo/jsonld';
+import { excerpt, openGraph } from '@/lib/seo/meta';
 import { codes, lookFor, product, shopInfo } from '@/lib/site/data';
 import { mediaUrl, siteUrl } from '@/lib/site/media';
 import { localePath } from '@/lib/site/paths';
@@ -34,13 +36,24 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     getTranslations({ locale, namespace: 'brand' }),
   ]);
   const name = localText(locale, item.nameAr, item.nameEn).text;
-  const description =
+  const description = excerpt(
     localText(locale, item.descriptionAr ?? '', item.descriptionEn).text ||
-    t('productFallback', { type: locale === 'ar' ? item.type.nameAr : item.type.nameEn });
+      t('productFallback', { type: locale === 'ar' ? item.type.nameAr : item.type.nameEn }),
+  );
+  // The photo the page opens on: the first colour with a size in stock (as the picker does).
+  const opening = item.variants.find((v) => v.sizes.some((s) => s.available)) ?? item.variants[0];
+  const cover = opening?.imageKeys[0];
+  const path = `/p/${item.code}`;
   return {
     title: `${name} · ${b('name')}`,
     description,
-    alternates: alternates(`/p/${item.code}`, undefined, locale),
+    alternates: alternates(path, undefined, locale),
+    openGraph: openGraph(locale, {
+      title: name,
+      description,
+      url: localePath(locale, path),
+      image: cover ? mediaUrl(cover) : undefined,
+    }),
   };
 }
 
@@ -118,6 +131,10 @@ export default async function ProductPage({ params }: Props) {
         action={<ShareButton title={name} label={n('share')} copied={t('shareCopied')} />}
       />
       <main className={p.page}>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLdScript(productJsonLd(item, locale, siteUrl())) }}
+        />
         <div className={p.inner}>
           <ProductView
             locale={locale}
