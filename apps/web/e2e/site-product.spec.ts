@@ -36,11 +36,22 @@ test.describe('product page', () => {
       code: 'NL-0001',
       color: 'أبيض',
       size: '42',
-      url: `${SITE}/p/NL-0001`,
+      url: `${SITE}/p/NL-0001?color=f4f2ec`,
     });
     expect(text).toBe(expected);
     expect(href.startsWith('https://wa.me/201000000000?text=')).toBe(true);
     await expect(page.getByText('اللون: أبيض · المقاس: 42')).toBeVisible();
+  });
+
+  test('the order link opens the product on the colour that was ordered', async ({ page }) => {
+    await page.goto('/p/NL-0001');
+    await colours(page).getByRole('button', { name: /^بيج/ }).click();
+    await sizes(page).getByRole('button', { name: '42', exact: true }).click();
+    const text = new URL((await cta(page).getAttribute('href'))!).searchParams.get('text')!;
+    const link = text.split('\n').at(-1)!;
+    expect(link).toMatch(/\/p\/NL-0001\?color=[0-9a-f]{6}$/);
+    await page.goto(new URL(link).pathname + new URL(link).search);
+    await expect(colours(page).getByRole('button', { name: /^بيج/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('a sold-out size is struck through and cannot be chosen', async ({ page }) => {

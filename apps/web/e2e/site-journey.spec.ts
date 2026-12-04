@@ -56,8 +56,8 @@ test('home → weddings → XL → a product → colour and XL → WhatsApp → 
   expect(text).toContain(`${name} (${code})`);
   expect(text).toContain(`اللون: ${colour}`);
   expect(text).toContain('المقاس: XL');
-  // The page link, as in the frozen message (p2-site-copy.md); the colour travels in the text.
-  expect(text.endsWith(`/p/${code}`)).toBe(true);
+  // The page link opens on the ordered colour (decisions.md, 2026-12-04).
+  expect(text).toMatch(new RegExp(`/p/${code}\\?color=[0-9a-f]{6}$`));
 
   await visible(page, 'English').click();
   await expect(page).toHaveURL(new RegExp(`/en/p/${code}`));

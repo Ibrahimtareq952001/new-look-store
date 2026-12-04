@@ -26,6 +26,8 @@ const inStock = (v: PickerVariant) => v.sizes.some((x) => x.available);
 
 const noSubscribe = () => () => {};
 const colorFromUrl = () => new URLSearchParams(window.location.search).get('color');
+/** A colour in the URL is its hex, without "#", lower case: ?color=f4f2ec. */
+const colorKey = (hex: string) => hex.replace(/^#/, '').toLowerCase();
 
 export function ProductView({
   locale,
@@ -62,7 +64,9 @@ export function ProductView({
 
   const fallback = variants.find(inStock) ?? variants[0]!;
   const current =
-    variants.find((v) => v.id === picked) ?? variants.find((v) => v.id === urlColor) ?? fallback;
+    variants.find((v) => v.id === picked) ??
+    variants.find((v) => urlColor !== null && colorKey(v.hex) === colorKey(urlColor)) ??
+    fallback;
   const soldOut = !inStock(current);
   const anySoldOut = variants.some((v) => !inStock(v));
   const alternative = soldOut ? variants.find(inStock) : undefined;
@@ -71,11 +75,13 @@ export function ProductView({
     setPicked(v.id);
     if (size && !v.sizes.some((x) => x.size === size && x.available)) setSize(null);
     const url = new URL(window.location.href);
-    url.searchParams.set('color', v.id);
+    url.searchParams.set('color', colorKey(v.hex));
     window.history.replaceState(null, '', url);
   };
 
-  const message = size ? orderMessage({ locale, name, code, color: current.name, size, url: pageUrl }) : null;
+  // The link opens the product on the colour that was ordered.
+  const orderUrl = `${pageUrl}?color=${colorKey(current.hex)}`;
+  const message = size ? orderMessage({ locale, name, code, color: current.name, size, url: orderUrl }) : null;
   const available = (v: PickerVariant) => v.sizes.filter((x) => x.available).map((x) => x.size);
 
   return (
