@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProductDetail, ShopInfo } from '@newlook/db/catalog';
+import { alternates } from './alternates';
 import { jsonLdScript, localBusinessJsonLd, productJsonLd } from './jsonld';
 
 const shop: ShopInfo = {
@@ -85,4 +86,16 @@ describe('product', () => {
 
 it('escapes < so the JSON cannot close its script tag', () => {
   expect(jsonLdScript({ name: '</script><b>' })).not.toContain('</script>');
+});
+
+describe('structured data URLs match the canonical exactly', () => {
+  const site = 'https://newlook.example';
+  for (const locale of ['ar', 'en'] as const) {
+    it(`home, ${locale}`, () => {
+      expect(localBusinessJsonLd(shop, locale, site).url).toBe(alternates('/', site, locale).canonical);
+    });
+    it(`product, ${locale}`, () => {
+      expect(productJsonLd(shirt, locale, site).url).toBe(alternates('/p/NL-0001', site, locale).canonical);
+    });
+  }
 });

@@ -1,16 +1,14 @@
 /** schema.org structured data for the home (the shop) and product pages. */
 import type { ProductDetail, ShopInfo } from '@newlook/db/catalog';
 import { mediaUrl } from '../site/media';
-import type { Locale } from './alternates';
+import { alternates, type Locale } from './alternates';
 
 const BRAND: Record<Locale, string> = { ar: 'نيو لوك', en: 'New Look' };
 const DAYS = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 
-const pageUrl = (siteUrl: string, locale: Locale, path: string) => {
-  const base = siteUrl.replace(/\/+$/, '');
-  const prefix = locale === 'en' ? '/en' : '';
-  return path === '/' ? `${base}${prefix}/` : `${base}${prefix}${path}`;
-};
+/** The page's canonical URL, the same string the <link rel="canonical"> carries. */
+const pageUrl = (siteUrl: string, locale: Locale, path: string) =>
+  alternates(path, siteUrl, locale).canonical;
 
 /** The JSON for a <script type="application/ld+json">, with < escaped so text cannot end the script. */
 export function jsonLdScript(obj: object): string {
