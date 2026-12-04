@@ -102,6 +102,8 @@ export const variants = pgTable(
     colorNameEn: text('color_name_en'),
     colorHex: text('color_hex').notNull(),
     position: integer('position').notNull().default(0),
+    /** "امسح اللون ده" is a soft delete: no read shows the colour, its photos and originals stay. */
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
   (t) => [index('variants_product_idx').on(t.productId)],
 );
@@ -135,6 +137,21 @@ export const productImages = pgTable('product_images', {
   createdAt: createdAt(),
 });
 
+/** Photos uploaded in the admin that aren't attached to a colour yet (P7 cleans up old ones). */
+export const uploads = pgTable(
+  'uploads',
+  {
+    id: id(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    originalKey: text('original_key').notNull(),
+    publicKey: text('public_key').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('uploads_user_idx').on(t.userId)],
+);
+
 /** Single row (id = 1). */
 export const shopSettings = pgTable('shop_settings', {
   id: integer('id').primaryKey().default(1),
@@ -156,6 +173,8 @@ export const users = pgTable('users', {
   name: text('name').notNull(),
   passwordHash: text('password_hash').notNull(),
   role: role('role').notNull().default('EDITOR'),
+  /** A closed account can't log in; login and sessions treat it like a missing user. */
+  closedAt: timestamp('closed_at', { withTimezone: true }),
   createdAt: createdAt(),
 });
 

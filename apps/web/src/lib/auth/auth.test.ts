@@ -2,6 +2,7 @@ import { Redis } from 'ioredis';
 import { hashPassword } from '@newlook/core';
 import { users, sessions } from '@newlook/db';
 import { createTestDb, type TestDb } from '@newlook/db/test-utils';
+import { closeUser } from '@newlook/db/admin';
 import { eq } from 'drizzle-orm';
 import { createSession, validateSession, invalidateSession, SESSION_DAYS } from './session';
 import { reserveAttempt, clearFailures, MAX_FAILURES } from './rate-limit';
@@ -124,6 +125,38 @@ describe('login', () => {
       await login(c, { username: 'tarek', password: 'bad', remember: false });
     const r = await login(c, { username: 'tarek', password: 'editor-pass-1', remember: false });
     expect(r).toMatchObject({ ok: false, reason: 'locked' });
+  });
+});
+
+describe('closed accounts', () => {
+  test("a closed account can't log in and its sessions are gone", async () => {
+    const [u] = await t.db
+      .insert(users)
+      .values({
+        username: 'closing',
+        name: 'مؤقت',
+        role: 'EDITOR',
+        passwordHash: await hashPassword('closing-pass-1'),
+      })
+      .returning();
+    const ctx = { db: t.db, redis, ip: '10.1.2.3', userAgent: 'test' };
+    const first = await login(ctx, { username: 'closing', password: 'closing-pass-1', remember: true });
+    if (!first.ok) throw new Error('login failed');
+
+    // Closed but with a session left behind: the session is refused anyway.
+    await t.db.update(users).set({ closedAt: new Date() }).where(eq(users.id, u!.id));
+    expect(await validateSession(t.db, first.token)).toBeNull();
+    expect(await login(ctx, { username: 'closing', password: 'closing-pass-1', remember: false })).toEqual({
+      ok: false,
+      reason: 'invalid',
+    });
+
+    // closeUser ends every session at once.
+    await t.db.update(users).set({ closedAt: null }).where(eq(users.id, u!.id));
+    const second = await createSession(t.db, u!.id);
+    await closeUser(t.db, { id: ownerId, role: 'OWNER' }, u!.id);
+    expect(await t.db.select().from(sessions).where(eq(sessions.userId, u!.id))).toEqual([]);
+    expect(await validateSession(t.db, second.token)).toBeNull();
   });
 });
 

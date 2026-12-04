@@ -10,6 +10,7 @@
     "./test-utils": "./src/test-utils.ts",
     "./seed": "./src/seed.ts",
     "./catalog": "./src/catalog.ts",
+    "./admin": "./src/admin.ts",
     "./demo": "./src/demo.ts",
     "./guard": "./src/guard.ts"
   },

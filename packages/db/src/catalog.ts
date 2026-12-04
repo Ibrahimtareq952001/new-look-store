@@ -5,6 +5,7 @@
  * size AND at least one READY photo with a processed_key. A colour with no ready photo is left
  * out entirely. A colour with photos and no available size stays (the sold-out colour state).
  * The display key is always processed_key: P6 writes it, also when the family keeps the original.
+ * A deleted colour (variants.deleted_at, P5) is never shown and never makes a product sellable.
  */
 import {
   normalizeArabic,
@@ -96,6 +97,9 @@ const contains = (s: string) => `%${s.replace(/[!%_]/g, '!$&')}%`;
 const readyImage = (v: SQL) =>
   sql`EXISTS (SELECT 1 FROM product_images i WHERE i.variant_id = ${v}.id AND i.status = 'READY' AND i.processed_key IS NOT NULL)`;
 
+/** A colour the site can show: not deleted, with a ready photo. */
+const shownVariant = (v: SQL) => sql`${v}.deleted_at IS NULL AND ${readyImage(v)}`;
+
 const hexOf = (v: SQL) => sql`lower(ltrim(${v}.color_hex, '#'))`;
 
 type VariantFilter = { sizes: readonly string[]; colors: readonly string[] };
@@ -104,12 +108,13 @@ type VariantFilter = { sizes: readonly string[]; colors: readonly string[] };
 function sellableVariant(v: SQL, f: VariantFilter): SQL {
   const size = f.sizes.length ? sql` AND s.size = ANY(${textArray(f.sizes)})` : sql``;
   const color = f.colors.length ? sql` AND ${hexOf(v)} = ANY(${textArray(f.colors)})` : sql``;
-  return sql`${readyImage(v)} AND EXISTS (SELECT 1 FROM variant_sizes s WHERE s.variant_id = ${v}.id AND s.available${size})${color}`;
+  return sql`${shownVariant(v)} AND EXISTS (SELECT 1 FROM variant_sizes s WHERE s.variant_id = ${v}.id AND s.available${size})${color}`;
 }
 
 const V = sql.raw('v');
 
-const productSellable = (f: VariantFilter) =>
+/** The listed rule's colour part, for the admin's numbers too (packages/db/src/admin.ts). */
+export const productSellable = (f: VariantFilter = { sizes: [], colors: [] }) =>
   sql`EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id AND ${sellableVariant(V, f)})`;
 
 /** Visible, plus the occasion and search filters (never faceted). */
@@ -190,7 +195,7 @@ async function cards(
              WHERE i.variant_id = v.id AND i.status = 'READY' AND i.processed_key IS NOT NULL
              ORDER BY i.position, i.created_at LIMIT 1) AS cover
     FROM variants v
-    WHERE v.product_id = ANY(${textArray(rows.map((r) => r.id))}::uuid[]) AND ${readyImage(V)}
+    WHERE v.product_id = ANY(${textArray(rows.map((r) => r.id))}::uuid[]) AND ${shownVariant(V)}
     ORDER BY v.product_id, v.position, v.id`);
 
   const items = rows.map((r): CatalogCard => {
@@ -251,7 +256,7 @@ async function facets(db: Db, q: CatalogQuery): Promise<CatalogFacets> {
       FROM variants v
       JOIN base b ON b.id = v.product_id
       JOIN variant_sizes s ON s.variant_id = v.id AND s.available
-      WHERE ${readyImage(V)}
+      WHERE ${shownVariant(V)}
     )
     SELECT
       (SELECT coalesce(json_agg(t ORDER BY t.count DESC, t.key), '[]'::json) FROM (
@@ -390,7 +395,7 @@ export async function getListedProduct(db: Db, code: string): Promise<ProductDet
                   WHERE i.variant_id = v.id AND i.status = 'READY' AND i.processed_key IS NOT NULL
                   ORDER BY i.position, i.created_at) AS "imageKeys"
     FROM variants v
-    WHERE v.product_id = ${p.id} AND ${readyImage(V)}
+    WHERE v.product_id = ${p.id} AND ${shownVariant(V)}
     ORDER BY v.position, v.id`);
 
   const order = (size: string) => {

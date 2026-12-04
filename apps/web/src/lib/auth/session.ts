@@ -3,7 +3,7 @@
  * so a leaked database dump cannot be replayed as logins.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { sessions, users, type Db } from '@newlook/db';
 
 export const SESSION_DAYS = 30;
@@ -37,7 +37,8 @@ export async function validateSession(
   const [row] = await db
     .select({ expiresAt: sessions.expiresAt, id: users.id, name: users.name, role: users.role })
     .from(sessions)
-    .innerJoin(users, eq(users.id, sessions.userId))
+    // A closed account is like a missing user, even if a session was left behind.
+    .innerJoin(users, and(eq(users.id, sessions.userId), isNull(users.closedAt)))
     .where(eq(sessions.id, id))
     .limit(1);
   if (!row) return null;
