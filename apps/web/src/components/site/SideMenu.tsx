@@ -68,13 +68,7 @@ export function SideMenu({
       >
         <div className={s.menuInner}>
           <div className={s.menuTop}>
-            <button
-              type="button"
-              className={s.iconButton}
-              aria-label={t('menu')}
-              aria-expanded="true"
-              onClick={close}
-            >
+            <button type="button" className={s.iconButton} aria-label={t('closeMenu')} onClick={close}>
               <Icon name="close" size={26} />
             </button>
             {logo}

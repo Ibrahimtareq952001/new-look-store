@@ -19,6 +19,19 @@ test.describe('site shell', () => {
     await expect(button).toBeFocused();
   });
 
+  test('the menu close button has its own name', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'القائمة' }).click();
+    const menu = page.getByRole('dialog', { name: 'القائمة' });
+    await menu.getByRole('button', { name: 'اقفل القائمة' }).click();
+    await expect(menu).toBeHidden();
+    await page.goto('/en');
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Close menu' }),
+    ).toBeVisible();
+  });
+
   test('EN keeps the same page', async ({ page }) => {
     await page.goto('/collection/work');
     await page.getByRole('link', { name: 'English' }).first().click();
