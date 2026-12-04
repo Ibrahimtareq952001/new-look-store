@@ -24,6 +24,34 @@ test('an editor uploads a photo and the public copy is served', async ({ page })
   expect(img.headers()['content-type']).toBe('image/webp');
 });
 
+const fixtureFile = (name: string) => readFile(new URL(`../src/lib/admin/fixtures/${name}`, import.meta.url));
+
+test('an iPhone HEIC uploads and the site gets an upright WebP, even with an empty type', async ({
+  page,
+}) => {
+  await loginAs(page, 'editor');
+  // Android sometimes sends no type, or application/octet-stream: the first bytes decide.
+  const res = await page.request.post('/admin/api/uploads', {
+    headers: { Origin: SITE },
+    multipart: multipart(await fixtureFile('rotated-gps.heic'), 'IMG_0001.HEIC', 'application/octet-stream'),
+  });
+  expect(res.status()).toBe(200);
+  const body = (await res.json()) as { previewUrl: string; width: number; height: number };
+  expect([body.width, body.height]).toEqual([300, 400]);
+  const img = await page.request.get(body.previewUrl);
+  expect(img.headers()['content-type']).toBe('image/webp');
+});
+
+test('a broken HEIC gets a clear "not a photo" answer (415), not a server error', async ({ page }) => {
+  await loginAs(page, 'editor');
+  const res = await page.request.post('/admin/api/uploads', {
+    headers: { Origin: SITE },
+    multipart: multipart(await fixtureFile('broken.heic'), 'IMG_0002.HEIC', 'image/heic'),
+  });
+  expect(res.status()).toBe(415);
+  expect(await res.json()).toEqual({ error: 'type' });
+});
+
 test('a 12 MB photo arrives whole (nothing in front of the route cuts the body short)', async ({ page }) => {
   // Random pixels don't compress: a 2000×2000 PNG of noise is about 12 MB.
   const noise = Buffer.alloc(2000 * 2000 * 3);

@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import { users, uploads } from '@newlook/db';
 import { createS3Client, s3ConfigFromEnv } from '@newlook/db/s3';
 import { createTestDb, type TestDb } from '@newlook/db/test-utils';
-import { cleanPhoto, sniffImage, storePhoto } from './photos';
+import { cleanPhoto, sniffImage, storePhoto, UnreadablePhotoError } from './photos';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const fixture = (name: string) => readFile(path.join(dir, name));
@@ -56,6 +56,51 @@ test('a big photo is shrunk to fit 2000px; a small one is never enlarged; transp
   expect((await sharp(png.data).metadata()).hasAlpha).toBe(true);
 });
 
+/** An ISO-BMFF header: a box size, "ftyp", then the major brand. */
+const ftyp = (brand: string) =>
+  new Uint8Array([0, 0, 0, 0x24, ...Buffer.from('ftyp'), ...Buffer.from(brand), 0, 0, 0, 0]);
+/** The EXIF GPS IFD pointer tag (0x8825), in either byte order. */
+const hasGpsTag = (b: Buffer) =>
+  b.includes(Buffer.from([0x88, 0x25])) || b.includes(Buffer.from([0x25, 0x88]));
+
+describe('HEIC/HEIF from iPhones (decision 2026-12-04)', () => {
+  test('HEIF brands are known by their first bytes; other ISO files are not photos', async () => {
+    for (const brand of ['heic', 'heix', 'hevc', 'heim', 'heis', 'mif1', 'msf1']) {
+      expect(sniffImage(ftyp(brand)), brand).toBe('heic');
+    }
+    expect(sniffImage(await head('rotated-gps.heic'))).toBe('heic');
+    expect(sniffImage(ftyp('isom'))).toBeNull(); // an MP4 video
+    expect(sniffImage(ftyp('avif'))).toBeNull();
+  });
+
+  test('a HEIC becomes an upright WebP with no metadata and its colours', async () => {
+    const input = await fixture('rotated-gps.heic');
+    expect(hasGpsTag(input)).toBe(true); // the fixture carries GPS (0°N 0°E), so its removal is tested
+    const out = await cleanPhoto(input);
+    const meta = await sharp(out.data).metadata();
+    expect([meta.format, out.width, out.height]).toEqual(['webp', 300, 400]);
+    expect(meta.exif).toBeUndefined();
+    expect(meta.icc).toBeUndefined();
+    expect(meta.hasAlpha).toBe(false);
+    expect(hasGpsTag(out.data)).toBe(false);
+    const corner = await sharp(out.data)
+      .extract({ left: 260, top: 20, width: 20, height: 20 })
+      .resize(1, 1)
+      .raw()
+      .toBuffer();
+    expect(corner[0]).toBeGreaterThan(150); // red, at the top right: turned the right way
+    expect(corner[2]).toBeLessThan(80);
+  });
+
+  test('a broken HEIC, or a broken JPEG, is an unreadable photo (a clear 415), never a crash', async () => {
+    const unreadable = { name: 'UnreadablePhotoError' };
+    await expect(cleanPhoto(await fixture('broken.heic'))).rejects.toMatchObject(unreadable);
+    await expect(cleanPhoto(await fixture('broken.heic'))).rejects.toThrow(UnreadablePhotoError);
+    const jpegHead = (await fixture('rotated-gps.jpg')).subarray(0, 200);
+    await expect(cleanPhoto(Buffer.concat([jpegHead, Buffer.alloc(300)]))).rejects.toMatchObject(unreadable);
+  });
+});
+
 describe('storePhoto (real SeaweedFS and Postgres)', () => {
   let t: TestDb;
   let userId: string;
@@ -92,5 +137,17 @@ describe('storePhoto (real SeaweedFS and Postgres)', () => {
 
     const [saved] = await t.db.select().from(uploads).where(eq(uploads.id, row.id));
     expect(saved).toMatchObject({ userId, originalKey: row.originalKey, publicKey: row.publicKey });
+  });
+
+  test('a HEIC original is kept as HEIC; the site gets a WebP', async () => {
+    const original = await fixture('rotated-gps.heic');
+    const row = await storePhoto(s3, cfg, t.db, userId, original, 'heic');
+    expect(row.originalKey).toMatch(/\.heic$/);
+    expect([row.width, row.height]).toEqual([300, 400]);
+    const stored = await s3.send(new GetObjectCommand({ Bucket: cfg.originalsBucket, Key: row.originalKey }));
+    expect(stored.ContentType).toBe('image/heic');
+    expect(Buffer.from(await stored.Body!.transformToByteArray()).equals(original)).toBe(true);
+    const pub = await s3.send(new HeadObjectCommand({ Bucket: cfg.publicBucket, Key: row.publicKey }));
+    expect(pub.ContentType).toBe('image/webp');
   });
 });

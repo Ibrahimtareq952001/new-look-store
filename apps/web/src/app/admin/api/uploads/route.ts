@@ -3,13 +3,13 @@
  * proxy.ts lets /admin/api/* through without a login redirect, so this route checks the origin
  * and the session itself (under /admin, because the session cookie's path is /admin).
  *
- *   401 no session · 403 another origin · 413 over 15 MB · 415 not JPEG/PNG/WebP
+ *   401 no session · 403 another origin · 413 over 15 MB · 415 not a JPEG/PNG/WebP/HEIC we can read
  *   429 over 60 uploads in 10 minutes · 200 { id, previewUrl, width, height }
  */
 import { NextResponse, type NextRequest } from 'next/server';
 import { getCurrentUser } from '@/lib/auth/current';
 import { reserveInWindow } from '@/lib/auth/rate-limit';
-import { sniffImage, storePhoto } from '@/lib/admin/photos';
+import { sniffImage, storePhoto, UnreadablePhotoError } from '@/lib/admin/photos';
 import { getDb, getRedis, getS3 } from '@/lib/server/clients';
 import { mediaUrl, siteUrl } from '@/lib/site/media';
 
@@ -86,13 +86,8 @@ export async function POST(req: NextRequest) {
   try {
     row = await storePhoto(s3, cfg, getDb(), user.id, bytes, kind);
   } catch (e) {
-    // The right first bytes but a broken image: sharp can't read it.
-    if (
-      e instanceof Error &&
-      /Input buffer|unsupported image format|corrupt|premature end/i.test(e.message)
-    ) {
-      return answer(415, 'type');
-    }
+    // The right first bytes but a broken image (a cut-short HEIC or JPEG): "not a photo we can use".
+    if (e instanceof UnreadablePhotoError) return answer(415, 'type');
     throw e;
   }
   return NextResponse.json(

@@ -1,13 +1,17 @@
 /**
- * Makes the photo fixtures for photos.test.ts. Run once: `pnpm exec tsx src/lib/admin/fixtures/make-fixtures.ts`
- * (from apps/web). The outputs are committed; rerun only to change them.
+ * Makes the photo fixtures for photos.test.ts. Run once, on a Mac (the HEIC comes from macOS `sips`):
+ * `pnpm exec tsx src/lib/admin/fixtures/make-fixtures.ts` (from apps/web). The outputs are committed.
  *
  * rotated-gps.jpg  400×300 as stored, EXIF orientation 6 (shows 300×400), GPS tags. Its stored
  *                  top-left quadrant is red, so after turning upright red is at the top right.
+ *                  The GPS is 0°N 0°E, in the ocean: never a real place.
+ * rotated-gps.heic the same picture as an iPhone-style HEIC (sips keeps the rotation and GPS).
+ * broken.heic      a real HEIC's first 64 bytes (a valid ftyp box), then nothing usable.
  * transparent.png  64×64, left half fully transparent.
  * not-an-image.jpg a PDF header with a .jpg name.
  */
-import { writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
@@ -53,6 +57,14 @@ for (let y = 0; y < 64; y++) {
 await sharp(rgba, { raw: { width: 64, height: 64, channels: 4 } })
   .png()
   .toFile(path.join(dir, 'transparent.png'));
+
+const jpg = path.join(dir, 'rotated-gps.jpg');
+const heic = path.join(dir, 'rotated-gps.heic');
+execFileSync('sips', ['-s', 'format', 'heic', jpg, '--out', heic], { stdio: 'ignore' });
+writeFileSync(
+  path.join(dir, 'broken.heic'),
+  Buffer.concat([readFileSync(heic).subarray(0, 64), Buffer.alloc(512, 7)]),
+);
 
 writeFileSync(path.join(dir, 'not-an-image.jpg'), '%PDF-1.4\n%âãÏÓ\n1 0 obj\n<< /Type /Catalog >>\nendobj\n');
 console.log('fixtures written');
