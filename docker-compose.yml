@@ -50,12 +50,15 @@ services:
     ports: ['127.0.0.1:8333:8333']
     volumes: [s3data:/data]
     healthcheck:
-      # Any HTTP reply (an unsigned request gets 403) means the S3 gateway is up.
-      test: ['CMD-SHELL', 'curl -s -o /dev/null http://127.0.0.1:8333/']
-      interval: 5s
+      # Healthy only once writes work. The S3 port answers about 2s after start, but writes fail
+      # until the volume server has writable volumes (about 30s cold). The master hands out a
+      # file id from /dir/assign only then. It reserves an id and stores nothing.
+      test: ['CMD-SHELL', 'curl -sf -m 2 http://127.0.0.1:9333/dir/assign | grep -q "\"fid\""']
+      interval: 10s
       timeout: 3s
-      retries: 20
-      start_period: 10s
+      retries: 6
+      start_period: 90s
+      start_interval: 2s
 
   caddy:
     image: caddy:2-alpine

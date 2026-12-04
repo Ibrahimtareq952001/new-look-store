@@ -45,11 +45,12 @@ Tasks live in **Linear**: team `NLK`, project "New Look Website". At the start o
 
 ```bash
 cp .env.example .env
-docker compose up -d        # Postgres 15432, Redis 16379, SeaweedFS 8333
+docker compose up -d --wait # Postgres 15432, Redis 16379, SeaweedFS 8333; waits until writes work (~30s cold)
 pnpm install
 pnpm s3:init && pnpm test:infra
-pnpm db:migrate && pnpm db:seed
+pnpm db:migrate && pnpm db:seed   # refuses OWNER_PASSWORD values that start with "change-me"
 pnpm dev                    # http://localhost:3000, admin at /admin/login
+docker compose exec postgres createdb -U newlook newlook_test   # once, for pnpm test
 pnpm lint && pnpm typecheck && pnpm test
 ```
 

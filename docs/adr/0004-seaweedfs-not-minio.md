@@ -22,3 +22,4 @@ SeaweedFS `chrislusf/seaweedfs:4.55`, pinned. The app only speaks plain S3 (`@aw
 - S3 port is 8333 (was 9000). No web console on the published ports.
 - `pnpm test:infra` now checks a real round trip: write/read, public bucket readable by anyone, `originals` private.
 - Not verified in the cloud workspace (Docker Hub and GitHub release binaries are blocked there); verified on Ibrahim's machine.
+- Cold start (2026-12-04, NLK-36): the S3 port answers about 2s after the container starts, but writes only work once the volume server has writable volumes (about 30s). The healthcheck therefore waits for the master's `/dir/assign` to hand out a file id, the docs use `docker compose up -d --wait`, and `pnpm s3:init` retries network errors and 5xx for up to 60s (wrong keys fail at once).

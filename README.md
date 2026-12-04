@@ -34,7 +34,7 @@ You need Docker, Node 22 and pnpm 10 (`corepack enable`).
 
 ```bash
 cp .env.example .env           # then set OWNER_USERNAME, OWNER_PASSWORD, WHATSAPP_NUMBER
-docker compose up -d           # postgres, redis, seaweedfs
+docker compose up -d --wait    # postgres, redis, seaweedfs; returns once all three are healthy (~30s cold)
 pnpm install
 pnpm s3:init                   # creates the buckets (safe to re-run)
 pnpm test:infra                # checks the three services, and S3 read/write/public access
