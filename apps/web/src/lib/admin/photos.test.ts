@@ -3,11 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import sharp from 'sharp';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { users, uploads } from '@newlook/db';
 import { createS3Client, s3ConfigFromEnv } from '@newlook/db/s3';
 import { createTestDb, type TestDb } from '@newlook/db/test-utils';
-import { cleanPhoto, sniffImage, storePhoto, UnreadablePhotoError } from './photos';
+import { cleanPhoto, conversions, sniffImage, storePhoto, UnreadablePhotoError } from './photos';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const fixture = (name: string) => readFile(path.join(dir, name));
@@ -149,5 +149,18 @@ describe('storePhoto (real SeaweedFS and Postgres)', () => {
     expect(Buffer.from(await stored.Body!.transformToByteArray()).equals(original)).toBe(true);
     const pub = await s3.send(new HeadObjectCommand({ Bucket: cfg.publicBucket, Key: row.publicKey }));
     expect(pub.ContentType).toBe('image/webp');
+  });
+
+  test('8 uploads at once: at most 2 photos are converted at the same moment, and all 8 arrive', async () => {
+    expect(conversions.max).toBe(2); // IMAGE_CONCURRENCY=2 (.env), and 2 when unset
+    const original = await fixture('rotated-gps.heic'); // the slowest kind to convert
+    conversions.resetPeak();
+    const rows = await Promise.all(
+      Array.from({ length: 8 }, () => storePhoto(s3, cfg, t.db, userId, original, 'heic')),
+    );
+    expect(conversions.peak).toBe(2);
+    expect([conversions.active, conversions.waiting]).toEqual([0, 0]);
+    const saved = await t.db.select().from(uploads).where(inArray(uploads.id, rows.map((r) => r.id)));
+    expect(saved).toHaveLength(8);
   });
 });

@@ -42,6 +42,24 @@ test('an iPhone HEIC uploads and the site gets an upright WebP, even with an emp
   expect(img.headers()['content-type']).toBe('image/webp');
 });
 
+test('8 iPhone photos sent at once all arrive: the ones waiting for a conversion slot wait, not fail', async ({
+  page,
+}) => {
+  await loginAs(page, 'editor');
+  const heic = await fixtureFile('rotated-gps.heic');
+  const responses = await Promise.all(
+    Array.from({ length: 8 }, (_, i) =>
+      page.request.post('/admin/api/uploads', {
+        headers: { Origin: SITE },
+        multipart: multipart(heic, `IMG_000${i}.HEIC`, 'image/heic'),
+      }),
+    ),
+  );
+  expect(responses.map((r) => r.status())).toEqual(Array(8).fill(200));
+  const ids = await Promise.all(responses.map(async (r) => ((await r.json()) as { id: string }).id));
+  expect(new Set(ids).size).toBe(8);
+});
+
 test('a broken HEIC gets a clear "not a photo" answer (415), not a server error', async ({ page }) => {
   await loginAs(page, 'editor');
   const res = await page.request.post('/admin/api/uploads', {

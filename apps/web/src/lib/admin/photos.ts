@@ -14,6 +14,7 @@ import decodeHeic from 'heic-decode';
 import sharp, { type Sharp } from 'sharp';
 import { uploads, type Db } from '@newlook/db';
 import type { S3Config } from '@newlook/db/s3';
+import { createLimit, imageConcurrency } from './limit';
 
 export type PhotoKind = 'jpeg' | 'png' | 'webp' | 'heic';
 
@@ -82,6 +83,9 @@ export async function cleanPhoto(input: Buffer): Promise<{ data: Buffer; width: 
   }
 }
 
+/** At most IMAGE_CONCURRENCY photos (2 by default) convert at once on this server; the rest wait. */
+export const conversions = createLimit(imageConcurrency(process.env));
+
 export type UploadRow = typeof uploads.$inferSelect;
 
 /**
@@ -96,7 +100,7 @@ export async function storePhoto(
   original: Buffer,
   kind: PhotoKind,
 ): Promise<UploadRow> {
-  const clean = await cleanPhoto(original);
+  const clean = await conversions.run(() => cleanPhoto(original));
   const id = randomUUID();
   const now = new Date();
   const month = String(now.getUTCMonth() + 1).padStart(2, '0');
