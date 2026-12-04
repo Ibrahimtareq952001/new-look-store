@@ -61,9 +61,12 @@ describe('catalogHref', () => {
   test('search and sort round-trip', () => {
     const q = parseCatalogQuery({ q: 'جاكت جوخ', sort: 'price-asc' }, null);
     const href = catalogHref('ar', q, {});
-    const url = new URL(href, 'https://x.test');
-    expect(url.pathname).toBe('/collection');
-    expect(parseCatalogQuery(Object.fromEntries(url.searchParams), null)).toEqual(q);
+    const [path, search = ''] = href.split('?');
+    expect(path).toBe('/collection');
+    const params = Object.fromEntries(
+      search.split('&').map((pair) => pair.split('=').map(decodeURIComponent) as [string, string]),
+    );
+    expect(parseCatalogQuery(params, null)).toEqual(q);
   });
 });
 

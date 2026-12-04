@@ -14,7 +14,7 @@ test('order message is the frozen one, and the link survives & # and new lines',
   );
   const link = whatsappLink('+20 100 000 0000', 'A & B #1\nline');
   expect(link).toBe('https://wa.me/201000000000?text=A%20%26%20B%20%231%0Aline');
-  expect(new URL(link).searchParams.get('text')).toBe('A & B #1\nline');
+  expect(decodeURIComponent(link.split('?text=')[1]!)).toBe('A & B #1\nline');
 });
 
 test('the English order message', () => {

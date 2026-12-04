@@ -97,7 +97,8 @@ export function catalogHref(
   for (const type of next.types) pairs.push(['type', type]);
 
   const path = `${locale === 'en' ? '/en' : ''}/collection${next.occasion ? `/${slugOf(next.occasion)}` : ''}`;
-  const search = new URLSearchParams(pairs).toString();
+  // Core has no DOM or Node types, so no URLSearchParams: encode by hand.
+  const search = pairs.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
   return search ? `${path}?${search}` : path;
 }
 
