@@ -71,7 +71,7 @@ export async function proxy(request: NextRequest) {
   const collection = COLLECTION.exec(pathname);
   if (collection) return rememberEnglish(request, await collectionRoute(request, collection));
 
-  // /p/nl-0142, /p/NL-142, /p/NL-٠١٤٢ → /p/NL-0142 (308). Not a listed product → 404.
+  // /p/nl-0142, /p/NL0142, /p/NL-142, /p/NL-٠١٤٢ → /p/NL-0142 (308). Not a listed product → 404.
   const productPath = PRODUCT.exec(pathname);
   if (productPath) {
     const [, prefix = '', raw = ''] = productPath;
@@ -81,7 +81,8 @@ export async function proxy(request: NextRequest) {
     } catch {}
     const n = parseProductCode(typed);
     const url = request.nextUrl.clone();
-    const code = n === null ? null : formatProductCode(n);
+    // NL0142 (no dash) is read the way search reads it; a bare number is not a product address.
+    const code = n !== null ? formatProductCode(n) : /^nl/i.test(typed.trim()) ? codeFromSearch(typed) : null;
     if (code && code !== raw) {
       url.pathname = `${prefix}/p/${code}`;
       return NextResponse.redirect(url, 308);

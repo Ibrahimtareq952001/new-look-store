@@ -106,6 +106,11 @@ test.describe('product page', () => {
     await expect(page).toHaveURL(/\/p\/NL-0001$/);
     await page.goto('/p/NL-1');
     await expect(page).toHaveURL(/\/p\/NL-0001$/);
+    for (const typed of ['NL0001', 'nl0001', 'nl-0001']) {
+      const res = await page.request.get(`/p/${typed}`, { maxRedirects: 0 });
+      expect(res.status(), typed).toBe(308);
+      expect(res.headers().location, typed).toMatch(/\/p\/NL-0001$/);
+    }
     for (const code of ['NL-0009', 'NL-0010', 'NL-9999', 'shirt']) {
       expect((await page.goto(`/p/${code}`))?.status(), code).toBe(404);
     }
