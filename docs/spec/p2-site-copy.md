@@ -1,0 +1,884 @@
+# P2 frozen screens: site copy
+
+Visible text of every **site** board on the frozen P2 canvas, version `1796298070-e112` (https://claude.ai/artifact/LPVBrQkoQHoLVCV6fxoEgb), extracted 2026-12-04 for P4. The canvas is the reference for layout; this file is the reference for words. Placeholders in the mockups (`[السعر]`, `[PRICE]`, sample product names, colours and sizes) are sample data, not copy.
+
+Changes accepted after the freeze are listed in `docs/decisions.md` and win over this file (for example NLK-38: no ties).
+
+Lines in a state board that explain the state (for the reviewer, not the customer) are marked _(design note)_.
+
+## الرئيسية (`Main.dc.html`, 390px)
+
+- (aria-label) القائمة
+- (image alt) New Look
+- (aria-label) English
+- EN
+- (aria-label) واتساب
+- (image alt) متر خياطة ومقص على قماش صوف غامق
+- خبرة منذ ١٩٨٦
+- **h1:** أناقة الرجل
+- بخبرة ٤٠ سنة
+- نيو لوك للملابس الراقية: قمصان وبدل وجواكيت رجالي في العجمي.
+- اكتشف التشكيلة
+- زورنا
+- **h2:** تسوّق حسب المناسبة
+- قولّنا رايح فين، وإحنا نلبّسك.
+- أفراح ومناسبات
+- بليزر، قميص، كرافتة
+- الشغل
+- قمصان وبنطلونات قماش
+- كاجوال
+- جينز، تيشيرت، جاكت خفيف
+- الشتا
+- جوخ، جلد، بالطوهات
+- **h2:** وصل حديثًا
+- عرض الكل
+- قميص أبيض كلاسيك
+- 38 – 46
+- [السعر] ج.م
+- بليزر كحلي
+- M – 3XL
+- [السعر] ج.م
+- بنطلون قماش رمادي
+- 34 – 46
+- [السعر] ج.م
+- بلوفر تريكو نبيتي
+- 40 – 50
+- اسأل عن السعر
+- ٤٠
+- سنة خبرة في الهدوم
+- ٢٠١٦
+- في الهانوفيل، شارع رضوان
+- ٠ ج.م
+- تقصير وتضييق لأي قطعة من عندنا
+- (image alt) ترابيزة خياطة عليها متر وخيوط ومقص
+- صورة مؤقتة: مكانها صورة أ/ طارق بعد موافقته
+- **h2:** حكايتنا
+- من سنة ١٩٨٦ وأ/ طارق عبدالعال شغال في الهدوم: يعرف الخامة من لمستها، والمقاس من نظرة. ومن ٢٠١٦ ونيو لوك في قلب الهانوفيل، بيختارلك القطعة اللي تليق بيك فعلًا.
+- أ/ طارق عبدالعال
+- **h2:** في خدمتك
+- (image alt) إيدين بتظبّط طول بنطلون
+- تقصير وتضييق ببلاش
+- لأي قطعة تشتريها من عندنا، لحد ما تبقى على مقاسك بالظبط.
+- استشارة في الطقم
+- قولّنا المناسبة، وإحنا نختارلك اللي يليق.
+- اسأل على المقاس قبل ما تيجي
+- ابعتلنا على واتساب ونقولك المتوفر.
+- **h2:** زورنا
+- العجمي، الهانوفيل، شارع رضوان
+- كل يوم من ١٢ الظهر لـ ١٢ بالليل
+- مفتوح دلوقتي
+- افتح الخريطة
+- كلّمنا واتساب
+- (image alt) New Look
+- نيو لوك للملابس الراقية · خبرة منذ ١٩٨٦
+
+## الكتالوج (`Catalog.dc.html`, 390px)
+
+- (aria-label) القائمة
+- (aria-label) الرئيسية
+- (aria-label) English
+- EN
+- (aria-label) بحث
+- الرئيسية
+- / التشكيلة
+- **h1:** أفراح ومناسبات
+- أفراح ومناسبات
+- الشغل
+- كاجوال
+- الشتا
+- الكل
+- النوع
+- بليزر
+- قميص
+- بنطلون قماش
+- مقاسي
+- L
+- XL
+- 2XL
+- مقاسات تانية
+- ٦ قطع متوفر منها XL
+- الأحدث
+- جديد
+- بتشوف ٦ من ٦
+- مش لاقي مقاسك؟ اسألنا واتساب
+
+## صفحة المنتج (`Product.dc.html`, 390px)
+
+- (aria-label) رجوع
+- (aria-label) الرئيسية
+- (aria-label) English
+- EN
+- (aria-label) مشاركة
+- جديد
+- ١ / ٤
+- **h1:** قميص كلاسيك قطن
+- كود NL-0142 · قطن ١٠٠٪
+- [السعر] ج.م
+- يناسب: الشغل · أفراح ومناسبات
+- اللون:
+- المقاس:
+- المشطوب خلصان
+- جرّبه في المحل
+- تقصير وتضييق ببلاش لحد ما يبقى على مقاسك
+- الرسالة اللي هتتبعت على واتساب
+- **h2:** التفاصيل
+- قميص بقصّة كلاسيك وياقة مظبوطة، يمشي مع البدلة والبنطلون القماش، ومريح طول اليوم.
+- **h2:** كمّل الطقم
+- بليزر كحلي
+- بنطلون رمادي
+- كرافتة نبيتي
+
+## 404 (`NotFound.dc.html`, 390px)
+
+- (aria-label) الرئيسية
+- (image alt) شماعة فاضية متعلقة على حديدة
+- ٤٠٤
+- **h1:** الشماعة دي فاضية
+- الصفحة اللي بتدور عليها مش موجودة. يمكن القطعة اتباعت، أو اللينك اتغيّر.
+- شوف التشكيلة
+- الرئيسية
+
+## Home (`MainEn.dc.html`, 390px)
+
+- (aria-label) Menu
+- (image alt) New Look
+- (aria-label) العربية
+- عربي
+- (aria-label) WhatsApp
+- (image alt) A tailor's measuring tape and scissors on dark wool
+- Expertise since 1986
+- **h1:** The Gentleman’s Wardrobe
+- Forty years of expertise
+- Fine menswear in Agami, Alexandria. Shirts, suits and jackets, chosen with forty years of expertise.
+- Explore the collection
+- Visit us
+- **h2:** Dress for the occasion
+- Tell us where you’re going. We’ll take care of the rest.
+- Weddings & Occasions
+- Blazers, shirts, ties
+- The Office
+- Shirts and tailored trousers
+- Casual
+- Jeans, polos, light jackets
+- Winter
+- Wool, leather, overcoats
+- **h2:** New arrivals
+- View all
+- Classic white shirt
+- 38 – 46
+- EGP [PRICE]
+- Navy blazer
+- M – 3XL
+- EGP [PRICE]
+- Grey tailored trousers
+- 34 – 46
+- EGP [PRICE]
+- Burgundy knit sweater
+- 40 – 50
+- Price on request
+- 40
+- Years in menswear
+- 2016
+- On Radwan Street, Hanoville
+- Free
+- Hemming and alterations on every piece you buy
+- (image alt) A tailor's workbench with tape, thread and scissors
+- Placeholder: to be replaced with a portrait of Mr. Tarek, with his approval
+- **h2:** Our story
+- Since 1986, Tarek Abdelaal has worked in menswear. He knows a fabric by touch and a fit at a glance. Since 2016, New Look has brought that eye to the heart of Hanoville, helping every man find the piece that truly suits him.
+- Tarek Abdelaal
+- **h2:** At your service
+- (image alt) Hands pinning a trouser hem
+- Complimentary alterations
+- Hemming and taking-in on any piece you buy from us, until it fits perfectly.
+- Personal styling
+- Tell us the occasion, and we’ll help you put the look together.
+- Check sizes before you visit
+- Message us on WhatsApp and we’ll tell you what’s in stock.
+- **h2:** Visit us
+- Radwan Street, Hanoville, Agami, Alexandria
+- Open daily, 12 noon to midnight
+- Open now
+- Open in Maps
+- Message on WhatsApp
+- (image alt) New Look
+- Fine menswear · Expertise since 1986
+
+## Catalog (`CatalogEn.dc.html`, 390px)
+
+- (aria-label) Menu
+- (aria-label) Home
+- (aria-label) العربية
+- عربي
+- (aria-label) Search
+- Home
+- / Collection
+- **h1:** Weddings & Occasions
+- Weddings & Occasions
+- The Office
+- Casual
+- Winter
+- All
+- Type
+- Blazers
+- Shirts
+- Trousers
+- My size
+- L
+- XL
+- 2XL
+- More sizes
+- 6 pieces available in XL
+- Newest
+- New
+- Showing 6 of 6
+- Can’t find your size? Ask us on WhatsApp
+
+## Product (`ProductEn.dc.html`, 390px)
+
+- (aria-label) Back
+- (aria-label) Home
+- (aria-label) العربية
+- عربي
+- (aria-label) Share
+- New
+- 1 / 4
+- **h1:** Classic cotton shirt
+- Ref. NL-0142 · 100% cotton
+- EGP [PRICE]
+- Ideal for: The office · Weddings & occasions
+- Colour:
+- Size:
+- Crossed out = sold out
+- Try it on in store
+- Complimentary alterations until it fits perfectly
+- Message sent on WhatsApp
+- **h2:** Details
+- A classic cut with a crisp collar. Pairs with a suit or tailored trousers, and stays comfortable all day.
+- **h2:** Complete the look
+- Navy blazer
+- Grey trousers
+- Burgundy tie
+
+## 404 (`NotFoundEn.dc.html`, 390px)
+
+- (aria-label) Home
+- (image alt) An empty hanger on a rail
+- 404
+- **h1:** This hanger is empty
+- The page you’re looking for isn’t here. The piece may have sold, or the link may have changed.
+- Browse the collection
+- Home
+
+## الرئيسية · ديسكتوب (`DeskMain.dc.html`, 1440px)
+
+- (aria-label) الرئيسية
+- (image alt) New Look
+- الرئيسية
+- التشكيلة
+- حكايتنا
+- في خدمتك
+- زورنا
+- (aria-label) بحث
+- EN
+- واتساب
+- (image alt) متر خياطة ومقص على قماش صوف غامق
+- خبرة منذ ١٩٨٦
+- **h1:** أناقة الرجل
+- بخبرة ٤٠ سنة
+- نيو لوك للملابس الراقية: قمصان وبدل وجواكيت رجالي في العجمي.
+- اكتشف التشكيلة
+- زورنا
+- **h2:** تسوّق حسب المناسبة
+- قولّنا رايح فين، وإحنا نلبّسك.
+- أفراح ومناسبات
+- بليزر، قميص، كرافتة
+- الشغل
+- قمصان وبنطلونات قماش
+- كاجوال
+- جينز، تيشيرت، جاكت خفيف
+- الشتا
+- جوخ، جلد، بالطوهات
+- **h2:** وصل حديثًا
+- عرض الكل
+- جديد
+- قميص أبيض كلاسيك
+- 38 – 46
+- [السعر] ج.م
+- جديد
+- بليزر كحلي
+- M – 3XL
+- [السعر] ج.م
+- بنطلون قماش رمادي
+- 34 – 46
+- [السعر] ج.م
+- بلوفر تريكو نبيتي
+- 40 – 50
+- اسأل عن السعر
+- ٤٠
+- سنة خبرة في الهدوم
+- ٢٠١٦
+- في الهانوفيل، شارع رضوان
+- ٠ ج.م
+- تقصير وتضييق لأي قطعة من عندنا
+- (image alt) ترابيزة خياطة عليها متر وخيوط ومقص
+- صورة مؤقتة: مكانها صورة أ/ طارق بعد موافقته
+- **h2:** حكايتنا
+- من سنة ١٩٨٦ وأ/ طارق عبدالعال شغال في الهدوم: يعرف الخامة من لمستها، والمقاس من نظرة. ومن ٢٠١٦ ونيو لوك في قلب الهانوفيل، بيختارلك القطعة اللي تليق بيك فعلًا.
+- أ/ طارق عبدالعال
+- **h2:** في خدمتك
+- تقصير وتضييق ببلاش
+- لأي قطعة تشتريها من عندنا، لحد ما تبقى على مقاسك بالظبط.
+- استشارة في الطقم
+- قولّنا المناسبة، وإحنا نختارلك اللي يليق.
+- اسأل على المقاس قبل ما تيجي
+- ابعتلنا على واتساب ونقولك المتوفر.
+- (image alt) إيدين بتظبّط طول بنطلون
+- **h2:** زورنا
+- العجمي، الهانوفيل، شارع رضوان
+- كل يوم من ١٢ الظهر لـ ١٢ بالليل
+- مفتوح دلوقتي
+- كلّمنا واتساب
+- افتح الخريطة
+- [خريطة: بعد تحديد موقع المحل بالظبط]
+- (image alt) New Look
+- نيو لوك للملابس الراقية · خبرة منذ ١٩٨٦
+- العجمي، الهانوفيل، شارع رضوان
+
+## الكتالوج · ديسكتوب (`DeskCatalog.dc.html`, 1440px)
+
+- (aria-label) الرئيسية
+- (image alt) New Look
+- الرئيسية
+- التشكيلة
+- حكايتنا
+- في خدمتك
+- زورنا
+- (aria-label) بحث
+- EN
+- واتساب
+- الرئيسية
+- / التشكيلة
+- **h1:** أفراح ومناسبات
+- أفراح ومناسبات
+- الشغل
+- كاجوال
+- الشتا
+- الكل
+- النوع
+- بليزر
+- قميص
+- بنطلون قماش
+- جاكت
+- بالطو
+- مقاسي
+- بليزر وجواكيت وتيشيرتات
+- S
+- M
+- L
+- XL
+- 2XL
+- 3XL
+- 4XL
+- قمصان وبنطلونات
+- 38
+- 40
+- 42
+- 44
+- 46
+- اللون
+- (aria-label) كحلي
+- (aria-label) أسود
+- (aria-label) رمادي
+- (aria-label) أبيض
+- (aria-label) سماوي
+- (aria-label) بيج
+- (aria-label) نبيتي
+- امسح الفلاتر
+- ٦ قطع متوفر منها XL
+- رتّب حسب
+- الأحدث
+- جديد
+- بليزر كحلي
+- M – 3XL
+- [السعر] ج.م
+- بليزر رمادي فحمي
+- S – 2XL
+- [السعر] ج.م
+- جديد
+- بليزر أسود سهرة
+- M – 4XL
+- [السعر] ج.م
+- بليزر نبيتي
+- L – 3XL
+- اسأل عن السعر
+- بليزر بيج كتان
+- M – 2XL
+- [السعر] ج.م
+- بليزر كحلي مقلّم
+- XL – 4XL
+- [السعر] ج.م
+- بتشوف ٦ من ٦
+- مش لاقي مقاسك؟ اسألنا واتساب
+- (image alt) New Look
+- نيو لوك للملابس الراقية · خبرة منذ ١٩٨٦
+- العجمي، الهانوفيل، شارع رضوان
+
+## صفحة المنتج · ديسكتوب (`DeskProduct.dc.html`, 1440px)
+
+- (aria-label) الرئيسية
+- (image alt) New Look
+- الرئيسية
+- التشكيلة
+- حكايتنا
+- في خدمتك
+- زورنا
+- (aria-label) بحث
+- EN
+- واتساب
+- الرئيسية
+- /
+- التشكيلة
+- / قميص كلاسيك قطن
+- (aria-label) صورة 1
+- (aria-label) صورة 2
+- (aria-label) صورة 3
+- (aria-label) صورة 4
+- جديد
+- **h1:** قميص كلاسيك قطن
+- كود NL-0142 · قطن ١٠٠٪
+- [السعر] ج.م
+- يناسب: الشغل · أفراح ومناسبات
+- اللون:
+- أبيض
+- (aria-label) أبيض
+- (aria-label) سماوي
+- (aria-label) بيج
+- المقاس:
+- 42
+- المشطوب خلصان
+- (aria-label) 38
+- 38
+- (aria-label) 39 خلصان
+- 39
+- (aria-label) 40
+- 40
+- (aria-label) 41
+- 41
+- (aria-label) 42
+- 42
+- (aria-label) 43 خلصان
+- 43
+- (aria-label) 44
+- 44
+- (aria-label) 45
+- 45
+- (aria-label) 46
+- 46
+- اطلب مقاس 42 على واتساب
+- جرّبه في المحل
+- تقصير وتضييق ببلاش لحد ما يبقى على مقاسك
+- الرسالة اللي هتتبعت على واتساب
+- السلام عليكم، عايز:
+- قميص كلاسيك قطن (NL-0142)
+- اللون: أبيض · المقاس: 42
+- newlook…/p/NL-0142
+- **h2:** التفاصيل
+- قميص بقصّة كلاسيك وياقة مظبوطة، يمشي مع البدلة والبنطلون القماش، ومريح طول اليوم.
+- **h2:** كمّل الطقم
+- بليزر كحلي
+- M – 3XL
+- بنطلون رمادي
+- 34 – 46
+- كرافتة نبيتي
+- بليزر رمادي فحمي
+- S – 2XL
+- (image alt) New Look
+- نيو لوك للملابس الراقية · خبرة منذ ١٩٨٦
+- العجمي، الهانوفيل، شارع رضوان
+
+## 404 · ديسكتوب (`DeskNotFound.dc.html`, 1440px)
+
+- (aria-label) الرئيسية
+- (image alt) New Look
+- الرئيسية
+- التشكيلة
+- حكايتنا
+- في خدمتك
+- زورنا
+- (aria-label) بحث
+- EN
+- واتساب
+- (image alt) شماعة فاضية متعلقة على حديدة
+- ٤٠٤
+- **h1:** الشماعة دي فاضية
+- الصفحة اللي بتدور عليها مش موجودة. يمكن القطعة اتباعت، أو اللينك اتغيّر.
+- شوف التشكيلة
+- الرئيسية
+- (image alt) New Look
+- نيو لوك للملابس الراقية · خبرة منذ ١٩٨٦
+- العجمي، الهانوفيل، شارع رضوان
+
+## Home · Desktop (`DeskEnMain.dc.html`, 1440px)
+
+- (aria-label) Home
+- (image alt) New Look
+- Home
+- Collection
+- Our story
+- At your service
+- Visit us
+- (aria-label) Search
+- عربي
+- WhatsApp
+- (image alt) A tailor's measuring tape and scissors on dark wool
+- Expertise since 1986
+- **h1:** The Gentleman’s Wardrobe
+- Forty years of expertise
+- Fine menswear in Agami, Alexandria. Shirts, suits and jackets, chosen with forty years of expertise.
+- Explore the collection
+- Visit us
+- **h2:** Dress for the occasion
+- Tell us where you’re going. We’ll take care of the rest.
+- Weddings & Occasions
+- Blazers, shirts, ties
+- The Office
+- Shirts and tailored trousers
+- Casual
+- Jeans, polos, light jackets
+- Winter
+- Wool, leather, overcoats
+- **h2:** New arrivals
+- View all
+- New
+- Classic white shirt
+- 38 – 46
+- EGP [PRICE]
+- New
+- Navy blazer
+- M – 3XL
+- EGP [PRICE]
+- Grey tailored trousers
+- 34 – 46
+- EGP [PRICE]
+- Burgundy knit sweater
+- 40 – 50
+- Price on request
+- 40
+- Years in menswear
+- 2016
+- On Radwan Street, Hanoville
+- Free
+- Hemming and alterations on every piece you buy
+- (image alt) A tailor's workbench with tape, thread and scissors
+- Placeholder: to be replaced with a portrait of Mr. Tarek, with his approval
+- **h2:** Our story
+- Since 1986, Tarek Abdelaal has worked in menswear. He knows a fabric by touch and a fit at a glance. Since 2016, New Look has brought that eye to the heart of Hanoville, helping every man find the piece that truly suits him.
+- Tarek Abdelaal
+- **h2:** At your service
+- Complimentary alterations
+- Hemming and taking-in on any piece you buy from us, until it fits perfectly.
+- Personal styling
+- Tell us the occasion, and we’ll help you put the look together.
+- Check sizes before you visit
+- Message us on WhatsApp and we’ll tell you what’s in stock.
+- (image alt) Hands pinning a trouser hem
+- **h2:** Visit us
+- Radwan Street, Hanoville, Agami, Alexandria
+- Open daily, 12 noon to midnight
+- Open now
+- Message on WhatsApp
+- Open in Maps
+- [Map: once the exact shop location is pinned]
+- (image alt) New Look
+- Fine menswear · Expertise since 1986
+- Radwan Street, Hanoville, Agami, Alexandria
+
+## Catalog · Desktop (`DeskEnCatalog.dc.html`, 1440px)
+
+- (aria-label) Home
+- (image alt) New Look
+- Home
+- Collection
+- Our story
+- At your service
+- Visit us
+- (aria-label) Search
+- عربي
+- WhatsApp
+- Home
+- / Collection
+- **h1:** Weddings & Occasions
+- Weddings & Occasions
+- The Office
+- Casual
+- Winter
+- All
+- Type
+- Blazers
+- Shirts
+- Trousers
+- Jackets
+- Overcoats
+- My size
+- Blazers, jackets, knitwear
+- S
+- M
+- L
+- XL
+- 2XL
+- 3XL
+- 4XL
+- Shirts and trousers
+- 38
+- 40
+- 42
+- 44
+- 46
+- Colour
+- (aria-label) Navy
+- (aria-label) Black
+- (aria-label) Grey
+- (aria-label) White
+- (aria-label) Sky blue
+- (aria-label) Beige
+- (aria-label) Burgundy
+- Clear filters
+- 6 pieces available in XL
+- Sort by
+- Newest
+- New
+- Navy blazer
+- M – 3XL
+- EGP [PRICE]
+- Charcoal blazer
+- S – 2XL
+- EGP [PRICE]
+- New
+- Black evening blazer
+- M – 4XL
+- EGP [PRICE]
+- Burgundy blazer
+- L – 3XL
+- Price on request
+- Beige linen blazer
+- M – 2XL
+- EGP [PRICE]
+- Navy pinstripe blazer
+- XL – 4XL
+- EGP [PRICE]
+- Showing 6 of 6
+- Can’t find your size? Ask us on WhatsApp
+- (image alt) New Look
+- Fine menswear · Expertise since 1986
+- Radwan Street, Hanoville, Agami, Alexandria
+
+## Product · Desktop (`DeskEnProduct.dc.html`, 1440px)
+
+- (aria-label) Home
+- (image alt) New Look
+- Home
+- Collection
+- Our story
+- At your service
+- Visit us
+- (aria-label) Search
+- عربي
+- WhatsApp
+- Home
+- /
+- Collection
+- / Classic cotton shirt
+- (aria-label) Photo 1
+- (aria-label) Photo 2
+- (aria-label) Photo 3
+- (aria-label) Photo 4
+- New
+- **h1:** Classic cotton shirt
+- Ref. NL-0142 · 100% cotton
+- EGP [PRICE]
+- Ideal for: The office · Weddings & occasions
+- Colour:
+- White
+- (aria-label) White
+- (aria-label) Sky blue
+- (aria-label) Beige
+- Size:
+- 42
+- Crossed out = sold out
+- (aria-label) 38
+- 38
+- (aria-label) 39 sold out
+- 39
+- (aria-label) 40
+- 40
+- (aria-label) 41
+- 41
+- (aria-label) 42
+- 42
+- (aria-label) 43 sold out
+- 43
+- (aria-label) 44
+- 44
+- (aria-label) 45
+- 45
+- (aria-label) 46
+- 46
+- Order size 42 on WhatsApp
+- Try it on in store
+- Complimentary alterations until it fits perfectly
+- Message sent on WhatsApp
+- Hello, I’d like:
+- Classic cotton shirt (NL-0142)
+- Colour: White · Size: 42
+- newlook…/en/p/NL-0142
+- **h2:** Details
+- A classic cut with a crisp collar. Pairs with a suit or tailored trousers, and stays comfortable all day.
+- **h2:** Complete the look
+- Navy blazer
+- M – 3XL
+- Grey trousers
+- 34 – 46
+- Burgundy tie
+- Charcoal blazer
+- S – 2XL
+- (image alt) New Look
+- Fine menswear · Expertise since 1986
+- Radwan Street, Hanoville, Agami, Alexandria
+
+## 404 · Desktop (`DeskEnNotFound.dc.html`, 1440px)
+
+- (aria-label) Home
+- (image alt) New Look
+- Home
+- Collection
+- Our story
+- At your service
+- Visit us
+- (aria-label) Search
+- عربي
+- WhatsApp
+- (image alt) An empty hanger on a rail
+- 404
+- **h1:** This hanger is empty
+- The page you’re looking for isn’t here. The piece may have sold, or the link may have changed.
+- Browse the collection
+- Home
+- (image alt) New Look
+- Fine menswear · Expertise since 1986
+- Radwan Street, Hanoville, Agami, Alexandria
+
+## كتالوج: مفيش نتايج (`StateCatalogEmpty.dc.html`, 390px)
+
+- (aria-label) القائمة
+- (image alt) New Look
+- EN
+- الرئيسية
+- / التشكيلة
+- **h1:** الشتا
+- النوع
+- بالطو
+- مقاسي
+- 2XL
+- 3XL
+- 4XL
+- **h2:** مفيش بالطو 4XL دلوقتي
+- البضاعة بتتجدد كل أسبوع. ابعتلنا على واتساب ونقولك أول ما يوصل مقاسك، أو شوف أقرب مقاس.
+- اسألنا على واتساب
+- شوف مقاس 3XL (٢ قطعة)
+- امسح الفلاتر
+
+## زورنا: مقفول دلوقتي (`StateClosed.dc.html`, 390px)
+
+- (aria-label) القائمة
+- (image alt) New Look
+- EN
+- **h2:** زورنا
+- العجمي، الهانوفيل، شارع رضوان
+- كل يوم من ١٢ الظهر لـ ١٢ بالليل
+- مقفول دلوقتي · بيفتح الساعة ١٢ الظهر
+- ابعتلنا على واتساب دلوقتي، ونرد عليك أول ما نفتح.
+- افتح الخريطة
+- ابعت رسالة
+- الحالة بتتحسب لوحدها من المواعيد اللي في إعدادات المحل وبتوقيت القاهرة. من ١٢ بالليل لـ ١٢ الظهر: "مقفول دلوقتي". _(design note)_
+
+## منتج: اللون ده خلصان (`StateSoldOut.dc.html`, 390px)
+
+- (aria-label) القائمة
+- (image alt) New Look
+- EN
+- اللون ده خلصان
+- **h1:** بليزر نبيتي
+- كود NL-0151 · صوف
+- اللون:
+- نبيتي
+- (aria-label) نبيتي
+- (aria-label) كحلي، متوفر
+- (aria-label) M خلصان
+- M
+- (aria-label) L خلصان
+- L
+- (aria-label) XL خلصان
+- XL
+- (aria-label) 2XL خلصان
+- 2XL
+- (aria-label) 3XL خلصان
+- 3XL
+- كل مقاسات النبيتي خلصت
+- نفس البليزر موجود بالكحلي من M لـ 3XL. أو ابعتلنا ونقولك لو هيوصل تاني.
+- شوف الكحلي
+- اسأل عليه
+- المنتج مابيختفيش من الموقع لما لون يخلص. بيختفي بس لو كل ألوانه خلصت، أو لو حد من الأدمن خبّاه. _(design note)_
+
+## القائمة الجانبية (`StateMenu.dc.html`, 390px)
+
+- (aria-label) القائمة
+- (image alt) New Look
+- EN
+- الرئيسية
+- التشكيلة
+- حكايتنا
+- في خدمتك
+- زورنا
+- تسوّق حسب المناسبة
+- أفراح ومناسبات
+- الشغل
+- كاجوال
+- الشتا
+- مفتوح دلوقتي · لحد ١٢ بالليل
+- كلّمنا واتساب
+- اللغة:
+- العربية
+- ·
+- English
+
+## Side menu (English) (`StateMenuEn.dc.html`, 390px)
+
+- (aria-label) Menu
+- (image alt) New Look
+- عربي
+- Home
+- Collection
+- Our story
+- At your service
+- Visit us
+- Dress for the occasion
+- Weddings & Occasions
+- The Office
+- Casual
+- Winter
+- Open now · until midnight
+- Message on WhatsApp
+- Language:
+- العربية
+- ·
+- English
+
+## كتالوج: بيحمّل (`StateLoading.dc.html`, 390px)
+
+- (aria-label) القائمة
+- (image alt) New Look
+- EN
+- الرئيسية / التشكيلة
+- **h1:** الشغل
+- الصور بتظهر واحدة واحدة، حتى لو الشبكة ضعيفة. والكلام بيظهر الأول. _(design note)_
