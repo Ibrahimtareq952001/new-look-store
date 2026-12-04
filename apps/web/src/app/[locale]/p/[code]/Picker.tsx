@@ -1,0 +1,216 @@
+'use client';
+/**
+ * Colour, size and the WhatsApp order (Product board), plus the sold-out colour (StateSoldOut).
+ * Starts on the first colour in stock, or on ?color=<variant id> so a shared link opens on it.
+ * Choosing a colour swaps the photos and the sizes, and keeps ?color= in the address.
+ */
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
+import { orderMessage, whatsappLink } from '@newlook/core/order';
+import { Icon } from '@/components/site/Icon';
+import s from '@/components/site/site.module.css';
+import type { AppLocale } from '@/i18n/routing';
+import { Gallery } from './Gallery';
+import p from './product.module.css';
+
+export type PickerVariant = {
+  id: string;
+  name: string;
+  hex: string;
+  sizes: { size: string; available: boolean }[];
+  images: string[];
+};
+
+const inStock = (v: PickerVariant) => v.sizes.some((x) => x.available);
+
+const noSubscribe = () => () => {};
+const colorFromUrl = () => new URLSearchParams(window.location.search).get('color');
+
+export function ProductView({
+  locale,
+  code,
+  name,
+  isNew,
+  variants,
+  whatsappNumber,
+  pageUrl,
+  visitHref,
+  info,
+  details,
+}: {
+  locale: AppLocale;
+  code: string;
+  /** The product name as shown (Arabic when there is no English). */
+  name: string;
+  isNew: boolean;
+  variants: PickerVariant[];
+  whatsappNumber: string;
+  /** This page's absolute URL, for the order message. */
+  pageUrl: string;
+  visitHref: string;
+  info: ReactNode;
+  details: ReactNode;
+}) {
+  const t = useTranslations('product');
+  const tc = useTranslations('card');
+  // The server has no address bar: it renders the first colour in stock, and the browser
+  // switches to ?color= after hydration without a mismatch.
+  const urlColor = useSyncExternalStore(noSubscribe, colorFromUrl, () => null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [size, setSize] = useState<string | null>(null);
+
+  const fallback = variants.find(inStock) ?? variants[0]!;
+  const current =
+    variants.find((v) => v.id === picked) ?? variants.find((v) => v.id === urlColor) ?? fallback;
+  const soldOut = !inStock(current);
+  const anySoldOut = variants.some((v) => !inStock(v));
+  const alternative = soldOut ? variants.find(inStock) : undefined;
+
+  const choose = (v: PickerVariant) => {
+    setPicked(v.id);
+    if (size && !v.sizes.some((x) => x.size === size && x.available)) setSize(null);
+    const url = new URL(window.location.href);
+    url.searchParams.set('color', v.id);
+    window.history.replaceState(null, '', url);
+  };
+
+  const message = size ? orderMessage({ locale, name, code, color: current.name, size, url: pageUrl }) : null;
+  const available = (v: PickerVariant) => v.sizes.filter((x) => x.available).map((x) => x.size);
+
+  return (
+    <div className={p.layout}>
+      <Gallery
+        key={current.id}
+        images={current.images}
+        alt={`${name}، ${current.name}`}
+        locale={locale}
+        badge={
+          soldOut ? { text: t('soldOutBadge'), dark: true } : isNew ? { text: tc('new'), dark: false } : null
+        }
+      />
+      <div className={p.side}>
+        {info}
+
+        <section className={p.block}>
+          <div className={p.line}>
+            <span className={p.muted}>{t('color')}</span> {current.name}
+          </div>
+          <div role="group" aria-label={t('color')} className={p.colours}>
+            {variants.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                className={p.colour}
+                style={{ backgroundColor: v.hex }}
+                aria-label={anySoldOut && inStock(v) ? t('colorInStock', { color: v.name }) : v.name}
+                aria-pressed={v.id === current.id}
+                onClick={() => choose(v)}
+              />
+            ))}
+          </div>
+        </section>
+
+        <section className={p.block}>
+          {!soldOut ? (
+            <div className={p.lineBetween}>
+              <span>
+                <span className={p.muted}>{t('size')}</span> <span dir="ltr">{size ?? ''}</span>
+              </span>
+              {current.sizes.some((x) => !x.available) ? (
+                <span className={p.muted}>{t('soldOutHint')}</span>
+              ) : null}
+            </div>
+          ) : null}
+          <div id="sizes" role="group" aria-label={t('size')} className={p.sizes}>
+            {current.sizes.map((x) => (
+              <button
+                key={x.size}
+                type="button"
+                className={p.size}
+                dir="ltr"
+                aria-pressed={x.available ? size === x.size : undefined}
+                aria-disabled={x.available ? undefined : true}
+                aria-label={x.available ? x.size : t('sizeSoldOut', { size: x.size })}
+                onClick={() => {
+                  if (x.available) setSize(x.size === size ? null : x.size);
+                }}
+              >
+                {x.size}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {soldOut && alternative ? (
+          <section role="status" className={p.soldOut}>
+            <div className={p.soldOutTitle}>{t('soldOutTitle', { color: current.name })}</div>
+            <div className={p.soldOutText}>
+              {t('soldOutBody', {
+                color: alternative.name,
+                from: available(alternative)[0]!,
+                to: available(alternative).at(-1)!,
+              })}
+            </div>
+            <div className={p.soldOutActions}>
+              <button type="button" className={s.buttonSecondaryDark} onClick={() => choose(alternative)}>
+                {t('soldOutSee', { color: alternative.name })}
+              </button>
+              <a
+                href={whatsappLink(whatsappNumber)}
+                className={s.buttonPrimary}
+                target="_blank"
+                rel="noopener"
+              >
+                <Icon name="whatsapp" size={20} />
+                {t('soldOutAsk')}
+              </a>
+            </div>
+          </section>
+        ) : (
+          <section className={p.block}>
+            {message ? (
+              <a
+                href={whatsappLink(whatsappNumber, message)}
+                className={`${s.buttonPrimary} ${p.cta}`}
+                target="_blank"
+                rel="noopener"
+              >
+                <Icon name="whatsapp" />
+                {t('order', { size: size! })}
+              </a>
+            ) : (
+              <a
+                href="#sizes"
+                className={`${s.buttonPrimary} ${p.cta}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  document.querySelector<HTMLButtonElement>('#sizes button:not([aria-disabled])')?.focus();
+                }}
+              >
+                <Icon name="whatsapp" />
+                {t('pickSize')}
+              </a>
+            )}
+            <a href={visitHref} className={`${s.buttonSecondaryDark} ${p.tryOn}`}>
+              <Icon name="map" size={20} />
+              {t('tryInStore')}
+            </a>
+            <div className={p.alterations}>
+              <Icon name="alterations" size={20} className={p.accent} />
+              {t('alterations')}
+            </div>
+          </section>
+        )}
+
+        {message ? (
+          <section className={p.preview}>
+            <div className={p.previewLabel}>{t('preview')}</div>
+            <div className={p.previewText}>{message}</div>
+          </section>
+        ) : null}
+
+        {details}
+      </div>
+    </div>
+  );
+}

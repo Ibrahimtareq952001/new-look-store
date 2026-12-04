@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import createIntlMiddleware from 'next-intl/middleware';
 import { codeFromSearch, occasionFromSlug } from '@newlook/core/catalog';
+import { formatProductCode, parseProductCode } from '@newlook/core/product-code';
 import { getDb } from '@newlook/db';
 import { isListedCode } from '@newlook/db/catalog';
 import { routing } from './i18n/routing';
@@ -20,6 +21,7 @@ import { LANG_COOKIE } from './lib/site/paths';
 const intl = createIntlMiddleware(routing);
 
 const COLLECTION = /^(\/en)?\/collection(?:\/(.*?))?\/?$/;
+const PRODUCT = /^(\/en)?\/p\/([^/]+)\/?$/;
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -62,6 +64,30 @@ export async function proxy(request: NextRequest) {
 
   const collection = COLLECTION.exec(pathname);
   if (collection) return rememberEnglish(request, await collectionRoute(request, collection));
+
+  // /p/nl-0142, /p/NL-142, /p/NL-٠١٤٢ → /p/NL-0142 (308). Not a listed product → 404.
+  const productPath = PRODUCT.exec(pathname);
+  if (productPath) {
+    const [, prefix = '', raw = ''] = productPath;
+    let typed = raw;
+    try {
+      typed = decodeURIComponent(raw);
+    } catch {}
+    const n = parseProductCode(typed);
+    const url = request.nextUrl.clone();
+    const code = n === null ? null : formatProductCode(n);
+    if (code && code !== raw) {
+      url.pathname = `${prefix}/p/${code}`;
+      return NextResponse.redirect(url, 308);
+    }
+    // Hidden, sold out everywhere, no photo yet, or no such code: a real 404. The page can't
+    // set the status itself, because a code it wasn't built with streams into the shell.
+    if (!code || !(await isListedCode(getDb(), code))) {
+      url.pathname = `/${prefix ? 'en' : 'ar'}/p-not-found`;
+      url.search = '';
+      return rememberEnglish(request, NextResponse.rewrite(url));
+    }
+  }
 
   return rememberEnglish(request, intl(request));
 }
