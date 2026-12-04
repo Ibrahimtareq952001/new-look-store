@@ -1,0 +1,495 @@
+/*
+ * The home page (Main.dc.html at 390px, DeskMain.dc.html at 1440px).
+ * Type sizes come from brand/tokens.json typeScale, scaled with clamp() from 390px to 1440px.
+ */
+.home {
+  --fs-display: clamp(2.75rem, 1.914rem + 3.43vw, 5rem);
+  --fs-title: clamp(2.25rem, 1.879rem + 1.52vw, 3.25rem);
+  --fs-h3: clamp(1.375rem, 1.282rem + 0.38vw, 1.625rem);
+  --fs-body-lg: clamp(1.1875rem, 1.141rem + 0.19vw, 1.3125rem);
+  --fs-body: clamp(1.125rem, 1.102rem + 0.095vw, 1.1875rem);
+  --fs-small: 1rem;
+  --fs-eyebrow: clamp(0.9375rem, 0.914rem + 0.095vw, 1rem);
+}
+:global(html[lang='en']) .home {
+  --fs-display: clamp(2.5rem, 1.757rem + 3.05vw, 4.5rem);
+  --fs-title: clamp(2rem, 1.629rem + 1.52vw, 3rem);
+  --fs-h3: clamp(1.25rem, 1.157rem + 0.38vw, 1.5rem);
+  --fs-body-lg: clamp(1.125rem, 1.079rem + 0.19vw, 1.25rem);
+  --fs-body: clamp(1.0625rem, 1.039rem + 0.095vw, 1.125rem);
+  --fs-small: 0.9375rem;
+  --fs-eyebrow: clamp(0.8125rem, 0.789rem + 0.095vw, 0.875rem);
+}
+
+.wrap {
+  max-inline-size: var(--layout-max);
+  margin-inline: auto;
+  padding: var(--space-7) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.light {
+  background: var(--color-offwhite);
+  color: var(--color-ink);
+}
+.title {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 700;
+}
+.lede {
+  margin: 0;
+  color: var(--color-muted-on-dark);
+  font-size: var(--fs-body);
+}
+.heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.headingRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.viewAll {
+  color: inherit;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  min-block-size: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+}
+.photo {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+/* ── Hero ── */
+.hero {
+  position: relative;
+  block-size: 600px;
+  overflow: hidden;
+  background: var(--color-charcoal);
+}
+.heroPhoto {
+  position: absolute;
+  inset: 0;
+}
+.heroShade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    var(--color-charcoal) 8%,
+    rgb(28 28 28 / 0.55) 45%,
+    rgb(28 28 28 / 0) 70%
+  );
+}
+.heroBody {
+  position: absolute;
+  inset-block-end: 28px;
+  inset-inline: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-eyebrow);
+}
+:global(html[lang='en']) .eyebrow {
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.thread {
+  inline-size: 28px;
+  border-block-start: 2px dashed var(--color-crimson);
+}
+.heroTitle {
+  margin: 0;
+  font-size: var(--fs-display);
+  font-weight: 700;
+  color: var(--color-offwhite);
+}
+.heroTitle > span {
+  display: block;
+}
+.heroAccent {
+  color: var(--color-crimson-light);
+}
+.heroText {
+  margin: 0;
+  color: var(--color-muted-on-dark);
+  font-size: var(--fs-body);
+  max-inline-size: 480px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-block-start: var(--space-1);
+}
+
+/* ── Occasions ── */
+.occasionGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.occasion {
+  position: relative;
+  block-size: 240px;
+  overflow: hidden;
+  display: block;
+  color: var(--color-offwhite);
+  text-decoration: none;
+}
+.occasion::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.8), rgb(0 0 0 / 0) 55%);
+}
+.occasion:focus-visible {
+  outline: 2px solid var(--color-crimson-light);
+  outline-offset: 2px;
+}
+.occasionText {
+  position: absolute;
+  z-index: 1;
+  inset-block-end: 12px;
+  inset-inline: 12px;
+  display: flex;
+  flex-direction: column;
+}
+.occasionName {
+  font-family: var(--font-ar-display);
+  font-size: var(--fs-h3);
+  font-weight: 700;
+  line-height: 1.3;
+}
+:global(html[lang='en']) .occasionName {
+  font-family: var(--font-en-display);
+}
+.occasionHint {
+  font-size: var(--fs-small);
+  color: var(--color-muted-on-dark);
+}
+
+/* ── New arrivals ── */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 10px;
+}
+
+/* ── Numbers ── */
+.numbers {
+  position: relative;
+  overflow: hidden;
+}
+.numbersPhoto {
+  position: absolute;
+  inset: 0;
+  opacity: 0.35;
+}
+.numbersList {
+  position: relative;
+  max-inline-size: var(--layout-max);
+  margin: 0 auto;
+  padding: 56px 20px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+.number {
+  display: flex;
+  flex-direction: column;
+}
+.number + .number {
+  border-block-start: 2px dashed var(--color-line-dark);
+  padding-block-start: 26px;
+}
+.numberValue {
+  font-family: var(--font-ar-display);
+  font-weight: 700;
+  font-size: calc(var(--fs-display) * 1.2);
+  /* Amiri's ج and the dots of ج.م reach well below the baseline; 1 lets them hit the label. */
+  line-height: 1.35;
+  color: var(--color-offwhite);
+}
+:global(html[lang='en']) .numberValue {
+  font-family: var(--font-en-display);
+}
+.number:first-child .numberValue {
+  color: var(--color-crimson-light);
+}
+.numberLabel {
+  font-size: var(--fs-body);
+}
+
+/* ── Story ── */
+.storyPhoto {
+  block-size: 300px;
+}
+.story p {
+  margin: 0;
+  color: var(--color-muted-on-dark);
+  font-size: var(--fs-body);
+}
+.signature {
+  font-family: var(--font-ar-display);
+  font-size: var(--fs-h3);
+  color: var(--color-crimson-light);
+}
+:global(html[lang='en']) .signature {
+  font-family: var(--font-en-display);
+  font-style: italic;
+}
+.storyText {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* ── Service ── */
+.servicePhoto {
+  block-size: 220px;
+}
+.serviceList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.serviceItem {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.serviceIcon {
+  flex: none;
+  color: var(--color-ink);
+}
+.serviceIconAccent {
+  flex: none;
+  color: var(--color-crimson);
+}
+.serviceItem .serviceTitle {
+  margin: 0;
+  font-family: inherit;
+  font-weight: 600;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+}
+.serviceBody {
+  margin: 0;
+  color: var(--color-muted-on-light);
+  font-size: var(--fs-small);
+}
+
+/* ── Visit ── */
+.visitInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.visitLine {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  color: var(--color-muted-on-dark);
+  font-size: var(--fs-body);
+}
+.visitIcon {
+  flex: none;
+  margin-block-start: 3px;
+  color: var(--color-crimson);
+}
+.closedText {
+  margin: 0;
+  color: var(--color-muted-on-dark);
+  font-size: var(--fs-small);
+}
+.visitActions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 10px;
+  margin-block-start: 6px;
+}
+.visitPanel {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .wrap {
+    padding: var(--space-9) var(--space-7);
+    gap: var(--space-6);
+  }
+  .hero {
+    block-size: 680px;
+  }
+  .heroShade {
+    background: linear-gradient(
+      to left,
+      rgb(28 28 28 / 0.92) 0%,
+      rgb(28 28 28 / 0.6) 38%,
+      rgb(28 28 28 / 0) 62%
+    );
+  }
+  :global(html[dir='ltr']) .heroShade {
+    background: linear-gradient(
+      to right,
+      rgb(28 28 28 / 0.92) 0%,
+      rgb(28 28 28 / 0.6) 38%,
+      rgb(28 28 28 / 0) 62%
+    );
+  }
+  .heroBody {
+    position: relative;
+    inset: auto;
+    max-inline-size: var(--layout-max);
+    block-size: 100%;
+    margin-inline: auto;
+    padding-inline: var(--space-7);
+    justify-content: center;
+    gap: 22px;
+  }
+  .heroBody > * {
+    max-inline-size: 560px;
+  }
+  .thread {
+    inline-size: 40px;
+  }
+  .actions {
+    gap: 12px;
+  }
+  .actions > a {
+    min-block-size: 54px;
+    padding-inline: 30px;
+    font-size: 16px;
+  }
+  .occasionGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
+  .occasion {
+    block-size: 420px;
+  }
+  .occasionText {
+    inset-block-end: var(--space-5);
+    inset-inline: var(--space-5);
+  }
+  .cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-6) 20px;
+  }
+  .numbersPhoto {
+    opacity: 0.3;
+  }
+  .numbersList {
+    padding: 110px var(--space-7);
+    flex-direction: row;
+    gap: 40px;
+  }
+  .number {
+    flex: 1;
+    gap: var(--space-2);
+    padding-inline: var(--space-6);
+    border-inline-start: 2px dashed var(--color-line-dark);
+  }
+  .number + .number {
+    border-block-start: 0;
+    padding-block-start: 0;
+  }
+  .split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-8);
+    align-items: center;
+    padding-block: 110px;
+  }
+  .storyPhoto {
+    block-size: 520px;
+  }
+  .storyText {
+    gap: 22px;
+  }
+  .servicePhoto {
+    block-size: 480px;
+  }
+  .serviceList {
+    gap: 36px;
+  }
+  .serviceItem {
+    gap: 18px;
+  }
+  .visit {
+    align-items: stretch;
+  }
+  .visitInfo {
+    gap: 22px;
+  }
+  .visitActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-block-start: 10px;
+  }
+  .visitActions > a {
+    min-block-size: 54px;
+    padding-inline: 28px;
+    font-size: 16px;
+  }
+  .visitPanel {
+    min-block-size: 360px;
+    background: var(--color-charcoal-2);
+    border: 1px solid var(--color-line-dark);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: var(--space-6);
+    text-align: center;
+    color: var(--color-muted-on-dark);
+    font-size: var(--fs-body);
+  }
+}
+
+/* Service: title, photo, list on phones; title and list beside the photo from 1024px. */
+.service {
+  display: grid;
+  grid-template-areas: 'title' 'photo' 'list';
+  gap: 22px;
+}
+.serviceHeading {
+  grid-area: title;
+}
+.servicePhoto {
+  grid-area: photo;
+}
+.serviceList {
+  grid-area: list;
+}
+@media (min-width: 1024px) {
+  .service {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: 'title photo' 'list photo';
+    grid-template-rows: auto 1fr;
+    column-gap: var(--space-8);
+    row-gap: 36px;
+    padding-block: 110px;
+    align-items: start;
+  }
+}

@@ -1,7 +1,7 @@
 /** The site's database reads, cached and tagged so the admin (P5) can refresh them. */
 import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
-import type { CatalogQuery } from '@newlook/core';
+import { yearsOfExpertise, type CatalogQuery } from '@newlook/core';
 import { getDb } from '@newlook/db';
 import {
   completeTheLook,
@@ -54,4 +54,11 @@ export async function codes() {
   cacheTag(TAGS.products);
   cacheLife('hours');
   return listedCodes(getDb());
+}
+
+/** Years since 1986 in Cairo, worked out once a day (Choice 6). */
+export async function expertiseYears() {
+  'use cache';
+  cacheLife('days');
+  return yearsOfExpertise(new Date());
 }
