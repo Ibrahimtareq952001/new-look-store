@@ -21,13 +21,14 @@ describe('s3 buckets', () => {
   const key = `infra-test-${Date.now()}.txt`;
   const url = (bucket: string) => `${cfg.endpoint}/${bucket}/${key}`;
 
+  // ensureBuckets waits up to 60s for a store that is still starting, so the hook gets longer.
   beforeAll(async () => {
     await ensureBuckets(cfg);
     await ensureBuckets(cfg); // a second run must not fail
     for (const Bucket of [cfg.originalsBucket, cfg.publicBucket]) {
       await s3.send(new PutObjectCommand({ Bucket, Key: key, Body: 'نيو لوك', ContentType: 'text/plain' }));
     }
-  });
+  }, 75_000);
 
   afterAll(async () => {
     for (const Bucket of [cfg.originalsBucket, cfg.publicBucket]) {
