@@ -45,16 +45,21 @@ export class InvalidRangeError extends Error {
 const ALIASES: Record<string, string> = { XXL: '2XL', XXXL: '3XL', XXXXL: '4XL' };
 
 /** Arabic-Indic (٠-٩) and Persian (۰-۹) digits → ASCII. */
-function asciiDigits(s: string): string {
+export function asciiDigits(s: string): string {
   return s.replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 0xf));
 }
 
-export function normalizeSize(input: string, system: SizeSystemDef): string {
+/** The cleaning and alias part of normalizeSize, with no system check: "xxl " → "2XL", "٤٢" → "42". */
+export function cleanSize(input: string): string {
   // Arabic keyboards slip in direction marks (LRM, RLM, ALM); they are invisible, so drop them.
   const cleaned = asciiDigits(input)
     .replace(/[\u200E\u200F\u061C\s]+/g, '')
     .toUpperCase();
-  const size = ALIASES[cleaned] ?? cleaned;
+  return ALIASES[cleaned] ?? cleaned;
+}
+
+export function normalizeSize(input: string, system: SizeSystemDef): string {
+  const size = cleanSize(input);
   if (!system.values.includes(size)) throw new UnknownSizeError(input, system.key);
   return size;
 }
