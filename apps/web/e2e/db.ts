@@ -3,7 +3,16 @@
  * so a test that stops halfway does not leave the demo data changed for the next run.
  */
 import { and, eq, inArray, like } from 'drizzle-orm';
-import { createDb, products, sizeSystems, users, variants, variantSizes, walkInLogs } from '@newlook/db';
+import {
+  createDb,
+  productImages,
+  products,
+  sizeSystems,
+  users,
+  variants,
+  variantSizes,
+  walkInLogs,
+} from '@newlook/db';
 import { E2E_EDITOR, E2E_USER } from './global-setup';
 
 export async function withDb<T>(fn: (db: ReturnType<typeof createDb>['db']) => Promise<T>): Promise<T> {
@@ -53,5 +62,18 @@ export function deleteE2eProducts() {
   return withDb(async (db) => {
     await db.delete(products).where(like(products.nameAr, '%تجربة%'));
     await db.delete(sizeSystems).where(like(sizeSystems.nameAr, '%تجربة%'));
+  });
+}
+
+/** The stored originals of a product's colour (by its Arabic name). */
+export function originalKeysOf(code: string, colourAr: string) {
+  return withDb(async (db) => {
+    const rows = await db
+      .select({ key: productImages.originalKey })
+      .from(productImages)
+      .innerJoin(variants, eq(variants.id, productImages.variantId))
+      .innerJoin(products, eq(products.id, variants.productId))
+      .where(and(eq(products.code, code), eq(variants.colorNameAr, colourAr)));
+    return rows.map((r) => r.key);
   });
 }

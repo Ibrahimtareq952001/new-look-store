@@ -15,8 +15,11 @@ export function ArrivalToast({ published, saved }: { published?: string; saved?:
   const shown = useRef('');
   useEffect(() => {
     const code = published ?? saved;
-    if (!code || !/^NL-\d{4,}$/.test(code) || shown.current === code) return;
-    shown.current = code;
+    // Keyed by kind too: "اتنشر" then "اتحفظ" for the same code are two toasts. The /admin route
+    // stays mounted (hidden) while the add-colour screen is open, so this ref survives the trip.
+    const key = `${published ? 'published' : 'saved'}:${code}`;
+    if (!code || !/^NL-\d{4,}$/.test(code) || shown.current === key) return;
+    shown.current = key;
     if (published) {
       toast(
         copy.toast.published,

@@ -54,3 +54,16 @@ export async function smallTargets(page: Page, min = TOUCH_MIN): Promise<string[
     min,
   );
 }
+
+/**
+ * Do something that saves through a Server Action, wait until the server has it, then a moment
+ * more: the site is right for a customer from then on (the server warms the pages, ~0.3 s).
+ */
+export async function saveAndWait(page: Page, act: () => Promise<void>) {
+  const saved = page.waitForResponse(
+    (r) => r.request().method() === 'POST' && 'next-action' in r.request().headers(),
+  );
+  await act();
+  await saved;
+  await page.waitForTimeout(1000);
+}

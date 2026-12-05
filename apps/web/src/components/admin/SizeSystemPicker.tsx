@@ -13,6 +13,8 @@ type Props = {
   /** Sizes of the range closed for this colour; every other size in the range is available. */
   closed: string[];
   hint: string | null;
+  /** The add screen marks the first colour's sizes; on the edit screen each colour has its own. */
+  showSizes: boolean;
   rangeError?: string;
   sizesError?: string;
   onPick: (s: SizeSystem) => void;
@@ -97,7 +99,7 @@ export function SizeSystemPicker(p: Props) {
               {p.rangeError}
             </p>
           ) : null}
-          {sizes.length > 0 ? (
+          {p.showSizes && sizes.length > 0 ? (
             <>
               <p className={styles.note}>{copy.add.availableNow}</p>
               <div className={styles.sizeGrid}>

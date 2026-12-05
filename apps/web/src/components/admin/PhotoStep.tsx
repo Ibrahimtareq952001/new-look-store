@@ -4,10 +4,8 @@ import Link from 'next/link';
 import type { ChangeEvent } from 'react';
 import { copy } from '@/lib/admin/copy';
 import { PhotoGrid } from './PhotoGrid';
-import type { usePhotoUploads } from './usePhotoUploads';
+import { PHOTO_ACCEPT as ACCEPT, type usePhotoUploads } from './usePhotoUploads';
 import styles from './add.module.css';
-
-const ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif';
 
 type Props = { uploads: ReturnType<typeof usePhotoUploads>; nextHref: string };
 
@@ -79,7 +77,7 @@ const svg = {
   'aria-hidden': true,
 } as const;
 
-function CameraIcon() {
+export function CameraIcon() {
   return (
     <svg {...svg} width={40} height={40} strokeWidth={1.6}>
       <path d="M5 7h1a2 2 0 0 0 2-2 1 1 0 0 1 1-1h6a1 1 0 0 1 1 1 2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2" />
@@ -88,7 +86,7 @@ function CameraIcon() {
   );
 }
 
-function UploadIcon() {
+export function UploadIcon() {
   return (
     <svg {...svg} width={22} height={22} strokeWidth={2}>
       <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 9l5-5 5 5M12 4v12" />

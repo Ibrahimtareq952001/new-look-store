@@ -1,0 +1,37 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { getAdminProduct, listProductTypes, listSizeSystems } from '@newlook/db/admin';
+import { requireUser } from '@/lib/auth/current';
+import { getDb } from '@/lib/server/clients';
+import { copy } from '@/lib/admin/copy';
+import { mediaUrl } from '@/lib/site/media';
+import { EditProduct } from './EditProduct';
+
+export const metadata: Metadata = { title: `${copy.edit.title} · لوحة التحكم` };
+
+/** "تعديل المنتج": its colours and photos, then the product form, shown or hidden. */
+export default async function EditProductPage({ params }: PageProps<'/admin/products/[code]'>) {
+  await requireUser(); // every admin page checks the session itself (see the layout)
+  const { code } = await params;
+  const db = getDb();
+  const product = await getAdminProduct(db, decodeURIComponent(code));
+  if (!product) notFound();
+  const [types, systems] = await Promise.all([listProductTypes(db), listSizeSystems(db)]);
+  const { variants, ...rest } = product;
+  return (
+    <EditProduct
+      product={{
+        ...rest,
+        colours: variants.map((v) => ({
+          id: v.id,
+          nameAr: v.nameAr,
+          nameEn: v.nameEn,
+          hex: v.hex,
+          images: v.images.map((i) => ({ id: i.id, previewUrl: i.publicKey ? mediaUrl(i.publicKey) : '' })),
+        })),
+      }}
+      types={types}
+      systems={systems.map(({ key, nameAr, values }) => ({ key, nameAr, values }))}
+    />
+  );
+}

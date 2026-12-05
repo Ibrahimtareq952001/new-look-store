@@ -24,9 +24,11 @@ import {
   listSizeSystems,
   listUsers,
   logWalkIn,
+  NotFoundError,
   OwnerAccountError,
   PhotoLimitError,
   reorderImages,
+  saveTranslation,
   setPassword,
   setProductFlags,
   setSizeAvailable,
@@ -321,6 +323,63 @@ test('reordering photos changes the cover; deleting one keeps the rest', async (
   ]);
 });
 
+test("photo and colour writes answer with the product's code, the site page to warm", async () => {
+  const { code } = await publishedProduct(['40']);
+  const v = (await getAdminProduct(t.db, code))!.variants[0]!;
+  expect(await addImages(t.db, editor, v.id, await fakeUploads(t.db, editor, 2))).toEqual({ code });
+  const imgs = (await getAdminProduct(t.db, code))!.variants[0]!.images;
+  expect(
+    await reorderImages(
+      t.db,
+      editor,
+      v.id,
+      [...imgs].reverse().map((i) => i.id),
+    ),
+  ).toEqual({ code });
+  expect(await deleteImage(t.db, editor, imgs[0]!.id)).toEqual({ code });
+  const { variantId } = await addVariant(
+    t.db,
+    editor,
+    code,
+    { nameAr: 'أسود', nameEn: null, hex: '#1C1C1C' },
+    [],
+    [],
+  );
+  expect(await deleteVariant(t.db, editor, variantId)).toEqual({ code });
+});
+
+// ── translation ──
+
+test('saving the translation writes only the English fields and completes the status', async () => {
+  const { code } = await publishedProduct(['40']);
+  const p = (await getAdminProduct(t.db, code))!;
+  expect(p.translationStatus).toBe('MISSING');
+  const english = { nameEn: ' Classic shirt ', descriptionEn: '', materialEn: '' };
+  await saveTranslation(t.db, editor, code, {
+    ...english,
+    colours: [{ variantId: p.variants[0]!.id, nameEn: 'White' }],
+  });
+  const after = (await getAdminProduct(t.db, code))!;
+  expect(after).toMatchObject({
+    nameEn: 'Classic shirt',
+    descriptionEn: null,
+    materialEn: null,
+    nameAr: p.nameAr,
+    price: p.price,
+    isVisible: true,
+    translationStatus: 'COMPLETE',
+  });
+  expect(after.variants[0]!.nameEn).toBe('White');
+
+  // A colour of another product is not this product's to translate.
+  const other = await publishedProduct(['40']);
+  const foreign = (await getAdminProduct(t.db, other.code))!.variants[0]!.id;
+  await expect(
+    saveTranslation(t.db, editor, code, { ...english, colours: [{ variantId: foreign, nameEn: 'X' }] }),
+  ).rejects.toThrow(NotFoundError);
+  expect((await getAdminProduct(t.db, other.code))!.variants[0]!.nameEn).toBeNull();
+});
+
 // ── the list ──
 
 test('the list is newest first and searches names and codes', async () => {
@@ -495,6 +554,9 @@ test('every write that changes something leaves exactly one audit row, and none 
     );
   });
   await once('image.delete', () => deleteImage(t.db, editor, v.images[0]!.id));
+  await once('product.translation', () =>
+    saveTranslation(t.db, editor, code, { nameEn: 'Shirt', descriptionEn: '', materialEn: '', colours: [] }),
+  );
   await once('product.flags', () => setProductFlags(t.db, editor, code, { isNew: false }));
   let walkIn = '';
   await once('walkin.log', async () => {

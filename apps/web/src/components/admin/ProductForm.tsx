@@ -83,6 +83,8 @@ type Props = {
   onSubmit: (mode: 'publish' | 'hidden') => void;
   /** Above the fields (the photos error on the add screen). */
   top?: ReactNode;
+  /** In place of the English details (the edit screen's translation fields). */
+  english?: ReactNode;
   /** The buttons, inside the form. */
   children: ReactNode;
 };
@@ -114,6 +116,7 @@ export function ProductForm({
   focusTick,
   onSubmit,
   top,
+  english,
   children,
 }: Props) {
   const [otherOpen, setOtherOpen] = useState(false);
@@ -132,6 +135,41 @@ export function ProductForm({
     v.autoFilled && type && system
       ? copy.add.sizesAutoFilled(type.nameAr, system.nameAr, digits(type.defaultFrom), digits(type.defaultTo))
       : null;
+
+  const typeField = (
+    <div className={styles.field}>
+      <label htmlFor="f-type">{copy.add.type}</label>
+      <select
+        id="f-type"
+        value={v.typeKey}
+        {...describe('typeKey', errors)}
+        onChange={(e) => {
+          const t = types.find((x) => x.key === e.target.value);
+          const s = t && systems.find((x) => x.key === t.systemKey);
+          onChange(
+            t && s
+              ? {
+                  typeKey: t.key,
+                  systemKey: s.key,
+                  rangeFrom: t.defaultFrom,
+                  rangeTo: t.defaultTo,
+                  closed: [],
+                  autoFilled: true,
+                }
+              : { typeKey: e.target.value },
+          );
+        }}
+      >
+        <option value="">{copy.add.chooseType}</option>
+        {types.map((t) => (
+          <option key={t.key} value={t.key}>
+            {t.nameAr}
+          </option>
+        ))}
+      </select>
+      <ErrorLine field="typeKey" errors={errors} />
+    </div>
+  );
 
   const pickSystem = (s: SizeSystem) =>
     onChange({
@@ -179,45 +217,17 @@ export function ProductForm({
           />
         </label>
 
-        <ColourPicker
-          value={v.colour}
-          onChange={(colour) => onChange({ colour })}
-          error={errors.colour ? copy.error[errors.colour] : undefined}
-          beside={
-            <div className={styles.field}>
-              <label htmlFor="f-type">{copy.add.type}</label>
-              <select
-                id="f-type"
-                value={v.typeKey}
-                {...describe('typeKey', errors)}
-                onChange={(e) => {
-                  const t = types.find((x) => x.key === e.target.value);
-                  const s = t && systems.find((x) => x.key === t.systemKey);
-                  onChange(
-                    t && s
-                      ? {
-                          typeKey: t.key,
-                          systemKey: s.key,
-                          rangeFrom: t.defaultFrom,
-                          rangeTo: t.defaultTo,
-                          closed: [],
-                          autoFilled: true,
-                        }
-                      : { typeKey: e.target.value },
-                  );
-                }}
-              >
-                <option value="">{copy.add.chooseType}</option>
-                {types.map((t) => (
-                  <option key={t.key} value={t.key}>
-                    {t.nameAr}
-                  </option>
-                ))}
-              </select>
-              <ErrorLine field="typeKey" errors={errors} />
-            </div>
-          }
-        />
+        {/* Edit: the colours have their own section, so the type stands alone. */}
+        {mode === 'new' ? (
+          <ColourPicker
+            value={v.colour}
+            onChange={(colour) => onChange({ colour })}
+            error={errors.colour ? copy.error[errors.colour] : undefined}
+            beside={typeField}
+          />
+        ) : (
+          typeField
+        )}
 
         <fieldset
           className={styles.group}
@@ -247,59 +257,62 @@ export function ProductForm({
           <ErrorLine field="occasions" errors={errors} />
         </fieldset>
 
-        <details className={styles.english}>
-          <summary>{copy.english.title}</summary>
-          <div className={styles.englishFields}>
-            <p className={styles.note}>{copy.english.hint}</p>
-            <label className={styles.field}>
-              <span>{copy.english.name}</span>
-              <input
-                type="text"
-                lang="en"
-                dir="ltr"
-                value={v.nameEn}
-                onChange={(e) => onChange({ nameEn: e.target.value })}
-              />
-            </label>
-            <label className={styles.field}>
-              <span>{copy.english.description}</span>
-              <textarea
-                rows={3}
-                lang="en"
-                dir="ltr"
-                value={v.descriptionEn}
-                onChange={(e) => onChange({ descriptionEn: e.target.value })}
-              />
-            </label>
-            <label className={styles.field}>
-              <span>{copy.english.material}</span>
-              <input
-                type="text"
-                lang="en"
-                dir="ltr"
-                value={v.materialEn}
-                onChange={(e) => onChange({ materialEn: e.target.value })}
-              />
-            </label>
-            <label className={styles.field}>
-              <span>{copy.english.colour}</span>
-              <input
-                type="text"
-                lang="en"
-                dir="ltr"
-                value={v.colour.nameEn}
-                onChange={(e) => onChange({ colour: { ...v.colour, nameEn: e.target.value } })}
-              />
-            </label>
-          </div>
-        </details>
+        {english ?? (
+          <details className={styles.english}>
+            <summary>{copy.english.title}</summary>
+            <div className={styles.englishFields}>
+              <p className={styles.note}>{copy.english.hint}</p>
+              <label className={styles.field}>
+                <span>{copy.english.name}</span>
+                <input
+                  type="text"
+                  lang="en"
+                  dir="ltr"
+                  value={v.nameEn}
+                  onChange={(e) => onChange({ nameEn: e.target.value })}
+                />
+              </label>
+              <label className={styles.field}>
+                <span>{copy.english.description}</span>
+                <textarea
+                  rows={3}
+                  lang="en"
+                  dir="ltr"
+                  value={v.descriptionEn}
+                  onChange={(e) => onChange({ descriptionEn: e.target.value })}
+                />
+              </label>
+              <label className={styles.field}>
+                <span>{copy.english.material}</span>
+                <input
+                  type="text"
+                  lang="en"
+                  dir="ltr"
+                  value={v.materialEn}
+                  onChange={(e) => onChange({ materialEn: e.target.value })}
+                />
+              </label>
+              <label className={styles.field}>
+                <span>{copy.english.colour}</span>
+                <input
+                  type="text"
+                  lang="en"
+                  dir="ltr"
+                  value={v.colour.nameEn}
+                  onChange={(e) => onChange({ colour: { ...v.colour, nameEn: e.target.value } })}
+                />
+              </label>
+            </div>
+          </details>
+        )}
 
         <SizeSystemPicker
           systems={systems}
           systemKey={v.systemKey}
           rangeFrom={v.rangeFrom}
           rangeTo={v.rangeTo}
-          closed={mode === 'new' ? v.closed : []}
+          closed={v.closed}
+          showSizes={mode === 'new'}
           hint={hint}
           rangeError={errors.range ? copy.error[errors.range] : undefined}
           sizesError={errors.sizes ? copy.error[errors.sizes] : undefined}

@@ -28,3 +28,16 @@ test(`every tap target on the admin screens is at least ${TOUCH_ADMIN_MIN}×${TO
     expect(await smallTargets(page, TOUCH_ADMIN_MIN), path).toEqual([]);
   }
 });
+
+test(`every tap target on "تعديل المنتج" and "لون جديد" is at least ${TOUCH_ADMIN_MIN}×${TOUCH_ADMIN_MIN}`, async ({
+  page,
+}) => {
+  await loginAs(page, 'editor');
+  await page.goto('/admin');
+  const edit = await page.getByRole('link', { name: 'تعديل' }).first().getAttribute('href');
+  expect(edit).toMatch(/^\/admin\/products\/NL-\d{4,}$/);
+  for (const path of [edit!, `${edit}/colours/new`]) {
+    await page.goto(path);
+    expect(await smallTargets(page, TOUCH_ADMIN_MIN), path).toEqual([]);
+  }
+});

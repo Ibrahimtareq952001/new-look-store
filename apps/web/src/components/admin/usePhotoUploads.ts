@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 /** A photo on the add screen: uploading (with progress), done (stored), or failed (why). */
 export type Photo = {
@@ -11,6 +11,9 @@ export type Photo = {
   previewUrl?: string;
   error?: 'tooBig' | 'type' | 'failed';
 };
+
+/** What the file pickers offer: iPhones send HEIC, sometimes with no type at all. */
+export const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif';
 
 /** The upload route's limits (Task 3): 15 MB a photo, 8 photos a colour. */
 const MAX_BYTES = 15 * 1024 * 1024;
@@ -45,8 +48,12 @@ let counter = 0;
 const newKey = () => `p${Date.now().toString(36)}${(counter++).toString(36)}`;
 
 /** The queue and the files live outside React; every change of the list is published to it. */
+/** Hears each photo once it is stored; answering true takes it off the list (it moved elsewhere). */
+type OnStored = (photo: Photo) => Promise<boolean> | boolean | void;
+
 function createUploader(publish: (photos: Photo[]) => void, setLimitHit: (hit: boolean) => void) {
   let photos: Photo[] = [];
+  let onStored: OnStored | undefined;
   const files = new Map<string, File>();
   let queue: string[] = [];
   let running = 0;
@@ -66,9 +73,15 @@ function createUploader(publish: (photos: Photo[]) => void, setLimitHit: (hit: b
       running += 1;
       send(file, (share) => patch(key, { progress: share }))
         .then(
-          (stored) => {
+          (done) => {
             files.delete(key);
-            patch(key, { status: 'done', progress: 1, ...stored });
+            patch(key, { status: 'done', progress: 1, ...done });
+            const photo = photos.find((p) => p.key === key);
+            if (photo && onStored) {
+              void Promise.resolve(onStored(photo)).then((moved) => {
+                if (moved) api.remove(key);
+              });
+            }
           },
           (why: Photo['error']) => patch(key, { status: 'failed', error: why ?? 'failed' }),
         )
@@ -79,7 +92,10 @@ function createUploader(publish: (photos: Photo[]) => void, setLimitHit: (hit: b
     }
   };
 
-  return {
+  const api = {
+    listen(fn: OnStored | undefined) {
+      onStored = fn;
+    },
     add(picked: Iterable<File>) {
       const room = MAX_PHOTOS - photos.filter((p) => p.error !== 'tooBig').length;
       const list = [...picked];
@@ -126,15 +142,17 @@ function createUploader(publish: (photos: Photo[]) => void, setLimitHit: (hit: b
       commit(saved.filter((p) => p.status === 'done' && p.id && p.previewUrl));
     },
   };
+  return api;
 }
 
 /**
- * The photos of one new product. It lives above both steps, so uploads keep going while the
- * family fills in step 2.
+ * Photos being uploaded. On the add screen it lives above both steps, so uploads keep going
+ * while the family fills in step 2; `onStored` hears each photo as soon as it is stored.
  */
-export function usePhotoUploads() {
+export function usePhotoUploads(onStored?: OnStored) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [limitHit, setLimitHit] = useState(false);
   const [uploader] = useState(() => createUploader(setPhotos, setLimitHit));
+  useEffect(() => uploader.listen(onStored));
   return { photos, limitHit, ...uploader };
 }

@@ -198,6 +198,52 @@ export function validateProductForm(input: ProductFormInput, mode: 'publish' | '
   };
 }
 
+/** The edit form as typed: the product's own fields, without a colour, photos or sizes. */
+export type ProductEditInput = Omit<ProductFormInput, 'colour' | 'uploadIds' | 'available'> & {
+  isVisible: boolean;
+};
+
+/** A checked edit form, ready for updateProduct. */
+export type ProductEditDraft = Omit<ProductDraft, 'colour' | 'uploadIds' | 'sizes'> & { isVisible: boolean };
+
+export type ProductEditResult =
+  { ok: true; value: ProductEditDraft } | { ok: false; errors: Partial<Record<ProductField, ErrorKey>> };
+
+/**
+ * "احفظ التعديلات": the same rules as the add form for the fields it has. Colours, photos and
+ * sizes are edited on their own, so only a product shown on the site needs an occasion.
+ */
+export function validateProductEdits(input: ProductEditInput): ProductEditResult {
+  const checked = validateProductForm(
+    { ...input, colour: { nameAr: '-', nameEn: '', hex: '#000000' }, uploadIds: [], available: [] },
+    'hidden',
+  );
+  const errors = checked.ok ? {} : { ...checked.errors };
+  const occasions = [...new Set(input.occasions)].filter((o) => OCCASION_KEYS.has(o));
+  if (input.isVisible && occasions.length === 0) errors.occasions = 'occasion';
+  if (!checked.ok || Object.keys(errors).length > 0) return { ok: false, errors };
+  const v = checked.value;
+  return {
+    ok: true,
+    value: {
+      nameAr: v.nameAr,
+      descriptionAr: v.descriptionAr,
+      materialAr: v.materialAr,
+      nameEn: v.nameEn,
+      descriptionEn: v.descriptionEn,
+      materialEn: v.materialEn,
+      typeKey: v.typeKey,
+      occasions: v.occasions,
+      systemKey: v.systemKey,
+      rangeFrom: v.rangeFrom,
+      rangeTo: v.rangeTo,
+      price: v.price,
+      isNew: v.isNew,
+      isVisible: input.isVisible,
+    },
+  };
+}
+
 type Text = string | null;
 const filled = (s: Text): boolean => s !== null && s.trim() !== '';
 

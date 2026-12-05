@@ -617,8 +617,8 @@ export async function addVariant(
  * "امسح اللون ده": a soft delete. The colour leaves the site and the admin; its sizes, photo
  * rows and stored originals stay. The last colour of a product can't go.
  */
-export async function deleteVariant(db: Db, actor: Actor, variantId: string): Promise<void> {
-  await db.transaction(async (tx) => {
+export async function deleteVariant(db: Db, actor: Actor, variantId: string): Promise<{ code: string }> {
+  return db.transaction(async (tx) => {
     const { productId, code, variant } = await variantForUpdate(tx, variantId);
     const [{ live }] = (await tx
       .select({ live: sql<number>`count(*)::int` })
@@ -628,14 +628,63 @@ export async function deleteVariant(db: Db, actor: Actor, variantId: string): Pr
     await tx.update(variants).set({ deletedAt: new Date() }).where(eq(variants.id, variantId));
     await refreshTranslation(tx, productId);
     await audit(tx, actor, 'variant.delete', 'product', code, { variantId, nameAr: variant.colorNameAr });
+    return { code };
+  });
+}
+
+export type Translation = {
+  nameEn: string;
+  descriptionEn: string;
+  materialEn: string;
+  colours: { variantId: string; nameEn: string }[];
+};
+
+/**
+ * "احفظ الترجمة": the English fields only (the product's and its colours'), nothing else.
+ * An empty field is cleared. A colour that isn't this product's live colour is refused.
+ */
+export async function saveTranslation(db: Db, actor: Actor, code: string, t: Translation): Promise<void> {
+  const text = (s: string) => (s.trim() === '' ? null : s.trim());
+  await db.transaction(async (tx) => {
+    const { p } = await productForUpdate(tx, code);
+    const next = {
+      nameEn: text(t.nameEn),
+      descriptionEn: text(t.descriptionEn),
+      materialEn: text(t.materialEn),
+    };
+    const diff: Record<string, unknown> = changes(p, next);
+    if (Object.keys(diff).length) await tx.update(products).set(next).where(eq(products.id, p.id));
+    for (const c of t.colours) {
+      const [v] = isUuid(c.variantId)
+        ? await tx
+            .select()
+            .from(variants)
+            .where(
+              and(eq(variants.id, c.variantId), eq(variants.productId, p.id), isNull(variants.deletedAt)),
+            )
+        : [];
+      if (!v) throw new NotFoundError('colour', c.variantId);
+      const nameEn = text(c.nameEn);
+      if (v.colorNameEn === nameEn) continue;
+      await tx.update(variants).set({ colorNameEn: nameEn }).where(eq(variants.id, v.id));
+      diff[`colour:${v.colorNameAr}`] = [v.colorNameEn, nameEn];
+    }
+    if (Object.keys(diff).length === 0) return;
+    await refreshTranslation(tx, p.id);
+    await audit(tx, actor, 'product.update', 'product', code, diff);
   });
 }
 
 // ── photo writes ────────────────────────────────────────────────────────────
 
 /** More photos for a colour, after the ones it has. */
-export async function addImages(db: Db, actor: Actor, variantId: string, uploadIds: string[]): Promise<void> {
-  await db.transaction(async (tx) => {
+export async function addImages(
+  db: Db,
+  actor: Actor,
+  variantId: string,
+  uploadIds: string[],
+): Promise<{ code: string }> {
+  return db.transaction(async (tx) => {
     const { code } = await variantForUpdate(tx, variantId);
     const have = await tx
       .select({ position: productImages.position })
@@ -643,10 +692,11 @@ export async function addImages(db: Db, actor: Actor, variantId: string, uploadI
       .where(eq(productImages.variantId, variantId));
     if (have.length + uploadIds.length > MAX_PHOTOS) throw new PhotoLimitError();
     const ups = await takeUploads(tx, actor, uploadIds);
-    if (ups.length === 0) return;
+    if (ups.length === 0) return { code };
     const from = have.reduce((m, i) => Math.max(m, i.position + 1), 0);
     await insertImages(tx, variantId, ups, from);
     await audit(tx, actor, 'image.add', 'product', code, { variantId, photos: ups.length });
+    return { code };
   });
 }
 
@@ -656,8 +706,8 @@ export async function reorderImages(
   actor: Actor,
   variantId: string,
   imageIds: string[],
-): Promise<void> {
-  await db.transaction(async (tx) => {
+): Promise<{ code: string }> {
+  return db.transaction(async (tx) => {
     const { code } = await variantForUpdate(tx, variantId);
     const have = await tx
       .select({ id: productImages.id, position: productImages.position })
@@ -672,18 +722,19 @@ export async function reorderImages(
     ) {
       throw new NotFoundError('photo order', variantId);
     }
-    if (imageIds.every((id, i) => have[i]!.id === id && have[i]!.position === i)) return;
+    if (imageIds.every((id, i) => have[i]!.id === id && have[i]!.position === i)) return { code };
     for (const [position, id] of imageIds.entries()) {
       await tx.update(productImages).set({ position }).where(eq(productImages.id, id));
     }
     await audit(tx, actor, 'image.reorder', 'product', code, { variantId, order: imageIds });
+    return { code };
   });
 }
 
 /** Remove a photo from a colour. The original object stays in storage; its key is in the audit row. */
-export async function deleteImage(db: Db, actor: Actor, imageId: string): Promise<void> {
+export async function deleteImage(db: Db, actor: Actor, imageId: string): Promise<{ code: string }> {
   if (!isUuid(imageId)) throw new NotFoundError('photo', imageId);
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const [img] = await tx.select().from(productImages).where(eq(productImages.id, imageId));
     if (!img) throw new NotFoundError('photo', imageId);
     const { code } = await variantForUpdate(tx, img.variantId);
@@ -693,6 +744,7 @@ export async function deleteImage(db: Db, actor: Actor, imageId: string): Promis
       imageId,
       originalKey: img.originalKey,
     });
+    return { code };
   });
 }
 

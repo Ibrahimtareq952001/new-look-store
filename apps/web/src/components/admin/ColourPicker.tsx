@@ -13,6 +13,8 @@ type Props = {
   /** Shown before the name, in the same row (the frozen board puts "النوع" there). */
   beside?: ReactNode;
   error?: string;
+  /** "اللون" on the add screen, "اسم اللون" on "لون جديد". */
+  label?: string;
 };
 
 const PRESET_EN = new Set(COLOUR_PRESETS.map((c) => c.nameEn));
@@ -24,16 +26,16 @@ const englishFor = (current: string, next: string) =>
  * The colour's name, then its circle on the site (plan Choice 2): typing a known name picks
  * its circle; picking a circle fills an empty name and the English one; "لون تاني" is any hex.
  */
-export function ColourPicker({ value, onChange, beside, error }: Props) {
+export function ColourPicker({ value, onChange, beside, error, label = copy.add.colour }: Props) {
   const hex = value.hex.toUpperCase();
   const preset = COLOUR_PRESETS.find((c) => c.hex === hex);
   const custom = hex !== '' && !preset;
   return (
     <>
-      <div className={styles.pair}>
+      <div className={beside ? styles.pair : styles.single}>
         {beside}
         <label className={styles.field}>
-          <span>{copy.add.colour}</span>
+          <span>{label}</span>
           <input
             id="f-colour"
             type="text"

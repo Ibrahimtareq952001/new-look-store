@@ -8,6 +8,7 @@ import {
   presetForName,
   reconcileSizes,
   translationStatusOf,
+  validateProductEdits,
   validateProductForm,
   type ProductFormInput,
 } from './admin';
@@ -214,4 +215,57 @@ test('passwords need 10 characters', () => {
   expect(passwordProblem('123456789')).toBe('short');
   expect(passwordProblem('١٢٣٤٥٦٧٨٩٠')).toBeNull();
   expect(passwordProblem('a'.repeat(10))).toBeNull();
+});
+
+test('the edit form: no colour, photos or sizes to check; a product on the site needs an occasion', () => {
+  const i = validInput();
+  const shown = {
+    nameAr: i.nameAr,
+    descriptionAr: i.descriptionAr,
+    materialAr: i.materialAr,
+    nameEn: i.nameEn,
+    descriptionEn: i.descriptionEn,
+    materialEn: i.materialEn,
+    typeKey: i.typeKey,
+    occasions: i.occasions,
+    system: i.system,
+    rangeFrom: i.rangeFrom,
+    rangeTo: i.rangeTo,
+    price: i.price,
+    isNew: i.isNew,
+    isVisible: true,
+  };
+  const ok = validateProductEdits(shown);
+  expect(ok).toEqual({
+    ok: true,
+    value: {
+      nameAr: 'قميص كلاسيك قطن',
+      descriptionAr: null,
+      materialAr: 'قطن ١٠٠٪',
+      nameEn: null,
+      descriptionEn: null,
+      materialEn: null,
+      typeKey: 'shirt',
+      occasions: ['WORK', 'WEDDINGS'],
+      systemKey: 'numbers',
+      rangeFrom: '38',
+      rangeTo: '46',
+      price: 950,
+      isNew: true,
+      isVisible: true,
+    },
+  });
+  expect(validateProductEdits({ ...shown, occasions: [] })).toEqual({
+    ok: false,
+    errors: { occasions: 'occasion' },
+  });
+  expect(validateProductEdits({ ...shown, occasions: [], isVisible: false }).ok).toBe(true);
+  expect(validateProductEdits({ ...shown, rangeFrom: '46', rangeTo: '38' })).toEqual({
+    ok: false,
+    errors: { range: 'range' },
+  });
+  expect(validateProductEdits({ ...shown, nameAr: ' ', typeKey: '', price: '٩٥٠٫٥' })).toEqual({
+    ok: false,
+    errors: { nameAr: 'name', typeKey: 'type', price: 'price' },
+  });
 });
