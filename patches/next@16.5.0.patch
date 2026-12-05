@@ -1,5 +1,5 @@
 diff --git a/dist/esm/server/use-cache/use-cache-wrapper.js b/dist/esm/server/use-cache/use-cache-wrapper.js
-index df1e00a93f13e851561484f63a3c359725068fe2..b9b3b3d8e88aa11dc247ad00a5fc226ef334074a 100644
+index df1e00a93f13e851561484f63a3c359725068fe2..8f976f948c4568353691838c4b1691de612172e8 100644
 --- a/dist/esm/server/use-cache/use-cache-wrapper.js
 +++ b/dist/esm/server/use-cache/use-cache-wrapper.js
 @@ -1,6 +1,7 @@
@@ -10,22 +10,27 @@ index df1e00a93f13e851561484f63a3c359725068fe2..b9b3b3d8e88aa11dc247ad00a5fc226e
  import { workAsyncStorage } from '../app-render/work-async-storage.external';
  import { getHmrRefreshHash, getResumeDataCache, getVaryParamsAccumulator, workUnitAsyncStorage, getDraftModeProviderForCacheScope, getCacheSignal, isHmrRefresh, getServerComponentsHmrCache, willConsumerServerCache } from '../app-render/work-unit-async-storage.external';
  import { accumulateVaryParam } from '../app-render/vary-params';
-@@ -2793,6 +2794,13 @@ function shouldDiscardCacheEntry(entry, workStore, workUnitStore, implicitTags,
-         debug == null ? void 0 : debug(logPrefix, 'tag', tag, 'was previously revalidated');
-         return true;
-     }
-+    // NEW LOOK PATCH (NLK-66): or expired by an earlier request on this server after the entry was
-+    // made. Without this, a resumed prerender keeps serving data that a tag has already expired,
-+    // e.g. the build's shop details in a product page's fallback shell.
-+    if (__nlAreTagsExpired([tag], entryTimestamp)) {
-+        debug == null ? void 0 : debug(logPrefix, 'tag', tag, 'expired after the entry was made');
-+        return true;
-+    }
-     // It could also have been revalidated by the currently running server action.
-     // In this case the revalidation might not have been fully propagated by a
-     // remote cache handler yet, so we read it from the pending tags in the work
+@@ -1770,6 +1771,18 @@ export async function cache(kind, id, boundArgsLength, originalFn, args) {
+                     debug == null ? void 0 : debug(logPrefix, 'discarding RDC entry due to recently revalidated tags', serializedCacheKey);
+                     rdcResult = undefined;
+                 }
++                // NEW LOOK PATCH (NLK-66): when a request resumes a prerender, also drop an entry whose
++                // tags an earlier request on this server expired after the entry was made. Without this,
++                // a resumed fallback shell keeps serving the build's data (e.g. the shop details).
++                // Requests only: in a prerender's final pass, the entries come from its own first pass,
++                // and dropping one there makes the prerender fail (NEXT_STATIC_GEN_BAILOUT).
++                if (rdcResult !== undefined && workUnitStore.type === 'request' && __nlAreTagsExpired([
++                    ...rdcResult.entry.tags,
++                    ...implicitTags
++                ], timestamp)) {
++                    debug == null ? void 0 : debug(logPrefix, 'discarding RDC entry: a tag expired after it was made', serializedCacheKey);
++                    rdcResult = undefined;
++                }
+             }
+             if (rdcResult !== undefined) {
+                 if (rdcResult.entry.revalidate === 0 || rdcResult.entry.expire < MIN_PRERENDERABLE_EXPIRE) {
 diff --git a/dist/server/use-cache/use-cache-wrapper.js b/dist/server/use-cache/use-cache-wrapper.js
-index 227adc68b612d10824ffe463a3b7ee169f4119ee..3b940426f6fb9e7b87289c0595c8ce2ac1ee29f1 100644
+index 227adc68b612d10824ffe463a3b7ee169f4119ee..d7f9a667d3cc0c0b7c85a8a8b10989b7786b8d23 100644
 --- a/dist/server/use-cache/use-cache-wrapper.js
 +++ b/dist/server/use-cache/use-cache-wrapper.js
 @@ -11,6 +11,7 @@ Object.defineProperty(exports, "cache", {
@@ -36,17 +41,22 @@ index 227adc68b612d10824ffe463a3b7ee169f4119ee..3b940426f6fb9e7b87289c0595c8ce2a
  const _workasyncstorageexternal = require("../app-render/work-async-storage.external");
  const _workunitasyncstorageexternal = require("../app-render/work-unit-async-storage.external");
  const _varyparams = require("../app-render/vary-params");
-@@ -2849,6 +2850,13 @@ function shouldDiscardCacheEntry(entry, workStore, workUnitStore, implicitTags,
-         debug == null ? void 0 : debug(logPrefix, 'tag', tag, 'was previously revalidated');
-         return true;
-     }
-+    // NEW LOOK PATCH (NLK-66): or expired by an earlier request on this server after the entry was
-+    // made. Without this, a resumed prerender keeps serving data that a tag has already expired,
-+    // e.g. the build's shop details in a product page's fallback shell.
-+    if (__nlAreTagsExpired([tag], entryTimestamp)) {
-+        debug == null ? void 0 : debug(logPrefix, 'tag', tag, 'expired after the entry was made');
-+        return true;
-+    }
-     // It could also have been revalidated by the currently running server action.
-     // In this case the revalidation might not have been fully propagated by a
-     // remote cache handler yet, so we read it from the pending tags in the work
+@@ -1826,6 +1827,18 @@ async function cache(kind, id, boundArgsLength, originalFn, args) {
+                     debug == null ? void 0 : debug(logPrefix, 'discarding RDC entry due to recently revalidated tags', serializedCacheKey);
+                     rdcResult = undefined;
+                 }
++                // NEW LOOK PATCH (NLK-66): when a request resumes a prerender, also drop an entry whose
++                // tags an earlier request on this server expired after the entry was made. Without this,
++                // a resumed fallback shell keeps serving the build's data (e.g. the shop details).
++                // Requests only: in a prerender's final pass, the entries come from its own first pass,
++                // and dropping one there makes the prerender fail (NEXT_STATIC_GEN_BAILOUT).
++                if (rdcResult !== undefined && workUnitStore.type === 'request' && __nlAreTagsExpired([
++                    ...rdcResult.entry.tags,
++                    ...implicitTags
++                ], timestamp)) {
++                    debug == null ? void 0 : debug(logPrefix, 'discarding RDC entry: a tag expired after it was made', serializedCacheKey);
++                    rdcResult = undefined;
++                }
+             }
+             if (rdcResult !== undefined) {
+                 if (rdcResult.entry.revalidate === 0 || rdcResult.entry.expire < _constants.MIN_PRERENDERABLE_EXPIRE) {
