@@ -323,6 +323,28 @@ test('reordering photos changes the cover; deleting one keeps the rest', async (
   ]);
 });
 
+test('deleting a photo is soft, like a colour: gone from the admin and the site, its row and original kept', async () => {
+  const { code } = await createProduct(t.db, editor, draft({ uploadIds: await fakeUploads(t.db, editor, 2) }), 'publish');
+  const v = (await getAdminProduct(t.db, code))!.variants[0]!;
+  const [first, second] = v.images;
+  const [before] = await t.db.select().from(productImages).where(eq(productImages.id, first!.id));
+
+  await deleteImage(t.db, editor, first!.id);
+
+  const [after] = await t.db.select().from(productImages).where(eq(productImages.id, first!.id));
+  expect(after).toMatchObject({ originalKey: before!.originalKey, processedKey: before!.processedKey });
+  expect(after!.deletedAt).toBeInstanceOf(Date);
+  expect((await getAdminProduct(t.db, code))!.variants[0]!.images.map((i) => i.id)).toEqual([second!.id]);
+  expect((await getListedProduct(t.db, code))!.variants[0]!.imageKeys).toEqual([second!.publicKey]);
+  expect((await listAdminProducts(t.db, code)).find((r) => r.code === code)!.coverKey).toBe(second!.publicKey);
+  // Only live photos count: the limit, the order, and a second delete of the same photo.
+  await addImages(t.db, editor, v.id, await fakeUploads(t.db, editor, 7));
+  const live = (await getAdminProduct(t.db, code))!.variants[0]!.images.map((i) => i.id);
+  expect(live).toHaveLength(8);
+  await reorderImages(t.db, editor, v.id, [...live].reverse());
+  await expect(deleteImage(t.db, editor, first!.id)).rejects.toThrow(NotFoundError);
+});
+
 test("photo and colour writes answer with the product's code, the site page to warm", async () => {
   const { code } = await publishedProduct(['40']);
   const v = (await getAdminProduct(t.db, code))!.variants[0]!;

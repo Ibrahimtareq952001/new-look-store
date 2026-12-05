@@ -135,6 +135,8 @@ export const productImages = pgTable('product_images', {
   /** True when the family chose the original over the processed photo. */
   useOriginal: boolean('use_original').notNull().default(false),
   createdAt: createdAt(),
+  /** "×" on a photo: gone from the admin and the site; the row and its original stay (decision 2026-12-05). */
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
 });
 
 /** Photos uploaded in the admin that aren't attached to a colour yet (P7 cleans up old ones). */

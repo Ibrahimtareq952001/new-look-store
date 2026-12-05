@@ -2,7 +2,7 @@
  * Direct database access for the admin specs: each spec puts back what it changes in afterAll,
  * so a test that stops halfway does not leave the demo data changed for the next run.
  */
-import { and, eq, inArray, like } from 'drizzle-orm';
+import { and, asc, eq, inArray, like } from 'drizzle-orm';
 import {
   createDb,
   productImages,
@@ -65,7 +65,7 @@ export function deleteE2eProducts() {
   });
 }
 
-/** The stored originals of a product's colour (by its Arabic name). */
+/** The stored originals of a product's colour (by its Arabic name), in photo order, deleted ones too. */
 export function originalKeysOf(code: string, colourAr: string) {
   return withDb(async (db) => {
     const rows = await db
@@ -73,7 +73,8 @@ export function originalKeysOf(code: string, colourAr: string) {
       .from(productImages)
       .innerJoin(variants, eq(variants.id, productImages.variantId))
       .innerJoin(products, eq(products.id, variants.productId))
-      .where(and(eq(products.code, code), eq(variants.colorNameAr, colourAr)));
+      .where(and(eq(products.code, code), eq(variants.colorNameAr, colourAr)))
+      .orderBy(asc(productImages.position), asc(productImages.createdAt));
     return rows.map((r) => r.key);
   });
 }

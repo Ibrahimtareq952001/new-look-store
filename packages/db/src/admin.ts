@@ -317,7 +317,7 @@ async function liveVariants(db: Db, productIds: string[]): Promise<VariantRow[]>
                      FROM variant_sizes s WHERE s.variant_id = v.id), '[]'::json) AS sizes,
            coalesce((SELECT json_agg(json_build_object('id', i.id, 'publicKey', i.processed_key, 'position', i.position)
                                      ORDER BY i.position, i.created_at)
-                     FROM product_images i WHERE i.variant_id = v.id), '[]'::json) AS images
+                     FROM product_images i WHERE i.variant_id = v.id AND i.deleted_at IS NULL), '[]'::json) AS images
     FROM variants v
     WHERE v.product_id = ANY(${`{${productIds.join(',')}}`}::uuid[]) AND v.deleted_at IS NULL
     ORDER BY v.product_id, v.position, v.id`);
@@ -689,7 +689,7 @@ export async function addImages(
     const have = await tx
       .select({ position: productImages.position })
       .from(productImages)
-      .where(eq(productImages.variantId, variantId));
+      .where(and(eq(productImages.variantId, variantId), isNull(productImages.deletedAt)));
     if (have.length + uploadIds.length > MAX_PHOTOS) throw new PhotoLimitError();
     const ups = await takeUploads(tx, actor, uploadIds);
     if (ups.length === 0) return { code };
@@ -712,7 +712,7 @@ export async function reorderImages(
     const have = await tx
       .select({ id: productImages.id, position: productImages.position })
       .from(productImages)
-      .where(eq(productImages.variantId, variantId))
+      .where(and(eq(productImages.variantId, variantId), isNull(productImages.deletedAt)))
       .orderBy(asc(productImages.position), asc(productImages.createdAt));
     const ids = new Set(have.map((i) => i.id));
     if (
@@ -731,14 +731,17 @@ export async function reorderImages(
   });
 }
 
-/** Remove a photo from a colour. The original object stays in storage; its key is in the audit row. */
+/** "×": a soft delete, like a colour's. The photo leaves the admin and the site; its row and original stay. */
 export async function deleteImage(db: Db, actor: Actor, imageId: string): Promise<{ code: string }> {
   if (!isUuid(imageId)) throw new NotFoundError('photo', imageId);
   return db.transaction(async (tx) => {
-    const [img] = await tx.select().from(productImages).where(eq(productImages.id, imageId));
+    const [img] = await tx
+      .select()
+      .from(productImages)
+      .where(and(eq(productImages.id, imageId), isNull(productImages.deletedAt)));
     if (!img) throw new NotFoundError('photo', imageId);
     const { code } = await variantForUpdate(tx, img.variantId);
-    await tx.delete(productImages).where(eq(productImages.id, imageId));
+    await tx.update(productImages).set({ deletedAt: new Date() }).where(eq(productImages.id, imageId));
     await audit(tx, actor, 'image.delete', 'product', code, {
       variantId: img.variantId,
       imageId,

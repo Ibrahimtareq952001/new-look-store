@@ -134,6 +134,33 @@ test('a deleted colour leaves the site but its original stays in storage', async
   }
 });
 
+test('deleting one photo takes it off the admin and the site; its original stays in storage', async ({ page }) => {
+  const code = await publishWithOneColour(page, 'بليزر تجربة مسح صورة', 'كحلي');
+  const [key] = await originalKeysOf(code, 'كحلي');
+  await page.goto(`/admin/products/${code}`);
+  const file = (src: string | null) => new URL(src!, 'http://x').pathname.split('/').pop()!;
+  const first = page.getByRole('img', { name: 'صورة ١' });
+  const gone = file(await first.getAttribute('src'));
+  await first.locator('xpath=ancestor::li[1]').getByRole('button', { name: 'امسح الصورة' }).click();
+  await expect(page.getByRole('dialog')).toContainText('امسح الصورة؟');
+  await saveAndWait(page, () => page.getByRole('dialog').getByRole('button', { name: 'امسح' }).click());
+  await page.reload();
+  await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(1);
+  const site = await page.context().newPage();
+  await site.goto(`/p/${code}`);
+  const shown = await site.locator('main img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src') ?? ''));
+  expect(shown.length).toBeGreaterThan(0);
+  expect(shown.map(file)).not.toContain(gone);
+  const cfg = s3ConfigFromEnv();
+  const s3 = createS3Client(cfg);
+  try {
+    const head = await s3.send(new HeadObjectCommand({ Bucket: cfg.originalsBucket, Key: key }));
+    expect(head.$metadata.httpStatusCode).toBe(200);
+  } finally {
+    s3.destroy();
+  }
+});
+
 test('narrowing the range drops sizes on every colour', async ({ page }) => {
   const code = await publishWithOneColour(page, 'بليزر تجربة مقاسات', 'كحلي');
   await addColour(page, code, 'بيج');
