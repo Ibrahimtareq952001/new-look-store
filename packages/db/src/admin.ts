@@ -866,6 +866,23 @@ export type AdminSizeSystem = {
   inUse: boolean;
 };
 
+export type AdminProductType = {
+  key: string;
+  nameAr: string;
+  systemKey: string;
+  defaultFrom: string;
+  defaultTo: string;
+};
+
+/** The "النوع" choices, in Arabic order, with the system and range choosing one fills in. */
+export async function listProductTypes(db: Db): Promise<AdminProductType[]> {
+  const { rows } = await db.execute<AdminProductType>(sql`
+    SELECT pt.key, pt.name_ar AS "nameAr", ss.key AS "systemKey",
+           pt.default_from AS "defaultFrom", pt.default_to AS "defaultTo"
+    FROM product_types pt JOIN size_systems ss ON ss.id = pt.size_system_id`);
+  return rows.sort((a, b) => a.nameAr.localeCompare(b.nameAr, 'ar'));
+}
+
 /** The shop's systems first (letters, numbers), then the ones added in the admin. */
 export async function listSizeSystems(db: Db): Promise<AdminSizeSystem[]> {
   const { rows } = await db.execute<AdminSizeSystem>(sql`

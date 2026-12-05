@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import type { MouseEventHandler, ReactNode } from 'react';
 import { copy } from '@/lib/admin/copy';
 import styles from './admin.module.css';
 
@@ -7,7 +7,7 @@ type Props = {
   title: string;
   sub?: string;
   /** A way out at the start of the header: "إلغاء" shows an ×, anything else an arrow. */
-  back?: { href: string; label: string };
+  back?: { href: string; label: string; onClick?: MouseEventHandler<HTMLAnchorElement> };
   /** A 56×56 button or link at the end of the header (search, …). */
   action?: ReactNode;
 };
@@ -21,7 +21,7 @@ export function AdminHeader({ title, sub, back, action }: Props) {
   return (
     <header className={back ? `${styles.header} ${styles.headerCompact}` : styles.header}>
       {back ? (
-        <Link href={back.href} aria-label={back.label} className={styles.headerBack}>
+        <Link href={back.href} aria-label={back.label} className={styles.headerBack} onClick={back.onClick}>
           {back.label === copy.add.cancel ? <CloseIcon /> : <BackIcon />}
         </Link>
       ) : null}

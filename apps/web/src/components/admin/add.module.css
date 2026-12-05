@@ -1,0 +1,526 @@
+/* The add screen: AdminAddPhotos (step 1) and AdminAddReview (step 2), frozen boards.
+   Every tap target is at least touch.admin-min (56px), so the boards' 44–54px controls grow. */
+
+.progress {
+  block-size: 4px;
+  background: var(--color-line-light);
+}
+.progress > span {
+  display: block;
+  block-size: 4px;
+  background: var(--color-crimson);
+}
+.progressHalf {
+  inline-size: 50%;
+}
+.progressFull {
+  inline-size: 100%;
+}
+
+.step {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-block: 20px;
+}
+
+/* ── step 1 ── */
+
+.pickers {
+  padding-inline: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.camera,
+.gallery {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.camera {
+  block-size: 120px;
+  flex-direction: column;
+  background: var(--color-charcoal);
+  color: var(--color-offwhite);
+  font-weight: 600;
+  font-size: 18px;
+}
+.gallery {
+  block-size: 56px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-charcoal);
+  font-size: 16px;
+}
+.camera:focus-within,
+.gallery:focus-within {
+  outline: 3px solid var(--color-crimson);
+  outline-offset: 2px;
+}
+/* The real inputs: invisible, but the label around each one opens it. */
+.fileInput {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.photosSection {
+  padding-inline: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.photosHead {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.photos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  touch-action: pan-y;
+}
+.photo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: grab;
+}
+.photo:focus-visible {
+  outline: 3px solid var(--color-crimson);
+  outline-offset: 2px;
+}
+.frame {
+  position: relative;
+  block-size: 130px;
+  background: var(--color-product-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.frame img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  user-select: none;
+  pointer-events: none;
+}
+.cover {
+  outline: 2px solid var(--color-charcoal);
+  outline-offset: -2px;
+}
+.coverBadge {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  background: var(--color-charcoal);
+  color: var(--color-offwhite);
+  font-size: 12px;
+  padding-inline: 8px;
+}
+.uploading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--color-muted-on-light);
+}
+.uploading progress {
+  inline-size: 80%;
+  accent-color: var(--color-crimson);
+}
+.remove {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  inline-size: 56px;
+  block-size: 56px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.remove span {
+  inline-size: 28px;
+  block-size: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-charcoal) 80%, transparent);
+  color: var(--color-offwhite);
+  font-size: 20px;
+  line-height: 1;
+}
+.photoError {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--color-crimson);
+}
+.retry {
+  min-block-size: 56px;
+  border: 1px solid var(--color-charcoal);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.tips {
+  margin-inline: 16px;
+  padding: 14px;
+  background: var(--color-product-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--color-muted-on-light);
+}
+.tipsTitle {
+  font-weight: 600;
+}
+
+.bar {
+  position: sticky;
+  inset-block-end: 0;
+  padding: 16px;
+  background: var(--color-surface);
+  border-block-start: 1px solid var(--color-line-light);
+}
+.next {
+  min-block-size: 56px;
+  background: var(--color-charcoal);
+  color: var(--color-offwhite);
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 17px;
+}
+.next:hover {
+  color: var(--color-offwhite);
+}
+
+/* ── step 2 ── */
+
+.form {
+  flex: 1;
+  padding: 18px 16px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 500;
+  font-size: 15px;
+}
+.fieldCell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.field input:not([type='checkbox'], [type='radio'], [type='color']),
+.field select,
+.field textarea {
+  min-block-size: 56px;
+  box-sizing: border-box;
+  border: 1px solid var(--color-line-light);
+  background: var(--color-surface);
+  padding-inline: 14px;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 400;
+  color: var(--color-ink);
+}
+.field textarea {
+  padding-block: 12px;
+  resize: vertical;
+}
+.field [aria-invalid='true'] {
+  border-color: var(--color-crimson);
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+.fieldError {
+  margin: -12px 0 0;
+  font-size: 14px;
+  color: var(--color-crimson);
+}
+.fieldError:focus {
+  outline: none;
+}
+.pair .fieldError,
+.fieldCell .fieldError,
+.group .fieldError {
+  margin: 0;
+}
+.note {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-muted-on-light);
+}
+
+.group {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.legend {
+  padding: 0;
+  margin-block-end: 10px;
+  font-weight: 600;
+  font-size: 17px;
+}
+.legendSmall,
+.smallLegend {
+  padding: 0;
+  margin-block-end: 8px;
+  font-weight: 500;
+  font-size: 15px;
+}
+
+.chips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.chip {
+  min-block-size: 56px;
+  padding-inline: 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-light);
+  font: inherit;
+  font-size: 15px;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+.chip[aria-pressed='true'] {
+  background: var(--color-charcoal);
+  border-color: var(--color-charcoal);
+  color: var(--color-offwhite);
+}
+
+.swatches {
+  border: 0;
+  padding: 0;
+  margin: -10px 0 0;
+  min-inline-size: 0;
+}
+.swatchGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.swatch {
+  position: relative;
+  inline-size: 56px;
+  block-size: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.swatch input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+.dot {
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--color-line-light);
+}
+.swatch input:checked + .dot {
+  outline: 3px solid var(--color-charcoal);
+  outline-offset: 3px;
+}
+.swatch input:focus-visible + .dot {
+  outline: 3px solid var(--color-crimson);
+  outline-offset: 3px;
+}
+.otherColour {
+  min-block-size: 56px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline-end: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.otherColour input {
+  inline-size: 56px;
+  block-size: 56px;
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.otherOn input {
+  outline: 3px solid var(--color-charcoal);
+  outline-offset: -6px;
+}
+.visuallyHidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.english {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-light);
+  padding-inline: 14px;
+}
+.english summary {
+  min-block-size: 56px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  font-size: 16px;
+  cursor: pointer;
+}
+.englishFields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-block-end: 14px;
+}
+
+.systems {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--color-charcoal);
+}
+.system {
+  min-block-size: 56px;
+  background: var(--color-surface);
+  border: 0;
+  font: inherit;
+  font-size: 15px;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+.system + .system {
+  border-inline-start: 1px solid var(--color-charcoal);
+}
+.system[aria-checked='true'] {
+  background: var(--color-charcoal);
+  color: var(--color-offwhite);
+}
+.sizeGrid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.sizeButton {
+  min-block-size: 56px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-charcoal);
+  font: inherit;
+  font-size: 15px;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+.sizeButton[aria-pressed='false'] {
+  background: var(--color-product-bg);
+  color: var(--color-soldout);
+  border: 1px dashed var(--color-line-light);
+  text-decoration: line-through;
+}
+
+.check {
+  min-block-size: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-light);
+  padding-inline: 14px;
+  cursor: pointer;
+}
+.check input {
+  inline-size: 24px;
+  block-size: 24px;
+  accent-color: var(--color-crimson);
+}
+
+.saveBar {
+  position: sticky;
+  inset-block-end: 0;
+  margin-inline: -16px;
+  padding: 16px;
+  background: var(--color-surface);
+  border-block-start: 1px solid var(--color-line-light);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 10px;
+}
+.saveHidden {
+  min-block-size: 56px;
+  padding-inline: 8px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-charcoal);
+  font: inherit;
+  font-size: 16px;
+  color: var(--color-ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.publish {
+  min-block-size: 56px;
+  background: var(--color-crimson);
+  border: 1px solid var(--color-crimson);
+  color: var(--color-offwhite);
+  font: inherit;
+  font-weight: 600;
+  font-size: 17px;
+  cursor: pointer;
+}
+.saveBar button:disabled {
+  opacity: 0.6;
+}
+
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.dialogTitle {
+  margin: 0;
+  font-family: var(--font-ar-display);
+  font-size: 22px;
+}

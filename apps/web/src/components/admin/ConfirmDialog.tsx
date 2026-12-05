@@ -67,7 +67,11 @@ export function ConfirmDialog({
         {question}
       </p>
       <div className={styles.dialogButtons}>
-        <button type="button" className={`${styles.button} ${styles.buttonDanger}`} onClick={() => onAnswer(true)}>
+        <button
+          type="button"
+          className={`${styles.button} ${styles.buttonDanger}`}
+          onClick={() => onAnswer(true)}
+        >
           {yes}
         </button>
         <button type="button" className={styles.button} onClick={() => onAnswer(false)} autoFocus>

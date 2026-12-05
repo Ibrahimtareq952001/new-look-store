@@ -20,6 +20,7 @@ import {
   getSettings,
   LastColourError,
   listAdminProducts,
+  listProductTypes,
   listSizeSystems,
   listUsers,
   logWalkIn,
@@ -412,6 +413,21 @@ test('walk-ins: undo only your own, within 10 minutes; counts since a date', asy
 });
 
 // ── size systems ──
+
+test('product types carry the system and range the add form fills in', async () => {
+  const types = await listProductTypes(t.db);
+  expect(types.find((x) => x.key === 'shirt')).toEqual({
+    key: 'shirt',
+    nameAr: 'قميص',
+    systemKey: 'numbers',
+    defaultFrom: '36',
+    defaultTo: '54',
+  });
+  expect(types.find((x) => x.key === 'tshirt')).toMatchObject({ systemKey: 'letters', defaultFrom: 'S' });
+  expect(types.map((x) => x.nameAr)).toEqual(
+    [...types.map((x) => x.nameAr)].sort((a, b) => a.localeCompare(b, 'ar')),
+  );
+});
 
 test('a size system in use reports inUse; a new one with digit values is kind numbers', async () => {
   await publishedProduct(['40']);

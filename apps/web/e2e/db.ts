@@ -2,8 +2,8 @@
  * Direct database access for the admin specs: each spec puts back what it changes in afterAll,
  * so a test that stops halfway does not leave the demo data changed for the next run.
  */
-import { and, eq, inArray } from 'drizzle-orm';
-import { createDb, products, users, variants, variantSizes, walkInLogs } from '@newlook/db';
+import { and, eq, inArray, like } from 'drizzle-orm';
+import { createDb, products, sizeSystems, users, variants, variantSizes, walkInLogs } from '@newlook/db';
 import { E2E_EDITOR, E2E_USER } from './global-setup';
 
 export async function withDb<T>(fn: (db: ReturnType<typeof createDb>['db']) => Promise<T>): Promise<T> {
@@ -38,6 +38,20 @@ export function deleteE2eWalkIns() {
       .select({ id: users.id })
       .from(users)
       .where(inArray(users.username, [E2E_USER.username, E2E_EDITOR.username]));
-    if (ids.length) await db.delete(walkInLogs).where(inArray(walkInLogs.createdById, ids.map((u) => u.id)));
+    if (ids.length)
+      await db.delete(walkInLogs).where(
+        inArray(
+          walkInLogs.createdById,
+          ids.map((u) => u.id),
+        ),
+      );
+  });
+}
+
+/** The products and size systems the add specs made: every name they type has "تجربة" in it. */
+export function deleteE2eProducts() {
+  return withDb(async (db) => {
+    await db.delete(products).where(like(products.nameAr, '%تجربة%'));
+    await db.delete(sizeSystems).where(like(sizeSystems.nameAr, '%تجربة%'));
   });
 }

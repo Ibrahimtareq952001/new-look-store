@@ -12,7 +12,15 @@ import styles from './admin.module.css';
  * the old state back and says so. Quick taps each send the state the person asked for, so the
  * last tap wins.
  */
-export function SizeButton({ variantId, size, available }: { variantId: string; size: string; available: boolean }) {
+export function SizeButton({
+  variantId,
+  size,
+  available,
+}: {
+  variantId: string;
+  size: string;
+  available: boolean;
+}) {
   const [shown, show] = useOptimistic(available);
   const [, startTransition] = useTransition();
   // What the last tap asked for, until every save in flight is done (two taps can come before

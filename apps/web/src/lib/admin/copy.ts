@@ -12,6 +12,10 @@ import type { ErrorKey } from '@newlook/core/admin';
 /** ٣ instead of 3, as on the boards. */
 export const num = (n: number) => new Intl.NumberFormat('ar-EG', { useGrouping: false }).format(n);
 
+/** A size in Arabic digits, as on the boards: "36" → "٣٦"; letter sizes ("4XL") stay as they are. */
+export const digits = (s: string) =>
+  /^\d+$/.test(s) ? s.replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]!) : s;
+
 export const copy = {
   nav: {
     label: 'القائمة',
@@ -78,6 +82,15 @@ export const copy = {
     markNew: 'علّمه "جديد"',
     saveHidden: 'احفظه مخفي',
     publish: 'انشر على الموقع',
+    /** In the frozen board's order. */
+    occasionNames: [
+      ['WORK', 'الشغل'],
+      ['WEDDINGS', 'أفراح ومناسبات'],
+      ['CASUAL', 'كاجوال'],
+      ['WINTER', 'الشتا'],
+    ],
+    photoAlt: (n: number) => `صورة ${num(n)}`,
+    systemLabel: (name: string, from: string, to: string) => `${name} ${digits(from)}–${digits(to)}`,
   },
 
   addColour: {
@@ -226,6 +239,7 @@ export const copy = {
   form: {
     unsavedLeave: 'فيه حاجات ماتحفظتش. تخرج؟',
     restored: 'رجّعنا اللي كنت كاتبه.',
+    leave: 'اخرج',
   },
 
   accounts: {
@@ -247,6 +261,8 @@ export const copy = {
     values: 'المقاسات بالترتيب، وبينهم فاصلة',
     hint: 'مثلًا: 28, 29, 30',
     invalid: 'فيه مقاس مكرر أو فاضي',
+    nameMissing: 'اكتب اسم النظام',
+    save: 'ضيف النظام',
     inUse: 'النظام ده مستخدم في منتجات، فمش بيتعدّل.',
   },
 } as const;
