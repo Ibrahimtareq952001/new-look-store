@@ -1,4 +1,4 @@
-import { formatClock, openStatus, periodStart, yearsOfExpertise } from './shop';
+import { formatClock, openStatus, periodStart, previousPeriodStart, yearsOfExpertise } from './shop';
 
 const hours = { daily: { open: '12:00', close: '24:00' } };
 const cairo = 'Africa/Cairo';
@@ -84,4 +84,17 @@ test('the day summer time starts, when midnight does not exist, starts at its fi
   // Egypt moves 00:00 → 01:00 on the last Friday of April (24 April 2026, at 22:00 UTC on the 23rd).
   const noon = new Date('2026-04-24T09:00:00Z');
   expect(periodStart('day', noon, 'Africa/Cairo')!.toISOString()).toBe('2026-04-23T22:00:00.000Z');
+});
+
+test('the period before: last week from Saturday, last month from the 1st, at midnight Cairo', () => {
+  const now = new Date('2026-07-15T21:30:00Z'); // Thursday 16 July, Cairo summer time
+  expect(previousPeriodStart('week', now, 'Africa/Cairo')!.toISOString()).toBe('2026-07-03T21:00:00.000Z');
+  expect(previousPeriodStart('month', now, 'Africa/Cairo')!.toISOString()).toBe('2026-05-31T21:00:00.000Z');
+  // Across the year and into winter time (UTC+2): January's month before is December.
+  const friday = new Date('2026-01-02T08:00:00Z');
+  expect(previousPeriodStart('month', friday, 'Africa/Cairo')!.toISOString()).toBe(
+    '2025-11-30T22:00:00.000Z',
+  );
+  expect(previousPeriodStart('week', friday, 'Africa/Cairo')!.toISOString()).toBe('2025-12-19T22:00:00.000Z');
+  expect(previousPeriodStart('all', now, 'Africa/Cairo')).toBeNull();
 });

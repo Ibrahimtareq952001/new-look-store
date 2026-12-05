@@ -30,7 +30,7 @@ export default defineConfig({
       name: 'admin',
       use: { ...devices['Pixel 7'] },
       testMatch: /admin-/,
-      testIgnore: /admin-(add|edit)/,
+      testIgnore: /admin-(add|edit|numbers)/,
       dependencies: ['mobile', 'desktop'],
     },
     // Adding and editing products, after the other admin specs: each publish renders pages and
@@ -39,7 +39,8 @@ export default defineConfig({
     {
       name: 'admin-publish',
       use: { ...devices['Pixel 7'] },
-      testMatch: /admin-(add|edit)/,
+      // The numbers count every walk-in, so they run apart from the walk-in button's spec.
+      testMatch: /admin-(add|edit|numbers)/,
       dependencies: ['admin'],
     },
     // The same build, served with SITE_PUBLIC=true: launch-day sitemap and robots.

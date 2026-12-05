@@ -41,6 +41,15 @@ export function openSizes(code: string, colourAr: string, sizes: string[]) {
   });
 }
 
+/** Walk-ins by the e2e owner, at these times (the numbers screen counts them by period). */
+export function logE2eWalkInsAt(times: Date[]) {
+  return withDb(async (db) => {
+    const [u] = await db.select({ id: users.id }).from(users).where(eq(users.username, E2E_USER.username));
+    if (!u) throw new Error('no e2e owner');
+    await db.insert(walkInLogs).values(times.map((createdAt) => ({ createdById: u.id, createdAt })));
+  });
+}
+
 /** Remove the walk-ins the e2e accounts logged. */
 export function deleteE2eWalkIns() {
   return withDb(async (db) => {

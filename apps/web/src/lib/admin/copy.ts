@@ -12,6 +12,9 @@ import type { ErrorKey } from '@newlook/core/admin';
 /** ٣ instead of 3, as on the boards. */
 export const num = (n: number) => new Intl.NumberFormat('ar-EG', { useGrouping: false }).format(n);
 
+/** "+٢٣", "−٤", "٠": a change, with its sign, in Arabic digits. */
+export const signed = (n: number) => (n > 0 ? `+${num(n)}` : n < 0 ? `−${num(-n)}` : num(0));
+
 /** A size in Arabic digits, as on the boards: "36" → "٣٦"; letter sizes ("4XL") stay as they are. */
 export const digits = (s: string) =>
   /^\d+$/.test(s) ? s.replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]!) : s;
@@ -177,6 +180,12 @@ export const copy = {
     whatsapp: 'رسايل واتساب',
     visits: 'زيارات الموقع',
     listed: 'منتجات على الموقع',
+    /** The change against the period before: "+٢٣ عن الشهر اللي فات" (frozen) / "… عن الأسبوع اللي فات". */
+    vsBefore: (n: number, period: 'week' | 'month') =>
+      `${signed(n)} ${period === 'week' ? 'عن الأسبوع اللي فات' : 'عن الشهر اللي فات'}`,
+    /** Products added in the period: "+٨ الشهر ده" (frozen) / "+٨ الأسبوع ده". */
+    addedIn: (n: number, period: 'week' | 'month') =>
+      `${signed(n)} ${period === 'week' ? 'الأسبوع ده' : 'الشهر ده'}`,
     whatsappWeekly: 'رسايل واتساب كل أسبوع',
     week_n: (n: number) => `أسبوع ${num(n)}`,
     mostAsked: 'أكتر قطع الناس سألت عليها',

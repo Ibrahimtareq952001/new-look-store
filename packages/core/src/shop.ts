@@ -140,3 +140,9 @@ export function periodStart(period: Period, now: Date, timeZone: string): Date |
   const day = new Date(Date.UTC(y, m - 1, d - back));
   return startOfLocalDay(timeZone, day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate());
 }
+
+/** The start of the period just before the one that holds `now` (last week, last month). `all` has none. */
+export function previousPeriodStart(period: Period, now: Date, timeZone: string): Date | null {
+  const start = periodStart(period, now, timeZone);
+  return start ? periodStart(period, new Date(start.getTime() - 1), timeZone) : null;
+}
