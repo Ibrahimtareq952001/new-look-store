@@ -1,16 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { loginAs } from './helpers';
-import { deleteE2eProducts } from './db';
 
 const fixture = (name: string) => new URL(`../src/lib/admin/fixtures/${name}`, import.meta.url).pathname;
 
 test.beforeEach(async ({ page }) => {
   await loginAs(page, 'editor');
-});
-
-test.afterAll(async () => {
-  await deleteE2eProducts();
 });
 
 /** Step 1 with two photos, then on to step 2. */

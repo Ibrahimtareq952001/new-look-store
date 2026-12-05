@@ -2,16 +2,12 @@ import { HeadObjectCommand } from '@aws-sdk/client-s3';
 import { test, expect, type Page } from '@playwright/test';
 import { createS3Client, s3ConfigFromEnv } from '@newlook/db/s3';
 import { loginAs, saveAndWait } from './helpers';
-import { deleteE2eProducts, originalKeysOf } from './db';
+import { originalKeysOf } from './db';
 
 const fixture = (name: string) => new URL(`../src/lib/admin/fixtures/${name}`, import.meta.url).pathname;
 
 test.beforeEach(async ({ page }) => {
   await loginAs(page, 'editor');
-});
-
-test.afterAll(async () => {
-  await deleteE2eProducts();
 });
 
 /** Task 6's add screen, through the UI: a blazer (S–4XL) with two photos, published. */

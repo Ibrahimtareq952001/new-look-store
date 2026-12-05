@@ -1,6 +1,7 @@
 import { Redis } from 'ioredis';
 import { hashPassword } from '@newlook/core';
-import { createDb, runMigrations, users } from '@newlook/db';
+import { like } from 'drizzle-orm';
+import { createDb, products, runMigrations, sizeSystems, users } from '@newlook/db';
 import { seed } from '@newlook/db/seed';
 import { seedDemo } from '@newlook/db/demo';
 import { refuseUnlessDevDatabase } from '@newlook/db/guard';
@@ -23,6 +24,11 @@ export default async function globalSetup() {
   // Demo products for the site specs: 8 listed + 22 plain ones, so paging has 30 (Task 7).
   // Photos are not uploaded; the specs check links and text, not pixels.
   await seedDemo(db, 22);
+  // What the add/edit specs typed ("تجربة" in every name), left by a run that was cut off. Cleared
+  // here and in global-teardown.ts, never per spec: admin-add and admin-edit run side by side, and
+  // one spec's afterAll deleted the other's products mid-test (Task 7).
+  await db.delete(products).where(like(products.nameAr, '%تجربة%'));
+  await db.delete(sizeSystems).where(like(sizeSystems.nameAr, '%تجربة%'));
   const editorHash = await hashPassword(E2E_EDITOR.password);
   await db
     .insert(users)

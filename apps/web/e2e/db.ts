@@ -57,7 +57,7 @@ export function deleteE2eWalkIns() {
   });
 }
 
-/** The products and size systems the add specs made: every name they type has "تجربة" in it. */
+/** The products and size systems the add/edit specs made: every name they type has "تجربة" in it. Only global-teardown.ts calls this. */
 export function deleteE2eProducts() {
   return withDb(async (db) => {
     await db.delete(products).where(like(products.nameAr, '%تجربة%'));
