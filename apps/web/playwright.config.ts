@@ -52,7 +52,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `pnpm start --port ${PORT}`,
+      command: `pnpm start --hostname localhost --port ${PORT}`,
       url: `http://localhost:${PORT}/admin/login`,
       // A production build on localhost: allow the local SITE_URL / S3_PUBLIC_URL (instrumentation.ts).
       env: { ALLOW_LOCAL_URLS: 'true' },
@@ -60,7 +60,7 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: `pnpm start --port ${PUBLIC_PORT}`,
+      command: `pnpm start --hostname localhost --port ${PUBLIC_PORT}`,
       url: `http://localhost:${PUBLIC_PORT}/admin/login`,
       env: { SITE_PUBLIC: 'true', ALLOW_LOCAL_URLS: 'true' },
       reuseExistingServer: !process.env.CI,
