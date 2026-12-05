@@ -9,6 +9,7 @@ const PAGES = [
   '/admin/products/new?step=2',
   '/admin/numbers',
   '/admin/settings',
+  '/admin/settings/sizes',
 ];
 
 test(`every tap target on the login screen is at least ${TOUCH_ADMIN_MIN}×${TOUCH_ADMIN_MIN}`, async ({
@@ -40,4 +41,11 @@ test(`every tap target on "تعديل المنتج" and "لون جديد" is at 
     await page.goto(path);
     expect(await smallTargets(page, TOUCH_ADMIN_MIN), path).toEqual([]);
   }
+});
+
+test(`the owner's settings (account tools) are at least ${TOUCH_ADMIN_MIN}×${TOUCH_ADMIN_MIN} too`, async ({ page }) => {
+  await loginAs(page, 'owner');
+  await page.goto('/admin/settings');
+  await expect(page.getByRole('button', { name: '+ حساب جديد' })).toBeVisible();
+  expect(await smallTargets(page, TOUCH_ADMIN_MIN), '/admin/settings (owner)').toEqual([]);
 });

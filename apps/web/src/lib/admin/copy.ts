@@ -144,6 +144,12 @@ export const copy = {
     save: 'احفظ',
     siteOpen: 'الموقع مفتوح للناس',
     ownerOnly: 'إبراهيم بس يقدر يغيّر رقم واتساب.',
+    // Task 8, not in the approved New copy table yet: for Ibrahim to approve before the merge.
+    whatsappInvalid: 'اكتب رقم موبايل مصري، زي 01001234567',
+    addressMissing: 'اكتب العنوان',
+    addressEnMissing: 'اكتب العنوان بالإنجليزي',
+    mapInvalid: 'اللينك لازم يبدأ بـ https://',
+    hoursInvalid: 'ميعاد القفل لازم يختلف عن ميعاد الفتح',
   },
 
   goLive: {
@@ -252,6 +258,9 @@ export const copy = {
     closeConfirm: (name: string) => `تقفل حساب ${name}؟ هيخرج من كل الموبايلات.`,
     passwordShort: 'كلمة السر ١٠ حروف على الأقل',
     usernameTaken: 'اسم المستخدم ده متاخد',
+    // Task 8, waiting for Ibrahim's approval (see settings above).
+    nameMissing: 'اكتب الاسم',
+    usernameInvalid: 'اسم المستخدم حروف إنجليزي صغيرة وأرقام، من ٣ لـ ٣٠ حرف',
   },
 
   sizes: {

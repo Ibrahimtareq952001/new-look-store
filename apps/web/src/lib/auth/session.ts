@@ -15,6 +15,9 @@ export type SessionUser = { id: string; name: string; role: 'OWNER' | 'EDITOR' }
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
+/** The sessions.id of a browser's token: what setPassword keeps when the owner changes their own. */
+export const sessionIdOf = hashToken;
+
 export async function createSession(
   db: Db,
   userId: string,

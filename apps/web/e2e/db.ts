@@ -7,6 +7,7 @@ import {
   createDb,
   productImages,
   products,
+  shopSettings,
   sizeSystems,
   users,
   variants,
@@ -77,4 +78,21 @@ export function originalKeysOf(code: string, colourAr: string) {
       .orderBy(asc(productImages.position), asc(productImages.createdAt));
     return rows.map((r) => r.key);
   });
+}
+
+type ShopRow = typeof shopSettings.$inferSelect;
+
+/** The shop settings as they are now, to put back after a spec that changes them. */
+export function readShopSettings(): Promise<ShopRow> {
+  return withDb(async (db) => (await db.select().from(shopSettings).where(eq(shopSettings.id, 1)))[0]!);
+}
+
+export function restoreShopSettings(row: ShopRow) {
+  return withDb((db) => db.update(shopSettings).set(row).where(eq(shopSettings.id, 1)));
+}
+
+/** Accounts a spec made; their usernames start with this. Sessions go with them (cascade). */
+export const E2E_NEW_USER_PREFIX = 'e2e-new-';
+export function deleteE2eNewUsers() {
+  return withDb((db) => db.delete(users).where(like(users.username, `${E2E_NEW_USER_PREFIX}%`)));
 }

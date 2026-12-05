@@ -1,4 +1,6 @@
 import {
+  CLOCK_STEPS,
+  validateShopSettings,
   COLOUR_PRESETS,
   normalizeUsername,
   normalizeWhatsapp,
@@ -267,5 +269,65 @@ test('the edit form: no colour, photos or sizes to check; a product on the site 
   expect(validateProductEdits({ ...shown, nameAr: ' ', typeKey: '', price: '٩٥٠٫٥' })).toEqual({
     ok: false,
     errors: { nameAr: 'name', typeKey: 'type', price: 'price' },
+  });
+});
+
+describe('shop settings (Task 8)', () => {
+  const base = {
+    whatsapp: '01001234567',
+    addressAr: '  العجمي، الهانوفيل  ',
+    addressEn: 'Hanoville, Agami',
+    mapsUrl: '',
+    open: '12:00',
+    close: '24:00',
+  };
+
+  test('clean values: number for wa.me, trimmed text, no map link is null', () => {
+    expect(validateShopSettings(base, { owner: true })).toEqual({
+      ok: true,
+      value: {
+        whatsappNumber: '201001234567',
+        addressAr: 'العجمي، الهانوفيل',
+        addressEn: 'Hanoville, Agami',
+        mapsUrl: null,
+        openingHours: { daily: { open: '12:00', close: '24:00' } },
+      },
+    });
+  });
+
+  test('an editor never sends the number, whatever the form holds', () => {
+    const r = validateShopSettings({ ...base, whatsapp: 'nonsense' }, { owner: false });
+    expect(r.ok && 'whatsappNumber' in r.value).toBe(false);
+  });
+
+  test.each([
+    [{ whatsapp: '1234' }, 'whatsapp'],
+    [{ addressAr: ' ' }, 'addressAr'],
+    [{ addressEn: '' }, 'addressEn'],
+    [{ mapsUrl: 'http://maps.example/x' }, 'mapsUrl'],
+    [{ mapsUrl: 'javascript:alert(1)' }, 'mapsUrl'],
+    [{ mapsUrl: 'https://' }, 'mapsUrl'],
+    [{ open: '12:15' }, 'hours'],
+    [{ close: '25:00' }, 'hours'],
+    [{ open: '18:00', close: '18:00' }, 'hours'],
+  ])('%o is refused as %s', (patch, key) => {
+    const r = validateShopSettings({ ...base, ...patch }, { owner: true });
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.errors).toHaveProperty(key);
+  });
+
+  test('a https map link is kept; hours may run past midnight', () => {
+    const r = validateShopSettings(
+      { ...base, mapsUrl: ' https://maps.app.goo.gl/abc ', open: '18:00', close: '02:00' },
+      { owner: true },
+    );
+    expect(r.ok && r.value.mapsUrl).toBe('https://maps.app.goo.gl/abc');
+    expect(r.ok && r.value.openingHours.daily).toEqual({ open: '18:00', close: '02:00' });
+  });
+
+  test('the hour choices are half hours, 00:00 to 24:00', () => {
+    expect(CLOCK_STEPS).toHaveLength(49);
+    expect(CLOCK_STEPS.slice(0, 3)).toEqual(['00:00', '00:30', '01:00']);
+    expect(CLOCK_STEPS.at(-1)).toBe('24:00');
   });
 });

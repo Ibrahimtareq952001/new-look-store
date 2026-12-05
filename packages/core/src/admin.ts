@@ -3,6 +3,7 @@
  * Pure functions only; the database writes live in packages/db/src/admin.ts.
  */
 import { normalizeArabic, OCCASIONS, type Occasion } from './catalog';
+import type { OpeningHours } from './shop';
 import { asciiDigits, cleanSize, expandRange, InvalidRangeError, UnknownSizeError } from './sizes';
 
 const MAX_PRICE = 999_999;
@@ -270,4 +271,70 @@ const MIN_PASSWORD = 10;
 
 export function passwordProblem(pw: string): 'short' | null {
   return [...pw].length < MIN_PASSWORD ? 'short' : null;
+}
+
+// ── shop settings (Task 8) ──────────────────────────────────────────────────
+
+/** The "بيفتح / بيقفل" choices: every half hour, "00:00" to "24:00". */
+export const CLOCK_STEPS: readonly string[] = Array.from(
+  { length: 49 },
+  (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`,
+);
+
+export type ShopSettingsInput = {
+  whatsapp: string;
+  addressAr: string;
+  addressEn: string;
+  mapsUrl: string;
+  open: string;
+  close: string;
+};
+
+export type ShopSettingsField = 'whatsapp' | 'addressAr' | 'addressEn' | 'mapsUrl' | 'hours';
+
+export type ShopSettingsValue = {
+  /** Only when the owner saves: the number is theirs alone. */
+  whatsappNumber?: string;
+  addressAr: string;
+  addressEn: string;
+  mapsUrl: string | null;
+  openingHours: OpeningHours;
+};
+
+export type ShopSettingsResult =
+  | { ok: true; value: ShopSettingsValue }
+  | { ok: false; errors: Partial<Record<ShopSettingsField, true>> };
+
+/** An https link with a host and no spaces (core has no URL class: it runs anywhere). */
+function httpsUrl(input: string): string | null {
+  return /^https:\/\/[^\s/?#@:]+\.[^\s/?#@:]+(?::\d+)?(?:[/?#]\S*)?$/i.test(input) ? input : null;
+}
+
+/** "بيانات المحل" before it is saved. An editor's form never carries the WhatsApp number. */
+export function validateShopSettings(input: ShopSettingsInput, who: { owner: boolean }): ShopSettingsResult {
+  const errors: Partial<Record<ShopSettingsField, true>> = {};
+  const whatsappNumber = who.owner ? normalizeWhatsapp(input.whatsapp) : undefined;
+  if (whatsappNumber === null) errors.whatsapp = true;
+  const addressAr = input.addressAr.trim();
+  const addressEn = input.addressEn.trim();
+  if (addressAr === '') errors.addressAr = true;
+  if (addressEn === '') errors.addressEn = true;
+  const map = input.mapsUrl.trim();
+  const mapsUrl = map === '' ? null : httpsUrl(map);
+  if (map !== '' && mapsUrl === null) errors.mapsUrl = true;
+  const { open, close } = input;
+  if (!CLOCK_STEPS.includes(open) || open === '24:00' || !CLOCK_STEPS.includes(close) || open === close) {
+    errors.hours = true;
+  }
+  if (Object.keys(errors).length > 0) return { ok: false, errors };
+  return {
+    ok: true,
+    value: {
+      ...(whatsappNumber ? { whatsappNumber } : {}),
+      addressAr,
+      addressEn,
+      mapsUrl,
+      openingHours: { daily: { open, close } },
+    },
+  };
 }
