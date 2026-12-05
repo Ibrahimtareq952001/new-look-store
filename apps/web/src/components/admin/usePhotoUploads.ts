@@ -20,6 +20,7 @@ const MAX_BYTES = 15 * 1024 * 1024;
 export const MAX_PHOTOS = 8;
 /** At most two uploads at once on a shop's mobile connection; the rest wait their turn. */
 const PARALLEL = 2;
+const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 
 type Stored = { id: string; previewUrl: string };
 
@@ -38,6 +39,10 @@ function send(file: File, onProgress: (share: number) => void): Promise<Stored> 
       } else reject(xhr.status === 415 ? 'type' : xhr.status === 413 ? 'tooBig' : 'failed');
     };
     xhr.onerror = () => reject('failed');
+    // A save waits for uploads in flight, so a stalled one must end: after 5 minutes it fails
+    // and shows its retry (15 MB at 1 Mbit/s takes about 2 minutes).
+    xhr.timeout = UPLOAD_TIMEOUT_MS;
+    xhr.ontimeout = () => reject('failed');
     const form = new FormData();
     form.append('photo', file);
     xhr.send(form);
@@ -57,10 +62,16 @@ function createUploader(publish: (photos: Photo[]) => void, setLimitHit: (hit: b
   const files = new Map<string, File>();
   let queue: string[] = [];
   let running = 0;
+  let waiting: ((photos: Photo[]) => void)[] = [];
 
   const commit = (next: Photo[]) => {
     photos = next;
     publish(next);
+    if (!next.some((p) => p.status === 'uploading')) {
+      const done = waiting;
+      waiting = [];
+      for (const resolve of done) resolve(next);
+    }
   };
   const patch = (key: string, p: Partial<Photo>) =>
     commit(photos.map((x) => (x.key === key ? { ...x, ...p } : x)));
@@ -95,6 +106,11 @@ function createUploader(publish: (photos: Photo[]) => void, setLimitHit: (hit: b
   const api = {
     listen(fn: OnStored | undefined) {
       onStored = fn;
+    },
+    /** The photos once none is uploading any more: a save waits for this, so none is left behind. */
+    settled(): Promise<Photo[]> {
+      if (!photos.some((p) => p.status === 'uploading')) return Promise.resolve(photos);
+      return new Promise((resolve) => waiting.push(resolve));
     },
     add(picked: Iterable<File>) {
       const room = MAX_PHOTOS - photos.filter((p) => p.error !== 'tooBig').length;

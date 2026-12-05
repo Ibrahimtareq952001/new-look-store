@@ -11,6 +11,7 @@ import { CameraIcon } from './PhotoStep';
 import { useToast } from './Toast';
 import { PHOTO_ACCEPT, usePhotoUploads } from './usePhotoUploads';
 import styles from './add.module.css';
+import { newSaveKey } from '@/lib/admin/save-key';
 
 type Props = {
   code: string;
@@ -29,6 +30,8 @@ export function AddColour({ code, name, existing, sizes }: Props) {
   const [closed, setClosed] = useState<string[]>([]);
   const [error, setError] = useState(false);
   const [pending, start] = useTransition();
+  /** One key for this screen's save: a retry after a lost answer doesn't add the colour twice. */
+  const [saveKey] = useState(newSaveKey);
 
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files?.length) uploads.add(e.target.files);
@@ -42,15 +45,20 @@ export function AddColour({ code, name, existing, sizes }: Props) {
       document.getElementById('f-colour')?.focus();
       return;
     }
-    const uploadIds = uploads.photos.flatMap((p) => (p.status === 'done' && p.id ? [p.id] : []));
     start(async () => {
+      // Photos still uploading are waited for, so none is left off the colour.
+      const uploadIds = (await uploads.settled()).flatMap((p) => (p.status === 'done' && p.id ? [p.id] : []));
       let res: Awaited<ReturnType<typeof addVariantAction>>;
       try {
-        res = await addVariantAction(code, {
-          colour,
-          uploadIds,
-          available: sizes.filter((s) => !closed.includes(s)),
-        });
+        res = await addVariantAction(
+          code,
+          {
+            colour,
+            uploadIds,
+            available: sizes.filter((s) => !closed.includes(s)),
+          },
+          saveKey,
+        );
       } catch {
         toast(copy.toast.offline);
         return;

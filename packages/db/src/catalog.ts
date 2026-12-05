@@ -114,6 +114,10 @@ function sellableVariant(v: SQL, f: VariantFilter): SQL {
 const V = sql.raw('v');
 
 /** The listed rule's colour part, for the admin's numbers too (packages/db/src/admin.ts). */
+/** The product (alias p) has a colour the site can show: not deleted, with a ready photo. */
+export const productShown = () =>
+  sql`EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id AND ${shownVariant(V)})`;
+
 export const productSellable = (f: VariantFilter = { sizes: [], colors: [] }) =>
   sql`EXISTS (SELECT 1 FROM variants v WHERE v.product_id = p.id AND ${sellableVariant(V, f)})`;
 

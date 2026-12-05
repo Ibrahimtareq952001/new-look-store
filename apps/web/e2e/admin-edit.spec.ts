@@ -81,6 +81,25 @@ test('hiding a product takes it off the site at once; showing it brings it back'
   expect((await site.goto(`/p/${code}`))?.status()).toBe(200);
 });
 
+test('"ظاهر" on a product with no photo is refused and says what is missing', async ({ page }) => {
+  await page.goto('/admin/products/new');
+  await page.getByRole('link', { name: 'التالي' }).click();
+  await page.getByLabel('اسم المنتج').fill('قميص تجربة من غير صور');
+  await page.getByLabel('النوع').selectOption({ label: 'قميص' });
+  await page.getByRole('radio', { name: 'كحلي' }).check();
+  await page.getByRole('button', { name: 'الشغل' }).click();
+  await page.getByRole('button', { name: 'احفظه مخفي' }).click();
+  await expect(page.getByText('اتحفظ ✓')).toBeVisible();
+  const code = new URL(page.url()).searchParams.get('saved')!;
+  await page.goto(`/admin/products/${code}`);
+  await page.getByLabel('ظاهر على الموقع').check();
+  await saveAndWait(page, () => page.getByRole('button', { name: 'احفظ التعديلات' }).click());
+  await expect(page.getByText('ضيف صورة واحدة على الأقل')).toBeVisible();
+  await expect(page.getByText('اتحفظ ✓')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel('ظاهر على الموقع')).not.toBeChecked();
+});
+
 test('reordering photos changes the site cover', async ({ page }) => {
   const code = await publishWithOneColour(page, 'بليزر تجربة غلاف', 'بيج');
   await page.goto(`/admin/products/${code}`);
@@ -189,6 +208,18 @@ test('filling the English name and colour clears "ترجمة ناقصة" from th
   await expect(page.getByText('اتحفظ ✓')).toBeVisible();
   await page.goto(`/admin?q=${code}`);
   await expect(page.getByRole('article').filter({ hasText: code })).not.toContainText('ترجمة ناقصة');
+});
+
+test('"احفظ التعديلات" keeps the colour\'s English name typed next to it', async ({ page }) => {
+  const code = await publishWithOneColour(page, 'بليزر تجربة ترجمة اللون', 'فيروزي', '#30D5C8');
+  await page.goto(`/admin/products/${code}`);
+  await page.getByLabel('الاسم بالإنجليزي').fill('Test blazer');
+  await page.getByLabel('اسم اللون بالإنجليزي').fill('Turquoise');
+  await saveAndWait(page, () => page.getByRole('button', { name: 'احفظ التعديلات' }).click());
+  await expect(page.getByText('اتحفظ ✓')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('اسم اللون بالإنجليزي')).toHaveValue('Turquoise');
+  await expect(page.getByText('الترجمة الإنجليزي ناقصة')).toHaveCount(0);
 });
 
 // Not the HTTP status: with Cache Components the shell (and its 200) is sent before the page's

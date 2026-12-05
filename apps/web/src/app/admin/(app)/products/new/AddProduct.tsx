@@ -17,6 +17,7 @@ import {
 import { rangeSizes, type SizeSystem } from '@/components/admin/SizeSystemPicker';
 import { useToast } from '@/components/admin/Toast';
 import { clearDraft, loadDraft, saveDraft } from '@/components/admin/draft';
+import { newSaveKey } from '@/lib/admin/save-key';
 import { usePhotoUploads, type Photo } from '@/components/admin/usePhotoUploads';
 import styles from '@/components/admin/add.module.css';
 import { createProductAction, type CreateResult } from './actions';
@@ -74,7 +75,7 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
   const toast = useToast();
   const confirm = useConfirm();
   const uploads = usePhotoUploads();
-  const { photos, restore } = uploads;
+  const { photos, restore, settled } = uploads;
   const [fields, setFields] = useState<ProductFields>(EMPTY_FIELDS);
   const [systems, setSystems] = useState(firstSystems);
   const [rawErrors, setErrors] = useState<FormErrors>({});
@@ -83,6 +84,8 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
   const [pending, start] = useTransition();
   /** Saved or left on purpose: no draft and no "leave?" from here on. */
   const finished = useRef(false);
+  /** The save key, made at the first tap and kept with the draft until a save succeeds. */
+  const saveKey = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     const draft = loadDraft();
@@ -95,6 +98,7 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
         colour: { ...EMPTY_FIELDS.colour, ...draft.fields.colour },
       });
       restore(draft.photos);
+      saveKey.current = draft.key;
       toast(copy.form.restored);
     }
     setReady(true);
@@ -104,7 +108,7 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
   useEffect(() => {
     if (!ready || finished.current) return;
     const stored = photos.filter((p) => p.status === 'done');
-    if (hasInput(fields, stored)) saveDraft({ fields, photos: stored });
+    if (hasInput(fields, stored)) saveDraft({ fields, photos: stored, key: saveKey.current });
     else clearDraft();
   }, [ready, fields, photos]);
 
@@ -147,18 +151,24 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
     setFocusTick((t) => t + 1);
   };
 
-  const submit = (mode: 'publish' | 'hidden') => {
-    const input = toInput(fields, photos, systems);
-    const checked = validateProductForm(input, mode);
-    if (!checked.ok) {
-      const errs = { ...checked.errors };
-      if (!fields.systemKey) delete errs.range; // without a type there is no range yet to blame
-      return fail(errs);
-    }
+  // A tap while photos are still uploading waits for them (the buttons stay disabled), so a
+  // slow photo is never left off the product (final review, Important #1).
+  const submit = (mode: 'publish' | 'hidden') =>
     start(async () => {
+      const settledPhotos = await settled();
+      const input = toInput(fields, settledPhotos, systems);
+      const checked = validateProductForm(input, mode);
+      if (!checked.ok) {
+        const errs = { ...checked.errors };
+        if (!fields.systemKey) delete errs.range; // without a type there is no range yet to blame
+        return fail(errs);
+      }
+      // Kept before sending: if the answer is lost, the next tap (or a reload) sends the same key.
+      saveKey.current ??= newSaveKey();
+      saveDraft({ fields, photos: settledPhotos.filter((p) => p.status === 'done'), key: saveKey.current });
       let res: CreateResult;
       try {
-        res = await createProductAction(input, mode);
+        res = await createProductAction(input, mode, saveKey.current);
       } catch {
         toast(copy.toast.offline); // the request never arrived: everything stays on screen
         return;
@@ -171,7 +181,6 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
       else if (res.reason === 'login') router.push('/admin/login');
       else toast(copy.toast.offline);
     });
-  };
 
   if (step === 1) {
     return (

@@ -69,6 +69,8 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
       router.refresh();
     } else if ('errors' in res) fail(res.errors);
     else if (res.reason === 'login') router.push('/admin/login');
+    // The add form's own words for what a shown product needs; the switch stays as typed.
+    else if (res.reason === 'needs') toast(copy.error[res.needs]);
     else toast(copy.toast.offline);
   };
   const send = (call: () => Promise<EditResult | { ok: false; errors: FormErrors }>) =>
@@ -100,16 +102,17 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
     };
     const checked = validateProductEdits(input);
     if (!checked.ok) return fail(checked.errors);
-    send(() => updateProductAction(p.code, input));
+    send(() => updateProductAction(p.code, input, colourNames()));
   };
 
+  const colourNames = () => p.colours.map((c) => ({ variantId: c.id, nameEn: coloursEn[c.id] ?? '' }));
   const saveEnglish = () =>
     send(() =>
       saveTranslationAction(p.code, {
         nameEn: fields.nameEn,
         descriptionEn: fields.descriptionEn,
         materialEn: fields.materialEn,
-        colours: p.colours.map((c) => ({ variantId: c.id, nameEn: coloursEn[c.id] ?? '' })),
+        colours: colourNames(),
       }),
     );
 

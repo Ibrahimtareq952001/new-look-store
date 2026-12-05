@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { parseCatalogQuery, validateProductForm, NUMBERS, type ProductDraft } from '@newlook/core';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { createTestDb, type TestDb } from './test-utils';
@@ -25,6 +25,7 @@ import {
   listUsers,
   logWalkIn,
   NotFoundError,
+  NotSellableError,
   OwnerAccountError,
   PhotoLimitError,
   reorderImages,
@@ -39,7 +40,7 @@ import {
   type Actor,
   type ProductEdits,
 } from './admin';
-import { auditLogs, productImages, sessions, uploads, users, variants, walkInLogs } from './schema';
+import { auditLogs, productImages, products, sessions, uploads, users, variants, walkInLogs } from './schema';
 
 let t: TestDb;
 let owner: Actor;
@@ -179,6 +180,35 @@ test('a published product with one colour shows on the site; a hidden one does n
   expect(p.variants[0]!.images.every((i) => i.publicKey?.startsWith('p/'))).toBe(true);
 });
 
+test('a save sent again with the same key (its answer was lost) gets the same answer and adds nothing', async () => {
+  const up = await fakeUploads(t.db, editor, 1);
+  const key = randomUUID();
+  const first = await createProduct(t.db, editor, draft({ uploadIds: up }), 'publish', key);
+  // The photos were used by the first save: without the key this retry would fail for good.
+  expect(await createProduct(t.db, editor, draft({ uploadIds: up }), 'publish', key)).toEqual(first);
+
+  const hidden = { nameAr: 'قميص تجربة بمفتاح' };
+  const k2 = randomUUID();
+  const a = await createProduct(t.db, editor, draft(hidden), 'hidden', k2);
+  expect(await createProduct(t.db, editor, draft(hidden), 'hidden', k2)).toEqual(a);
+  const named = await t.db.select().from(products).where(eq(products.nameAr, hidden.nameAr));
+  expect(named).toHaveLength(1);
+
+  const k3 = randomUUID();
+  const colour = { nameAr: 'رمادي', nameEn: null, hex: '#808080' };
+  const v = await addVariant(t.db, editor, first.code, colour, [], ['40'], k3);
+  expect(await addVariant(t.db, editor, first.code, colour, [], ['40'], k3)).toEqual(v);
+  expect((await getAdminProduct(t.db, first.code))!.variants).toHaveLength(2);
+
+  const k4 = randomUUID();
+  const more = await fakeUploads(t.db, editor, 1);
+  await addImages(t.db, editor, v.variantId, more, k4);
+  expect(await addImages(t.db, editor, v.variantId, more, k4)).toEqual({ code: first.code });
+
+  // A key belongs to the person who sent it.
+  await expect(createProduct(t.db, owner, draft(hidden), 'hidden', k2)).resolves.not.toEqual(a);
+});
+
 test("someone else's upload can't be attached", async () => {
   const theirs = await fakeUploads(t.db, owner, 1);
   await expect(createProduct(t.db, editor, draft({ uploadIds: theirs }), 'publish')).rejects.toThrow(
@@ -245,6 +275,53 @@ test('a range change reaches every colour, and an update recomputes the translat
   expect(p.translationStatus).toBe('MISSING'); // no English name, white has no English name
   await updateProduct(t.db, editor, code, { ...(await edits(code)), nameEn: 'Test shirt' });
   expect((await getAdminProduct(t.db, code))!.translationStatus).toBe('MISSING'); // white still
+});
+
+test("the main save also keeps the colours' English names, and completes the status", async () => {
+  const { code } = await publishedProduct(['40']);
+  const white = (await getAdminProduct(t.db, code))!.variants[0]!;
+  await updateProduct(t.db, editor, code, {
+    ...(await edits(code)),
+    nameEn: 'Test shirt',
+    colours: [{ variantId: white.id, nameEn: 'White' }],
+  });
+  const [v] = await t.db.select().from(variants).where(eq(variants.id, white.id));
+  expect(v!.colorNameEn).toBe('White');
+  expect((await getAdminProduct(t.db, code))!.translationStatus).toBe('COMPLETE');
+  // Only the names changed: one audit row holds both.
+  const [row] = (await auditRows(code, 'product.update')).slice(-1);
+  expect(row!.diff).toMatchObject({ nameEn: [null, 'Test shirt'], 'colour:أبيض': [null, 'White'] });
+});
+
+test('turning "ظاهر" on needs what publishing needs: a photo, then an available size', async () => {
+  const bare = await createProduct(t.db, editor, draft({ uploadIds: [] }), 'hidden');
+  const show = async (code: string) =>
+    updateProduct(t.db, editor, code, { ...(await edits(code)), isVisible: true });
+  await expect(show(bare.code)).rejects.toMatchObject({ name: 'NotSellableError', reason: 'photo' });
+  expect((await getAdminProduct(t.db, bare.code))!.isVisible).toBe(false);
+  await expect(setProductFlags(t.db, editor, bare.code, { isVisible: true })).rejects.toMatchObject({
+    reason: 'photo',
+  });
+  expect((await getAdminProduct(t.db, bare.code))!.isVisible).toBe(false);
+
+  const closed = await createProduct(
+    t.db,
+    editor,
+    draft({ uploadIds: await fakeUploads(t.db, editor, 1), available: [] }),
+    'hidden',
+  );
+  await expect(show(closed.code)).rejects.toThrow(NotSellableError);
+  await expect(show(closed.code)).rejects.toMatchObject({ reason: 'size' });
+  expect((await getAdminProduct(t.db, closed.code))!.isVisible).toBe(false);
+
+  const ready = await createProduct(
+    t.db,
+    editor,
+    draft({ uploadIds: await fakeUploads(t.db, editor, 1), available: ['40'] }),
+    'hidden',
+  );
+  await show(ready.code);
+  expect(await isListedCode(t.db, ready.code)).toBe(true);
 });
 
 test('an unknown product is null', async () => {
@@ -324,7 +401,12 @@ test('reordering photos changes the cover; deleting one keeps the rest', async (
 });
 
 test('deleting a photo is soft, like a colour: gone from the admin and the site, its row and original kept', async () => {
-  const { code } = await createProduct(t.db, editor, draft({ uploadIds: await fakeUploads(t.db, editor, 2) }), 'publish');
+  const { code } = await createProduct(
+    t.db,
+    editor,
+    draft({ uploadIds: await fakeUploads(t.db, editor, 2) }),
+    'publish',
+  );
   const v = (await getAdminProduct(t.db, code))!.variants[0]!;
   const [first, second] = v.images;
   const [before] = await t.db.select().from(productImages).where(eq(productImages.id, first!.id));
@@ -336,7 +418,9 @@ test('deleting a photo is soft, like a colour: gone from the admin and the site,
   expect(after!.deletedAt).toBeInstanceOf(Date);
   expect((await getAdminProduct(t.db, code))!.variants[0]!.images.map((i) => i.id)).toEqual([second!.id]);
   expect((await getListedProduct(t.db, code))!.variants[0]!.imageKeys).toEqual([second!.publicKey]);
-  expect((await listAdminProducts(t.db, code)).find((r) => r.code === code)!.coverKey).toBe(second!.publicKey);
+  expect((await listAdminProducts(t.db, code)).find((r) => r.code === code)!.coverKey).toBe(
+    second!.publicKey,
+  );
   // Only live photos count: the limit, the order, and a second delete of the same photo.
   await addImages(t.db, editor, v.id, await fakeUploads(t.db, editor, 7));
   const live = (await getAdminProduct(t.db, code))!.variants[0]!.images.map((i) => i.id);

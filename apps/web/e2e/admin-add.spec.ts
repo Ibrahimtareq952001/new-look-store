@@ -67,6 +67,54 @@ test('publishing with nothing filled shows each error under its field and keeps 
   await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(2);
 });
 
+test('publishing while a photo is still uploading waits for it: both photos are on the product', async ({
+  page,
+}) => {
+  let n = 0;
+  await page.route('**/admin/api/uploads', async (route) => {
+    if (++n === 2) await new Promise((r) => setTimeout(r, 4_000)); // the second photo is slow
+    await route.continue();
+  });
+  await page.goto('/admin/products/new');
+  await page
+    .getByLabel('اختار صور من الموبايل')
+    .setInputFiles([fixture('rotated-gps.jpg'), fixture('transparent.png')]);
+  await page.getByRole('link', { name: 'التالي' }).click();
+  await page.getByLabel('اسم المنتج').fill('قميص تجربة صورة بطيئة');
+  await page.getByLabel('النوع').selectOption({ label: 'قميص' });
+  await page.getByRole('radio', { name: 'كحلي' }).check();
+  await page.getByRole('button', { name: 'الشغل' }).click();
+  await page.getByRole('button', { name: 'انشر على الموقع' }).click();
+  await expect(page.getByText('اتنشر على الموقع ✓')).toBeVisible({ timeout: 15_000 });
+  const code = new URL(page.url()).searchParams.get('published')!;
+  await page.goto(`/admin/products/${code}`);
+  await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(2);
+});
+
+test('a publish whose answer is lost: tapping again publishes it once, not twice and not never', async ({
+  page,
+}) => {
+  await photosThenNext(page);
+  await page.getByLabel('اسم المنتج').fill('قميص تجربة رد ضايع');
+  await page.getByLabel('النوع').selectOption({ label: 'قميص' });
+  await page.getByRole('radio', { name: 'كحلي' }).check();
+  await page.getByRole('button', { name: 'الشغل' }).click();
+  // The first save reaches the server and is done there; its answer never reaches the phone.
+  let lost = false;
+  await page.route('**/admin/products/new**', async (route) => {
+    if (route.request().method() !== 'POST' || lost) return route.continue();
+    lost = true;
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  await page.getByRole('button', { name: 'انشر على الموقع' }).click();
+  await expect(page.getByText('ماتحفظش، النت ضعيف. جرّب تاني.')).toBeVisible();
+  await page.getByRole('button', { name: 'انشر على الموقع' }).click();
+  await expect(page.getByText('اتنشر على الموقع ✓')).toBeVisible();
+  await page.goto('/admin?q=' + encodeURIComponent('قميص تجربة رد ضايع'));
+  await expect(page.getByRole('article')).toHaveCount(1);
+});
+
 test('save hidden with only a name, a type and a colour: not on the site, listed as مخفي', async ({
   page,
 }) => {
