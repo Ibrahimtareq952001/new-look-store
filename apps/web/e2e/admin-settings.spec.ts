@@ -49,6 +49,25 @@ test('a WhatsApp number typed as +20 100 123 4567 is saved and the site links us
   await expect(wa).toHaveAttribute('href', /^https:\/\/wa\.me\/201001234567(\?|$)/);
 });
 
+test("a product page's first visit after a settings save shows the new address and number", async ({
+  page,
+}) => {
+  await loginAs(page, 'owner');
+  await page.goto('/admin/settings');
+  await page.getByLabel('العنوان', { exact: true }).fill('العجمي، الهانوفيل، شارع رضوان، قصاد المخبز');
+  await page.getByLabel('رقم واتساب').fill('01001234568');
+  await saveAndWait(page, () => page.getByRole('button', { name: 'احفظ', exact: true }).click());
+  await expect(page.getByText('اتحفظ ✓')).toBeVisible();
+  // The save warms the lists only; this is the product page's first visit since (NLK-66).
+  const site = await page.context().newPage();
+  await site.goto('/p/NL-0002');
+  await expect(site.locator('footer')).toContainText('قصاد المخبز');
+  await expect(site.locator('a[href^="https://wa.me/"]').first()).toHaveAttribute(
+    'href',
+    /^https:\/\/wa\.me\/201001234568(\?|$)/,
+  );
+});
+
 test('the map link must be https', async ({ page }) => {
   await loginAs(page, 'owner');
   await page.goto('/admin/settings');

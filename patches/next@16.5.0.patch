@@ -1,0 +1,52 @@
+diff --git a/dist/esm/server/use-cache/use-cache-wrapper.js b/dist/esm/server/use-cache/use-cache-wrapper.js
+index df1e00a93f13e851561484f63a3c359725068fe2..b9b3b3d8e88aa11dc247ad00a5fc226ef334074a 100644
+--- a/dist/esm/server/use-cache/use-cache-wrapper.js
++++ b/dist/esm/server/use-cache/use-cache-wrapper.js
+@@ -1,6 +1,7 @@
+ /* eslint-disable import/no-extraneous-dependencies */ import { renderToReadableStream, decodeReply, decodeReplyFromAsyncIterable, createTemporaryReferenceSet as createServerTemporaryReferenceSet } from 'react-server-dom-webpack/server';
+ import { createFromReadableStream, encodeReply, createTemporaryReferenceSet as createClientTemporaryReferenceSet } from 'react-server-dom-webpack/client';
+ import { prerender } from 'react-server-dom-webpack/static';
++import { areTagsExpired as __nlAreTagsExpired } from '../lib/incremental-cache/tags-manifest.external';
+ import { workAsyncStorage } from '../app-render/work-async-storage.external';
+ import { getHmrRefreshHash, getResumeDataCache, getVaryParamsAccumulator, workUnitAsyncStorage, getDraftModeProviderForCacheScope, getCacheSignal, isHmrRefresh, getServerComponentsHmrCache, willConsumerServerCache } from '../app-render/work-unit-async-storage.external';
+ import { accumulateVaryParam } from '../app-render/vary-params';
+@@ -2793,6 +2794,13 @@ function shouldDiscardCacheEntry(entry, workStore, workUnitStore, implicitTags,
+         debug == null ? void 0 : debug(logPrefix, 'tag', tag, 'was previously revalidated');
+         return true;
+     }
++    // NEW LOOK PATCH (NLK-66): or expired by an earlier request on this server after the entry was
++    // made. Without this, a resumed prerender keeps serving data that a tag has already expired,
++    // e.g. the build's shop details in a product page's fallback shell.
++    if (__nlAreTagsExpired([tag], entryTimestamp)) {
++        debug == null ? void 0 : debug(logPrefix, 'tag', tag, 'expired after the entry was made');
++        return true;
++    }
+     // It could also have been revalidated by the currently running server action.
+     // In this case the revalidation might not have been fully propagated by a
+     // remote cache handler yet, so we read it from the pending tags in the work
+diff --git a/dist/server/use-cache/use-cache-wrapper.js b/dist/server/use-cache/use-cache-wrapper.js
+index 227adc68b612d10824ffe463a3b7ee169f4119ee..3b940426f6fb9e7b87289c0595c8ce2ac1ee29f1 100644
+--- a/dist/server/use-cache/use-cache-wrapper.js
++++ b/dist/server/use-cache/use-cache-wrapper.js
+@@ -11,6 +11,7 @@ Object.defineProperty(exports, "cache", {
+ const _server = require("react-server-dom-webpack/server");
+ const _client = require("react-server-dom-webpack/client");
+ const _static = require("react-server-dom-webpack/static");
++const { areTagsExpired: __nlAreTagsExpired } = require("../lib/incremental-cache/tags-manifest.external");
+ const _workasyncstorageexternal = require("../app-render/work-async-storage.external");
+ const _workunitasyncstorageexternal = require("../app-render/work-unit-async-storage.external");
+ const _varyparams = require("../app-render/vary-params");
+@@ -2849,6 +2850,13 @@ function shouldDiscardCacheEntry(entry, workStore, workUnitStore, implicitTags,
+         debug == null ? void 0 : debug(logPrefix, 'tag', tag, 'was previously revalidated');
+         return true;
+     }
++    // NEW LOOK PATCH (NLK-66): or expired by an earlier request on this server after the entry was
++    // made. Without this, a resumed prerender keeps serving data that a tag has already expired,
++    // e.g. the build's shop details in a product page's fallback shell.
++    if (__nlAreTagsExpired([tag], entryTimestamp)) {
++        debug == null ? void 0 : debug(logPrefix, 'tag', tag, 'expired after the entry was made');
++        return true;
++    }
+     // It could also have been revalidated by the currently running server action.
+     // In this case the revalidation might not have been fully propagated by a
+     // remote cache handler yet, so we read it from the pending tags in the work

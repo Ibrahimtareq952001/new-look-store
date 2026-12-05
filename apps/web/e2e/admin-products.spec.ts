@@ -44,6 +44,25 @@ test('one tap closes a size on the site, a second tap opens it', async ({ page, 
   await site.close();
 });
 
+test('a customer who opens the page the moment a size closes already sees it closed', async ({
+  page,
+  browser,
+}) => {
+  await page.goto('/admin');
+  const card = page.getByRole('article').filter({ hasText: 'NL-0001' });
+  const saved = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/admin'));
+  await card.getByRole('button', { name: '42 متوفر' }).first().click();
+  await saved;
+  // No pause: this visit can come before the server's own visit after the save (NLK-66).
+  const site = await browser.newPage();
+  await site.goto('/p/NL-0001');
+  await expect(
+    site.getByRole('group', { name: 'المقاس' }).getByRole('button', { name: '42 خلصان' }),
+  ).toBeVisible();
+  await site.close();
+  await tapAndSave(page, card.getByRole('button', { name: '42 خلصان' }).first());
+});
+
 test('two quick taps end in the second state, and a failed save rolls back', async ({ page }) => {
   await page.goto('/admin');
   const size40 = () =>

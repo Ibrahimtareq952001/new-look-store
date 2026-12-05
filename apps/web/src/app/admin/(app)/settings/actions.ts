@@ -53,8 +53,8 @@ export async function updateSettingsAction(
     return { ok: false, reason: 'error' };
   }
   updateTag(TAGS.settings);
-  // Every page shows the address and hours in its footer; the lists are warmed, product pages
-  // get them on their next visit (NLK-66).
+  // Every page shows the address and hours in its footer. The lists are warmed; product pages
+  // show the new details from their first visit (patched Next, ADR 0005).
   after(() => warmSiteFor());
   return { ok: true };
 }

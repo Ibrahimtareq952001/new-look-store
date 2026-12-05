@@ -6,6 +6,8 @@
  * made in the background). So right after a save the server visits the pages itself: it uses
  * up the stale render, and the next customer gets the new one. Pages not on this list (a filter
  * such as /collection?size=42) can still show the old state to their first visitor.
+ * Product pages no longer depend on this: they resume a fallback shell whose saved data the
+ * patched Next now drops once a tag expires (ADR 0005, NLK-66).
  */
 import { OCCASIONS } from '@newlook/core';
 import { localePath } from './paths';
