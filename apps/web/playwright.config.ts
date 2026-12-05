@@ -29,7 +29,17 @@ export default defineConfig({
       name: 'admin',
       use: { ...devices['Pixel 7'] },
       testMatch: /admin-/,
+      testIgnore: /admin-add/,
       dependencies: ['mobile', 'desktop'],
+    },
+    // Adding products, after the other admin specs: each publish renders a dozen pages and
+    // converts photos, and next to it the "a customer a moment later" checks would measure
+    // that load, not the shop's (a warm visit took 1.2 s instead of 0.3 s).
+    {
+      name: 'admin-add',
+      use: { ...devices['Pixel 7'] },
+      testMatch: /admin-add/,
+      dependencies: ['admin'],
     },
     // The same build, served with SITE_PUBLIC=true: launch-day sitemap and robots.
     {
