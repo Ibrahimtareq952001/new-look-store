@@ -1,5 +1,5 @@
 import 'server-only';
-import { createWarmer } from './warm';
+import { createWarmer, siteWavesFor, warmInWaves } from './warm';
 
 /**
  * Visit a site page on this server and read it to the end (the render, and the new prerender it
@@ -22,3 +22,6 @@ async function visit(path: string): Promise<void> {
 export const warmSite = createWarmer(visit, (error, path) =>
   console.warn(`warming ${path} failed:`, (error as Error).message),
 );
+
+/** After a save: the product's page first, then the lists (see siteWavesFor). */
+export const warmSiteFor = (code?: string) => warmInWaves(warmSite, siteWavesFor(code));

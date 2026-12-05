@@ -1,4 +1,4 @@
-import { createWarmer, sitePagesFor } from './warm';
+import { createWarmer, sitePagesFor, siteWavesFor, warmInWaves } from './warm';
 
 test('a product change warms its page in both languages, the home pages and every collection', () => {
   const pages = sitePagesFor('NL-0001');
@@ -58,4 +58,18 @@ test('a page that fails to warm never fails the save, and the others are still w
   await expect(warm(['/', '/en'])).resolves.toBeUndefined();
   expect(visited.sort()).toEqual(['/', '/en']);
   expect(errors).toHaveLength(1);
+});
+
+test('the product page is warmed first, alone, then the lists (fourteen renders at once made it 2 s)', async () => {
+  expect(siteWavesFor('NL-0001')).toEqual([['/p/NL-0001', '/en/p/NL-0001'], sitePagesFor()]);
+  expect(siteWavesFor()).toEqual([sitePagesFor()]); // a settings change: lists only
+
+  const v = slowVisits();
+  const done = warmInWaves(createWarmer(v.visit), siteWavesFor('NL-0001'));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(v.visited).toEqual(['/p/NL-0001', '/en/p/NL-0001']); // the lists wait
+  await v.finishAll();
+  expect(v.visited).toHaveLength(2 + sitePagesFor().length);
+  await v.finishAll();
+  await expect(done).resolves.toBeUndefined();
 });

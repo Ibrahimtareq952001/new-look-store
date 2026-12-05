@@ -7,8 +7,7 @@ import { createProduct, createSizeSystem, listSizeSystems } from '@newlook/db/ad
 import { getCurrentUser } from '@/lib/auth/current';
 import { getDb } from '@/lib/server/clients';
 import { TAGS } from '@/lib/site/cache-tags';
-import { sitePagesFor } from '@/lib/site/warm';
-import { warmSite } from '@/lib/site/warm-site';
+import { warmSiteFor } from '@/lib/site/warm-site';
 import type { FormErrors } from '@/components/admin/ProductForm';
 import type { SizeSystem } from '@/components/admin/SizeSystemPicker';
 
@@ -46,7 +45,7 @@ export async function createProductAction(
   }
   updateTag(TAGS.products);
   // A hidden product is on no page of the site; a published one is on its own and the lists.
-  if (mode === 'publish') after(() => warmSite(sitePagesFor(code)));
+  if (mode === 'publish') after(() => warmSiteFor(code));
   return { ok: true, code };
 }
 

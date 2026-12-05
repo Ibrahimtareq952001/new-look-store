@@ -23,6 +23,24 @@ export function sitePagesFor(code?: string): string[] {
 }
 
 /**
+ * The same pages in waves: the product's own page first and alone, then the lists. The customer
+ * who checks a size opens the product page, and fourteen renders at once made that one take 2 s
+ * instead of 0.3 s (measured in the e2e, 2026-12-05). Without a code there are only the lists.
+ */
+export function siteWavesFor(code?: string): string[][] {
+  const lists = sitePagesFor();
+  return code ? [sitePagesFor(code).filter((p) => !lists.includes(p)), lists] : [lists];
+}
+
+/** Warm each wave after the one before it is done. Never rejects (the warmer doesn't). */
+export async function warmInWaves(
+  warm: (paths: string[]) => Promise<void>,
+  waves: string[][],
+): Promise<void> {
+  for (const wave of waves) await warm(wave);
+}
+
+/**
  * At most one run at a time. Saves that come while a run is going on are merged into one more
  * run, which starts when it ends: ten quick taps cost two runs, not ten. The promise resolves
  * when a run that started after this call is done. It never rejects: warming is a nicety, and
@@ -36,9 +54,9 @@ export function createWarmer(
   let next: { paths: Set<string>; done: Promise<void> } | null = null;
 
   const run = (paths: Set<string>) =>
-    Promise.all(
-      [...paths].map((path) => visit(path).catch((error: unknown) => onError(error, path))),
-    ).then(() => undefined);
+    Promise.all([...paths].map((path) => visit(path).catch((error: unknown) => onError(error, path)))).then(
+      () => undefined,
+    );
 
   const warm = (paths: string[]): Promise<void> => {
     if (!running) {

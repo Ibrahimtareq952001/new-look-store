@@ -7,8 +7,7 @@ import { walkInsToday } from '@/lib/admin/walk-ins';
 import { getCurrentUser } from '@/lib/auth/current';
 import { getDb } from '@/lib/server/clients';
 import { TAGS } from '@/lib/site/cache-tags';
-import { sitePagesFor } from '@/lib/site/warm';
-import { warmSite } from '@/lib/site/warm-site';
+import { warmSiteFor } from '@/lib/site/warm-site';
 
 /**
  * Server Actions of the products screen. Each one checks the session itself (an action is a
@@ -23,7 +22,11 @@ async function asActor() {
 }
 
 /** Close or open one size of one colour. The site shows it at once (updateTag, then warming). */
-export async function setSizeAction(variantId: string, size: string, available: boolean): Promise<ActionResult> {
+export async function setSizeAction(
+  variantId: string,
+  size: string,
+  available: boolean,
+): Promise<ActionResult> {
   const actor = await asActor();
   if (!actor) return { ok: false, reason: 'login' };
   let code: string;
@@ -35,7 +38,7 @@ export async function setSizeAction(variantId: string, size: string, available: 
   }
   updateTag(TAGS.products);
   // The tag expires when this action ends; then visit the pages so customers get the new state.
-  after(() => warmSite(sitePagesFor(code)));
+  after(() => warmSiteFor(code));
   return { ok: true };
 }
 
