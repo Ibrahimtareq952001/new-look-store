@@ -15,7 +15,7 @@ import { createJob } from '@newlook/db/ai';
 import { E2E_AI_URL, E2E_INTERNAL_TOKEN, E2E_QUEUE_PREFIX } from './ai-env';
 import { withDb } from './db';
 import { E2E_USER } from './global-setup';
-import { loginAs } from './helpers';
+import { aiOff, loginAs } from './helpers';
 
 const SITE = process.env.SITE_URL ?? 'http://localhost:3100';
 const fixture = (name: string) => new URL(`../src/lib/admin/fixtures/${name}`, import.meta.url).pathname;
@@ -69,6 +69,7 @@ const styleJobGone = async (uploadId: string) => (await queue.getJob(`style-${up
 
 /** Add a product with one photo through the real screens and publish it. */
 async function publishWithPhoto(page: Page, name: string): Promise<{ code: string; uploadId: string }> {
+  await aiOff(page); // filled by hand: a suggestion landing halfway is admin-add's to test
   await page.goto('/admin/products/new');
   const uploaded = page.waitForResponse(
     (r) => r.url().endsWith('/admin/api/uploads') && r.request().method() === 'POST',

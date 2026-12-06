@@ -79,3 +79,12 @@ export async function press(button: Locator) {
     await expect(button).toHaveAttribute('aria-pressed', 'true', { timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
 }
+
+/**
+ * The AI is off for this page (P6), as when the worker is down: every suggestion job it asks
+ * about stays QUEUED, so the form is the P5 form. Specs that fill the add form by hand use it,
+ * so a suggestion landing halfway (a tapped "الشغل" turned off again) can't change what they test.
+ */
+export async function aiOff(page: Page) {
+  await page.route('**/admin/api/ai/jobs/*', (route) => route.fulfill({ json: { status: 'QUEUED' } }));
+}

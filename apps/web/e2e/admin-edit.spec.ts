@@ -1,13 +1,14 @@
 import { HeadObjectCommand } from '@aws-sdk/client-s3';
 import { test, expect, type Page } from '@playwright/test';
 import { createS3Client, s3ConfigFromEnv } from '@newlook/db/s3';
-import { loginAs, saveAndWait } from './helpers';
+import { aiOff, loginAs, saveAndWait } from './helpers';
 import { originalKeysOf, siteNamesOf } from './db';
 
 const fixture = (name: string) => new URL(`../src/lib/admin/fixtures/${name}`, import.meta.url).pathname;
 
 test.beforeEach(async ({ page }) => {
   await loginAs(page, 'editor');
+  await aiOff(page); // these fill the add screens by hand (P5)
 });
 
 /** Task 6's add screen, through the UI: a blazer (S–4XL) with two photos, published. */

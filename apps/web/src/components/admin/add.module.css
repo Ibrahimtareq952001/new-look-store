@@ -428,6 +428,8 @@
   min-block-size: 56px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   font-weight: 600;
   font-size: 16px;
   cursor: pointer;
@@ -698,5 +700,91 @@ button.next {
   font: inherit;
   font-weight: 600;
   font-size: 17px;
+  cursor: pointer;
+}
+
+/* ── suggestions (P6): AdminAddPhotos' note, AdminAddReview's banner and tags, StateAIFailed ── */
+
+/* "اقتراح" / "ترجمة تلقائية" beside a label, as on the boards; a suggested field has a crimson edge. */
+.tag {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-crimson);
+}
+.legendRow {
+  display: flex;
+  gap: 8px;
+}
+.field :is(input, select, textarea).suggested {
+  border-color: var(--color-crimson);
+}
+.aiNote,
+.aiBanner,
+.aiFailed {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-light);
+  display: flex;
+}
+.aiNote svg,
+.aiBanner svg,
+.aiFailed svg {
+  flex: none;
+}
+.aiNote {
+  margin-inline: 16px;
+  padding: 14px;
+  gap: 12px;
+  align-items: flex-start;
+}
+.aiNoteText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.aiNoteTitle {
+  font-weight: 600;
+  font-size: 16px;
+}
+.aiNoteHint {
+  font-size: 14px;
+  color: var(--color-muted-on-light);
+}
+.aiBanner {
+  padding: 12px 14px;
+  gap: 10px;
+  align-items: center;
+  font-size: 14px;
+}
+.aiBannerTag {
+  color: var(--color-crimson);
+}
+.aiFailed {
+  padding: 14px 16px;
+  border-inline-start: 4px solid var(--color-crimson-dark);
+  flex-direction: column;
+  gap: 8px;
+}
+.aiFailedTitle {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 600;
+}
+.aiFailedBody {
+  font-size: 15px;
+  color: var(--color-muted-on-light);
+}
+.aiRetry {
+  align-self: flex-start;
+  min-block-size: 56px;
+  padding-inline: 16px;
+  border: 1px solid var(--color-charcoal);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   cursor: pointer;
 }

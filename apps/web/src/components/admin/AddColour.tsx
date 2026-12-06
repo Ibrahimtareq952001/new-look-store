@@ -1,8 +1,10 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, useTransition, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, useTransition, type ChangeEvent, type FormEvent } from 'react';
+import type { FormField, Suggestion } from '@newlook/core/ai';
 import { copy, digits } from '@/lib/admin/copy';
+import { settledUploads, suggestColourName } from '@/lib/admin/suggestions';
 import { addVariantAction } from '@/app/admin/(app)/products/[code]/actions';
 import { AdminHeader } from './AdminHeader';
 import { ColourPicker, type Colour } from './ColourPicker';
@@ -10,6 +12,7 @@ import { PhotoGrid } from './PhotoGrid';
 import { CameraIcon } from './PhotoStep';
 import { useToast } from './Toast';
 import { PHOTO_ACCEPT, usePhotoUploads } from './usePhotoUploads';
+import { useSuggestions } from './useSuggestions';
 import styles from './add.module.css';
 import { newSaveKey } from '@/lib/admin/save-key';
 
@@ -21,17 +24,52 @@ type Props = {
   sizes: string[];
 };
 
-/** The frozen "لون جديد" screen: photos, the colour, and which of the product's sizes are in. */
+/** The colour as typed, whether its name is a suggestion nobody changed, and what was changed. */
+type ColourState = { colour: Colour; suggested: boolean; touched: FormField[] };
+
+/**
+ * The frozen "لون جديد" screen: photos, the colour, and which of the product's sizes are in. Its
+ * photos also make a suggestion (P6), and only the colour's Arabic name is taken from it.
+ */
 export function AddColour({ code, name, existing, sizes }: Props) {
   const router = useRouter();
   const toast = useToast();
   const uploads = usePhotoUploads();
-  const [colour, setColour] = useState<Colour>({ nameAr: '', nameEn: '', hex: '' });
+  const [state, setState] = useState<ColourState>({
+    colour: { nameAr: '', nameEn: '', hex: '' },
+    suggested: false,
+    touched: [],
+  });
+  const { colour } = state;
+  const { status: aiStatus, start: startSuggestions } = useSuggestions(
+    useCallback(
+      (s: Suggestion) =>
+        setState((st) => {
+          const r = suggestColourName(st.colour, s, st.touched);
+          return { ...st, colour: r.colour, suggested: st.suggested || r.suggested };
+        }),
+      [],
+    ),
+  );
+  /** The person's change: a new name is theirs from now on, and loses its tag. */
+  const setColour = (next: Colour) =>
+    setState((st) =>
+      next.nameAr === st.colour.nameAr
+        ? { ...st, colour: next }
+        : { colour: next, suggested: false, touched: [...new Set([...st.touched, 'colorNameAr' as const])] },
+    );
   const [closed, setClosed] = useState<string[]>([]);
   const [error, setError] = useState(false);
   const [pending, start] = useTransition();
   /** One key for this screen's save: a retry after a lost answer doesn't add the colour twice. */
   const [saveKey] = useState(newSaveKey);
+
+  // The add form's rule: one job, once the uploads settle; later photos start nothing.
+  useEffect(() => {
+    if (aiStatus !== 'idle') return;
+    const ids = settledUploads(uploads.photos);
+    if (ids) void startSuggestions(ids);
+  }, [uploads.photos, aiStatus, startSuggestions]);
 
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files?.length) uploads.add(e.target.files);
@@ -116,6 +154,7 @@ export function AddColour({ code, name, existing, sizes }: Props) {
           <ColourPicker
             label={copy.addColour.name}
             value={colour}
+            suggested={state.suggested}
             onChange={(c) => {
               setColour(c);
               setError(false);

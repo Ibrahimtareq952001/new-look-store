@@ -1,0 +1,198 @@
+/**
+ * Suggestions from the photos in the add screens (P6, Task 8), without React: when a job starts,
+ * how it is watched, and what it may fill. The fill itself is core's `mergeSuggestion`: a field
+ * that is empty and untouched, nothing else.
+ */
+import { mergeSuggestion, type FormField, type Suggestion, type SuggestibleForm } from '@newlook/core/ai';
+
+/** The phone asks about its job this often... */
+export const POLL_MS = 2_000;
+/** ...and stops waiting this long after the job started (plan, Review Focus 1). */
+export const GIVE_UP_MS = 150_000;
+/** The AI service reads at most this many photos (startSuggestions takes the same three). */
+const MAX_PHOTOS = 3;
+
+type PhotoLike = { status: 'uploading' | 'done' | 'failed'; id?: string };
+
+/** The first stored photos, in order, at most three. */
+export function firstUploads(photos: readonly PhotoLike[]): string[] {
+  return photos.flatMap((p) => (p.status === 'done' && p.id ? [p.id] : [])).slice(0, MAX_PHOTOS);
+}
+
+/** A job starts once the uploads settle: none still uploading and at least one stored. */
+export function settledUploads(photos: readonly PhotoLike[]): string[] | null {
+  if (photos.some((p) => p.status === 'uploading')) return null;
+  const ids = firstUploads(photos);
+  return ids.length > 0 ? ids : null;
+}
+
+/** GET /admin/api/ai/jobs/[id]. */
+export type JobAnswer = {
+  status: 'QUEUED' | 'RUNNING' | 'DONE' | 'FAILED';
+  result?: unknown;
+  error?: string;
+};
+/** A job answer; 'gone' for 401 or 404 (it will never answer); null when the answer was lost. */
+type Read = (id: string, signal: AbortSignal) => Promise<JobAnswer | 'gone' | null>;
+
+async function readJob(id: string, signal: AbortSignal): Promise<JobAnswer | 'gone' | null> {
+  try {
+    const res = await fetch(`/admin/api/ai/jobs/${encodeURIComponent(id)}`, { cache: 'no-store', signal });
+    if (res.status === 401 || res.status === 404) return 'gone';
+    return res.ok ? ((await res.json()) as JobAnswer) : null;
+  } catch {
+    return null; // offline, or a poll stopped halfway
+  }
+}
+
+const isText = (v: unknown) => v === null || typeof v === 'string';
+const TEXT = [
+  'nameAr',
+  'descriptionAr',
+  'typeKey',
+  'colorNameAr',
+  'materialAr',
+  'nameEn',
+  'descriptionEn',
+  'materialEn',
+  'colorNameEn',
+] as const;
+
+/** A job's result as stored (the bare Suggestion), or null when it is anything else. */
+export function asSuggestion(x: unknown): Suggestion | null {
+  if (!x || typeof x !== 'object') return null;
+  const s = x as Record<string, unknown>;
+  if (!TEXT.every((k) => isText(s[k]))) return null;
+  if (!Array.isArray(s.occasions) || !s.occasions.every((o) => typeof o === 'string')) return null;
+  return x as Suggestion;
+}
+
+/**
+ * Polls a job every 2 s and calls `done` with its suggestion, or `failed` on FAILED, on a job that
+ * is gone, on a result that is not a suggestion, or 150 s after `startedAt` without DONE. Exactly
+ * one of them, once. A lost answer (offline) just waits for the next poll. Returns stop(), which
+ * ends it all and calls nothing (the form unmounts).
+ */
+export function watchJob(
+  job: { id: string; startedAt: number },
+  on: { done: (s: Suggestion) => void; failed: () => void },
+  deps: { read?: Read } = {},
+): () => void {
+  const read = deps.read ?? readJob;
+  const abort = new AbortController();
+  let poll: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    clearTimeout(poll);
+    clearTimeout(giveUp);
+    abort.abort();
+  };
+  const end = (then: () => void) => {
+    if (stopped) return;
+    stop();
+    then();
+  };
+  // Its own timer, so an answer that hangs can't keep the form waiting past 150 s.
+  const giveUp = setTimeout(() => end(on.failed), Math.max(0, job.startedAt + GIVE_UP_MS - Date.now()));
+
+  const tick = async () => {
+    const answer = await read(job.id, abort.signal);
+    if (stopped) return;
+    if (answer === 'gone' || answer?.status === 'FAILED') return end(on.failed);
+    if (answer?.status === 'DONE') {
+      const s = asSuggestion(answer.result);
+      return end(s ? () => on.done(s) : on.failed);
+    }
+    poll = setTimeout(tick, POLL_MS);
+  };
+  if (job.startedAt + GIVE_UP_MS > Date.now()) poll = setTimeout(tick, POLL_MS);
+  return stop;
+}
+
+/** The form as typed, with the fields a suggestion filled (tagged) and the ones the person changed. */
+export type Review<F> = { fields: F; suggested: FormField[]; touched: FormField[] };
+
+const FORM_TEXT = [
+  'nameAr',
+  'descriptionAr',
+  'materialAr',
+  'nameEn',
+  'descriptionEn',
+  'materialEn',
+  'typeKey',
+] as const;
+
+/** The suggestible fields a change touches: those whose value it changes. */
+function changedFields<F extends SuggestibleForm>(before: F, patch: Partial<F>): FormField[] {
+  const out: FormField[] = FORM_TEXT.filter((k) => k in patch && patch[k] !== before[k]);
+  if (patch.occasions && patch.occasions.join() !== before.occasions.join()) out.push('occasions');
+  if (patch.colour) {
+    if (patch.colour.nameAr !== before.colour.nameAr) out.push('colorNameAr');
+    if (patch.colour.nameEn !== before.colour.nameEn) out.push('colorNameEn');
+  }
+  return out;
+}
+
+/**
+ * A change by the person: the fields it changes are theirs from now on (touched), and lose their
+ * "اقتراح" tag. Clearing a field counts: a suggestion leaves it empty.
+ */
+export function typed<F extends SuggestibleForm>(r: Review<F>, patch: Partial<F>): Review<F> {
+  const changed = changedFields(r.fields, patch);
+  return {
+    fields: { ...r.fields, ...patch },
+    suggested: r.suggested.filter((f) => !changed.includes(f)),
+    touched: [...new Set([...r.touched, ...changed])],
+  };
+}
+
+/** A suggestion into the form: only empty, untouched fields (mergeSuggestion), each one tagged. */
+export function withSuggestion<F extends SuggestibleForm>(r: Review<F>, s: Suggestion): Review<F> {
+  const { form, suggested } = mergeSuggestion(r.fields, s, new Set(r.touched));
+  return { ...r, fields: form, suggested: [...new Set([...r.suggested, ...suggested])] };
+}
+
+/** Fields of the English section: one of them filled means "ترجمة تلقائية". */
+export const ENGLISH_FIELDS: readonly FormField[] = ['nameEn', 'descriptionEn', 'materialEn', 'colorNameEn'];
+
+const NOTHING: Suggestion = {
+  nameAr: null,
+  descriptionAr: null,
+  typeKey: null,
+  occasions: [],
+  colorNameAr: null,
+  materialAr: null,
+  nameEn: null,
+  descriptionEn: null,
+  materialEn: null,
+  colorNameEn: null,
+};
+
+type Colour = { nameAr: string; nameEn: string; hex: string };
+
+/**
+ * "لون جديد": the suggestion's Arabic colour name, under the same rule, and nothing else (the
+ * screen has no other field the AI fills; ruling 4).
+ */
+export function suggestColourName(
+  colour: Colour,
+  s: Suggestion,
+  touched: readonly FormField[],
+): { colour: Colour; suggested: boolean } {
+  const form = {
+    nameAr: '',
+    descriptionAr: '',
+    materialAr: '',
+    nameEn: '',
+    descriptionEn: '',
+    materialEn: '',
+    typeKey: '',
+    occasions: [],
+    colour,
+  };
+  const merged = mergeSuggestion(form, { ...NOTHING, colorNameAr: s.colorNameAr }, new Set(touched));
+  return merged.suggested.has('colorNameAr')
+    ? { colour: merged.form.colour, suggested: true }
+    : { colour, suggested: false };
+}

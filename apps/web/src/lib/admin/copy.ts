@@ -2,7 +2,7 @@
  * Every word of the admin, in one place (P5 plan, Task 4).
  *
  * Sources, word for word:
- * - the frozen admin boards (docs/spec/p2-admin-copy.md), without the AI lines (P6);
+ * - the frozen admin boards (docs/spec/p2-admin-copy.md); the AI lines are in `ai` (P6);
  * - the "New copy" table that Ibrahim approved with the P5 plan.
  *
  * Templates are functions. Numbers are written with Arabic digits, as on the boards.
@@ -248,6 +248,20 @@ export const copy = {
     deleteColourConfirm: (color: string) => `تمسح اللون ${color} وصوره من الموقع؟`,
     visible: 'ظاهر على الموقع',
     save: 'احفظ التعديلات',
+  },
+
+  /** Suggestions from the photos (P6): the (AI, P6) lines of p2-admin-copy.md, at the line given. */
+  ai: {
+    preparing: 'بنجهّزلك الاسم والوصف…', // :37
+    preparingHint: 'ممكن ياخد دقيقة. كمّل عادي، والاقتراحات هتظهر في الخطوة الجاية وإنت تراجعها.', // :37
+    /** :47, either side of the bold tag: "الحقول اللي عليها **اقتراح** اتملت من الصور. …" */
+    filled: ['الحقول اللي عليها', 'اتملت من الصور. راجعها وعدّل اللي مش مظبوط.'],
+    tag: 'اقتراح', // :48, and "اسم اللون" on إضافة لون :74
+    autoTranslated: 'ترجمة تلقائية', // :54
+    failedTitle: 'الاقتراحات ماشتغلتش المرة دي', // :103
+    failedBody: 'مفيش مشكلة: الصور اتحفظت، واملا البيانات بإيدك عادي. أو جرّب الاقتراحات تاني.', // :103
+    retry: 'جرّب تاني', // :103
+    englishLater: 'الترجمة الإنجليزي هتتعمل لما الاقتراحات ترجع تشتغل، أو اكتبها بإيدك من "الترجمة".', // :106
   },
 
   confirm: {
