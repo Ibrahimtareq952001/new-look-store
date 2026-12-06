@@ -43,16 +43,10 @@ describe('mergeSuggestion', () => {
     expect(out.typeKey).toBe('shirt');
     expect(out.colour).toEqual({ nameAr: 'أزرق', nameEn: 'Blue', hex: '#112233' });
     expect(out.materialEn).toBe('');
+    // The typed name's English stays empty: the suggestion's English translates its own Arabic.
+    expect(out.nameEn).toBe('');
     expect([...suggested].sort()).toEqual(
-      [
-        'descriptionAr',
-        'typeKey',
-        'occasions',
-        'colorNameAr',
-        'nameEn',
-        'descriptionEn',
-        'colorNameEn',
-      ].sort(),
+      ['descriptionAr', 'typeKey', 'occasions', 'colorNameAr', 'descriptionEn', 'colorNameEn'].sort(),
     );
   });
 
@@ -72,7 +66,76 @@ describe('mergeSuggestion', () => {
     expect(form.colour.nameAr).toBe('');
     expect(suggested.has('nameAr')).toBe(false);
     expect(suggested.has('colorNameAr')).toBe(false);
-    expect(form.colour.nameEn).toBe('Blue');
+    // Their English stays empty too: it would translate Arabic that is not on the form.
+    expect(form.nameEn).toBe('');
+    expect(form.colour.nameEn).toBe('');
+    expect(suggested.has('nameEn')).toBe(false);
+    expect(suggested.has('colorNameEn')).toBe(false);
+  });
+
+  describe('an English field fills only with its Arabic pair (final review 2, Important 2)', () => {
+    it('a typed name keeps its English as it was', () => {
+      const form = { ...emptyForm(), nameAr: 'بدلة سهرة' };
+      const { form: out, suggested } = mergeSuggestion(form, suggestion(), new Set());
+      expect(out.nameAr).toBe('بدلة سهرة');
+      expect(out.nameEn).toBe('');
+      expect(suggested.has('nameEn')).toBe(false);
+    });
+
+    it('a typed description keeps its English as it was', () => {
+      const form = { ...emptyForm(), descriptionAr: 'وصفي أنا' };
+      const { form: out, suggested } = mergeSuggestion(form, suggestion(), new Set());
+      expect(out.descriptionAr).toBe('وصفي أنا');
+      expect(out.descriptionEn).toBe('');
+      expect(suggested.has('descriptionEn')).toBe(false);
+    });
+
+    it('a typed colour keeps its English as it was, even one the person typed', () => {
+      const form = { ...emptyForm(), colour: { nameAr: 'زيتي غامق', nameEn: '', hex: '#112233' } };
+      const a = mergeSuggestion(form, suggestion(), new Set());
+      expect(a.form.colour).toEqual({ nameAr: 'زيتي غامق', nameEn: '', hex: '#112233' });
+      expect(a.suggested.has('colorNameEn')).toBe(false);
+      const typedEn = {
+        ...emptyForm(),
+        colour: { nameAr: 'زيتي غامق', nameEn: 'Dark olive', hex: '#112233' },
+      };
+      expect(mergeSuggestion(typedEn, suggestion(), new Set()).form.colour.nameEn).toBe('Dark olive');
+    });
+
+    it('an English field the person typed is kept beside a suggested Arabic', () => {
+      const form = { ...emptyForm(), nameEn: 'My name' };
+      const { form: out, suggested } = mergeSuggestion(form, suggestion(), new Set());
+      expect(out.nameAr).toBe('قميص كلاسيك');
+      expect(out.nameEn).toBe('My name');
+      expect(suggested.has('nameEn')).toBe(false);
+    });
+
+    it('a suggestion with no Arabic name fills no English name', () => {
+      const s = { ...suggestion(), nameAr: null, descriptionAr: null, colorNameAr: null };
+      const { form, suggested } = mergeSuggestion(emptyForm(), s, new Set());
+      expect(form.nameEn).toBe('');
+      expect(form.descriptionEn).toBe('');
+      expect(form.colour.nameEn).toBe('');
+      expect([...suggested].sort()).toEqual(['typeKey', 'occasions'].sort());
+    });
+
+    it('both empty: both fill, as before', () => {
+      const { form, suggested } = mergeSuggestion(emptyForm(), suggestion(), new Set());
+      expect(form.nameAr).toBe('قميص كلاسيك');
+      expect(form.nameEn).toBe('Classic shirt');
+      expect(form.descriptionAr).toBe('قميص قطن');
+      expect(form.descriptionEn).toBe('Cotton shirt');
+      expect(form.colour).toEqual({ nameAr: 'أزرق', nameEn: 'Blue', hex: '#112233' });
+      for (const f of [
+        'nameAr',
+        'nameEn',
+        'descriptionAr',
+        'descriptionEn',
+        'colorNameAr',
+        'colorNameEn',
+      ] as const)
+        expect(suggested.has(f)).toBe(true);
+    });
   });
 
   it('occasions fill only when none is picked', () => {

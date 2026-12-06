@@ -241,6 +241,10 @@ const colourName = (page: Page) => page.getByRole('textbox', { name: 'اللون
 const material = (page: Page) => page.getByRole('textbox', { name: 'الخامة', exact: true });
 const status = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 const english = (page: Page) => page.locator('details').filter({ has: page.locator('summary') });
+const englishField = (page: Page, label: 'Name' | 'Description' | 'Colour') =>
+  page.getByRole('textbox', { name: label, exact: true });
+/** A suggested field's crimson edge (add.module.css `.suggested`, hashed by the CSS modules). */
+const SUGGESTED = /(^|[\s_])suggested(\s|$)/;
 
 /** English the AI wrote: the section open, titled as on the board, with "ترجمة تلقائية". */
 async function expectEnglishShown(page: Page) {
@@ -365,10 +369,21 @@ test.describe('suggestions from the photos', () => {
     await expect(status(page, PREPARING)).toBeVisible();
     await toStep2(page);
     await name(page).fill('قميص تجربة اسمي');
+    await colourName(page).fill('زيتي تجربة');
     await release();
     await expect(description(page)).toHaveValue(S.descriptionAr, AI_WAIT); // the suggestion is in
     await expect(name(page)).toHaveValue('قميص تجربة اسمي');
     await expect(name(page)).toHaveAccessibleDescription('');
+    await expect(colourName(page)).toHaveValue('زيتي تجربة');
+    // The AI's English translates its own Arabic, not the person's: beside typed Arabic it stays
+    // empty, unmarked, for "ترجم تاني من العربي" (final review 2, Important 2).
+    await expect(englishField(page, 'Name')).toHaveValue('');
+    await expect(englishField(page, 'Name')).not.toHaveClass(SUGGESTED);
+    await expect(englishField(page, 'Colour')).toHaveValue('');
+    await expect(englishField(page, 'Colour')).not.toHaveClass(SUGGESTED);
+    // The description's pair came from the suggestion, so its English did too.
+    await expect(englishField(page, 'Description')).toHaveValue(S.descriptionEn);
+    await expect(englishField(page, 'Description')).toHaveClass(SUGGESTED);
   });
 
   test('a description typed before the suggestions arrive is kept', async ({ page }) => {
@@ -381,6 +396,9 @@ test.describe('suggestions from the photos', () => {
     await expect(name(page)).toHaveValue(S.nameAr, AI_WAIT);
     await expect(description(page)).toHaveValue('وصف تجربة كتبته بإيدي');
     await expect(description(page)).toHaveAccessibleDescription('');
+    await expect(englishField(page, 'Description')).toHaveValue('');
+    await expect(englishField(page, 'Description')).not.toHaveClass(SUGGESTED);
+    await expect(englishField(page, 'Name')).toHaveValue(S.nameEn);
   });
 
   test('adding photos after the job started starts no new job', async ({ page }) => {

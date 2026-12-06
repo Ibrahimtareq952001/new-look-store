@@ -63,9 +63,22 @@ export type SuggestibleForm = Pick<
 
 const TEXT_FIELDS = ['nameAr', 'descriptionAr', 'nameEn', 'descriptionEn', 'typeKey'] as const;
 
+/**
+ * An English field and its Arabic pair: the suggestion's English translates the suggestion's own
+ * Arabic, so it fills only beside it (final review 2, Important 2).
+ */
+const ARABIC_OF: Partial<Record<FormField, FormField>> = {
+  nameEn: 'nameAr',
+  descriptionEn: 'descriptionAr',
+  colorNameEn: 'colorNameAr',
+};
+
 const blank = (v: string | null | undefined) => v == null || v.trim() === '';
 
-/** Fills a field only when it is empty and the person has not touched it. Never mutates `form`. */
+/**
+ * Fills a field only when it is empty and the person has not touched it, and an English field only
+ * when its Arabic pair was filled by this same suggestion. Never mutates `form`.
+ */
 export function mergeSuggestion<F extends SuggestibleForm>(
   form: F,
   s: Suggestion,
@@ -73,10 +86,14 @@ export function mergeSuggestion<F extends SuggestibleForm>(
 ): { form: F; suggested: Set<FormField> } {
   const out: F = { ...form, colour: { ...form.colour } };
   const suggested = new Set<FormField>();
+  const paired = (k: FormField) => {
+    const ar = ARABIC_OF[k];
+    return ar === undefined || suggested.has(ar);
+  };
 
   for (const k of TEXT_FIELDS) {
     const v = s[k];
-    if (!touched.has(k) && blank(form[k]) && !blank(v)) {
+    if (!touched.has(k) && blank(form[k]) && !blank(v) && paired(k)) {
       out[k] = v as F[typeof k];
       suggested.add(k);
     }
@@ -87,7 +104,7 @@ export function mergeSuggestion<F extends SuggestibleForm>(
   ] as const;
   for (const [field, key] of colours) {
     const v = s[field];
-    if (!touched.has(field) && blank(form.colour[key]) && !blank(v)) {
+    if (!touched.has(field) && blank(form.colour[key]) && !blank(v) && paired(field)) {
       out.colour[key] = v as string;
       suggested.add(field);
     }
@@ -118,7 +135,8 @@ export function effectiveStyleStatus(
   now: Date,
 ): StyleStatus {
   if (s.styleStatus !== 'PENDING') return s.styleStatus;
-  if (!s.stylePendingAt || now.getTime() - s.stylePendingAt.getTime() > STYLE_PENDING_LIMIT_MS) return 'FAILED';
+  if (!s.stylePendingAt || now.getTime() - s.stylePendingAt.getTime() > STYLE_PENDING_LIMIT_MS)
+    return 'FAILED';
   return s.styleStatus;
 }
 
