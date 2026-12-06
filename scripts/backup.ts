@@ -19,6 +19,7 @@ import {
   daysToDelete,
   indexStats,
   needsDownload,
+  waitUntil,
   type Manifest,
   type ObjectIndex,
 } from './backup-lib';
@@ -80,9 +81,30 @@ export function run(
   });
 }
 
-export async function assertDockerRunning(): Promise<void> {
-  const r = await run('docker', ['info']).catch(() => ({ code: 1, stderr: '' }));
-  if (r.code !== 0) throw new Error("Docker isn't running (start Docker Desktop, then run the backup again)");
+/** After a wake from sleep Docker Desktop may still be resuming: wait for it (and Postgres). */
+export const DOCKER_WAIT_MS = 5 * 60_000;
+
+export async function assertDockerRunning(timeoutMs = DOCKER_WAIT_MS): Promise<void> {
+  const ready = await waitUntil(
+    async () =>
+      (await run('docker', ['info'])).code === 0 &&
+      (await run('docker', ['compose', 'exec', '-T', 'postgres', 'pg_isready', '-q'])).code === 0,
+    { timeoutMs, intervalMs: 5_000 },
+  );
+  if (!ready) {
+    throw new Error(
+      `Docker isn't running, or its postgres isn't ready, after waiting ${timeoutMs / 60_000} minutes (start Docker Desktop, then run the backup again)`,
+    );
+  }
+}
+
+/** True when `<root>/<day>` holds a finished backup (its manifest is written last). */
+export async function hasBackupFor(root: string, day: string): Promise<boolean> {
+  try {
+    return (await stat(path.join(root, day, 'manifest.json'))).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /** Row counts of every public table plus drizzle.__drizzle_migrations, for the given database. */
@@ -353,9 +375,23 @@ async function applyRetention(root: string, today: string): Promise<string[]> {
   return doomed;
 }
 
+async function main(): Promise<BackupResult | null> {
+  // launchd runs this at 03:00 (or on wake, if the Mac slept through it) and at login (in
+  // case the Mac was off at 03:00). --if-missing makes the login run a no-op once today is done.
+  if (process.argv.includes('--if-missing')) {
+    const day = cairoDate(new Date());
+    if (await hasBackupFor(backupRoot(), day)) {
+      console.log(`backup ${day} already done, nothing to do`);
+      return null;
+    }
+  }
+  return runBackup();
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  runBackup()
+  main()
     .then((r) => {
+      if (!r) return;
       const objs = Object.entries(r.manifest.objects)
         .map(([b, s]) => `${b}: ${s.count} files, ${fmtBytes(s.bytes)}`)
         .join('; ');
