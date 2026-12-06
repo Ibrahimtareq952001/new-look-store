@@ -62,6 +62,25 @@ export function SuggestionsFailed({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+/**
+ * A failed translation: the same block as StateAIFailed, but its own one line (approved
+ * 2026-12-06), since the suggestions' words are about photos. "جرّب تاني" asks again.
+ */
+export function TranslationFailed({ onRetry }: { onRetry: () => void }) {
+  return (
+    <section role="status" className={styles.aiFailed}>
+      <span className={styles.aiFailedTitle}>
+        <AlertIcon />
+        {copy.ai.translationFailed}
+      </span>
+      <button type="button" className={styles.aiRetry} onClick={onRetry}>
+        <RetryIcon />
+        {copy.ai.retry}
+      </button>
+    </section>
+  );
+}
+
 /** StateAIFailed's line about the English version, at the end of the form. */
 export function EnglishLater() {
   return <p className={styles.note}>{copy.ai.englishLater}</p>;

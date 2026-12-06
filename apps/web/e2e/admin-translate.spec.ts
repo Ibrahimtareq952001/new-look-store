@@ -21,8 +21,11 @@ const T = {
   materialEn: 'Cotton',
   colourEn: 'Translated colour',
 };
+/** The suggestions' failed block (StateAIFailed), which a failed translation must not borrow. */
 const FAILED = 'الاقتراحات ماشتغلتش المرة دي';
 const FAILED_2 = 'مفيش مشكلة: الصور اتحفظت، واملا البيانات بإيدك عادي. أو جرّب الاقتراحات تاني.';
+/** A failed translation's own line (approved 2026-12-06). */
+const TRANSLATION_FAILED = 'الترجمة ماشتغلتش المرة دي. اكتبها بإيدك، أو جرّب تاني.';
 const AGAIN_HELP = 'مش لازم تعدّل حاجة هنا. لو العربي اتغيّر، دوس "ترجم تاني".';
 /** The worker may be busy with photos from the specs beside this one. */
 const AI_WAIT = { timeout: 30_000 };
@@ -252,9 +255,11 @@ test('a failed translation changes nothing', async ({ page }) => {
   const f = en(page);
 
   await page.getByRole('button', { name: 'ترجم الناقص' }).click();
-  const failed = status(page, FAILED);
+  const failed = status(page, TRANSLATION_FAILED);
   await expect(failed).toBeVisible(AI_WAIT);
-  await expect(failed).toContainText(FAILED_2);
+  await expect(failed).toHaveText(new RegExp(`^\\s*${TRANSLATION_FAILED}\\s*جرّب تاني\\s*$`));
+  await expect(page.getByText(FAILED)).toHaveCount(0);
+  await expect(page.getByText(FAILED_2)).toHaveCount(0);
   await expect(failed.getByRole('button', { name: 'جرّب تاني' })).toBeVisible();
   await expect(f.name).toHaveValue('');
   await expect(f.name).toHaveAccessibleDescription('ناقصة');
@@ -313,7 +318,12 @@ test.describe('the add form', () => {
     await expect(colourEn).toHaveValue(S.colourEn);
     await expect(section).toHaveAttribute('open', '');
     await expect(section.locator('summary')).toContainText('ترجمة تلقائية');
-    expect(await lastTranslateSubject()).toMatchObject({ kind: 'TRANSLATE', nameAr, materialAr: 'قطن', colorNamesAr: [] });
+    expect(await lastTranslateSubject()).toMatchObject({
+      kind: 'TRANSLATE',
+      nameAr,
+      materialAr: 'قطن',
+      colorNamesAr: [],
+    });
     const saved = () =>
       withDb(async (db) =>
         db.select({ code: products.code }).from(products).where(eq(products.nameAr, nameAr)),
@@ -351,5 +361,6 @@ test.describe('the add form', () => {
     await expect(again).toBeEnabled();
     await expect(failed).toHaveCount(1);
     await expect(page.getByText(FAILED_2)).toHaveCount(1);
+    await expect(page.getByText(TRANSLATION_FAILED)).toHaveCount(0); // the suggestions' block is the one
   });
 });

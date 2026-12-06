@@ -29,6 +29,7 @@ import { rangeSizes, type SizeSystem } from '@/components/admin/SizeSystemPicker
 import {
   EnglishLater,
   SuggestionsFailed,
+  TranslationFailed,
   SuggestionsFilled,
   SuggestionsPreparing,
 } from '@/components/admin/SuggestionNotes';
@@ -325,7 +326,7 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
             />
             {/* One failed block on the screen: the suggestions' own, at the top, says it already. */}
             {translation.status === 'failed' && aiStatus !== 'failed' ? (
-              <SuggestionsFailed onRetry={translateAgain} />
+              <TranslationFailed onRetry={translateAgain} />
             ) : null}
           </>
         }

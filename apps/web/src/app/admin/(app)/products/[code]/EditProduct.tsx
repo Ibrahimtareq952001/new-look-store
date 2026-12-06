@@ -26,7 +26,7 @@ import {
   type ProductType,
 } from '@/components/admin/ProductForm';
 import type { SizeSystem } from '@/components/admin/SizeSystemPicker';
-import { SuggestionsFailed } from '@/components/admin/SuggestionNotes';
+import { TranslationFailed } from '@/components/admin/SuggestionNotes';
 import { useToast } from '@/components/admin/Toast';
 import { TranslateAgain, TranslateMissing } from '@/components/admin/Translate';
 import { useTranslation } from '@/components/admin/useTranslation';
@@ -230,7 +230,7 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
         ))}
         <TranslateAgain onTranslate={() => translate('again')} waiting={waiting} />
         {translation.status === 'failed' ? (
-          <SuggestionsFailed onRetry={() => translate(translation.mode)} />
+          <TranslationFailed onRetry={() => translate(translation.mode)} />
         ) : null}
         <button type="button" className={styles.saveEnglish} onClick={saveEnglish} disabled={pending}>
           {copy.translation.save}

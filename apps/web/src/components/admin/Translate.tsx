@@ -2,7 +2,7 @@
  * Translation on request (P6, Task 10), as on the frozen boards: AdminAddReview's "ترجم تاني من
  * العربي" with its line, and StateMissingTranslation's "ترجم الناقص". While a translation is on
  * its way the button is busy (aria-busy) and both are off; a failed one shows StateAIFailed's
- * block (SuggestionsFailed), whose "جرّب تاني" asks again.
+ * block (TranslationFailed, its own line), whose "جرّب تاني" asks again.
  */
 import { copy } from '@/lib/admin/copy';
 import { SparklesIcon } from './icons';

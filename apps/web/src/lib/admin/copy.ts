@@ -264,6 +264,8 @@ export const copy = {
     failedBody: 'مفيش مشكلة: الصور اتحفظت، واملا البيانات بإيدك عادي. أو جرّب الاقتراحات تاني.', // :103
     retry: 'جرّب تاني', // :103
     englishLater: 'الترجمة الإنجليزي هتتعمل لما الاقتراحات ترجع تشتغل، أو اكتبها بإيدك من "الترجمة".', // :106
+    /** :58, the edit screen's English section (approved 2026-12-06): its own line, no title or body. */
+    translationFailed: 'الترجمة ماشتغلتش المرة دي. اكتبها بإيدك، أو جرّب تاني.',
     translateAgain: 'ترجم تاني من العربي', // :56
     translateAgainHint: 'مش لازم تعدّل حاجة هنا. لو العربي اتغيّر، دوس "ترجم تاني".', // :57
     /** :121, on StateMissingTranslation; what it fills is tagged "اقتراح" (`tag`, :123). */
