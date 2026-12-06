@@ -119,12 +119,12 @@ def test_no_budget_left_is_504_without_calling(client: TestClient) -> None:
     assert r.status_code == 504 and fake.calls == []
 
 
-def test_other_provider_failure_is_502(client: TestClient) -> None:
+def test_other_provider_failure_is_503_unavailable(client: TestClient) -> None:
     from app.provider import ProviderError
 
     use(FakeProvider([ProviderError("down")]))
     r = client.post("/suggest", json=BODY, headers=AUTH)
-    assert r.status_code == 502 and r.json() == {"error": "provider_error"}
+    assert r.status_code == 503 and r.json() == {"error": "unavailable"}
 
 
 @pytest.mark.parametrize(
@@ -185,3 +185,34 @@ def test_translate_errors(client: TestClient) -> None:
     assert client.post("/translate", json=TR_BODY, headers=AUTH).json() == {"error": "bad_output"}
     use(FakeProvider([ProviderTimeout("t")]))
     assert client.post("/translate", json=TR_BODY, headers=AUTH).status_code == 504
+
+
+def test_translate_provider_failure_is_503(client: TestClient) -> None:
+    from app.provider import ProviderError
+
+    use(FakeProvider([ProviderError("down")]))
+    r = client.post("/translate", json=TR_BODY, headers=AUTH)
+    assert r.status_code == 503 and r.json() == {"error": "unavailable"}
+
+
+def test_translate_invents_nothing_without_an_arabic_source(client: TestClient) -> None:
+    use(
+        FakeProvider(
+            [
+                {
+                    "nameEn": "Shirt",
+                    "descriptionEn": "A nice shirt.",
+                    "materialEn": "Cotton",
+                    "colorNamesEn": ["Blue", "Black", "Grey"],
+                }
+            ]
+        )
+    )
+    body = {"nameAr": "قميص", "descriptionAr": None, "materialAr": "  ", "colorNamesAr": ["أزرق", " ", "رمادي"]}
+    r = client.post("/translate", json=body, headers=AUTH)
+    assert r.json() == {
+        "nameEn": "Shirt",
+        "descriptionEn": None,
+        "materialEn": None,
+        "colorNamesEn": ["Blue", None, "Grey"],
+    }

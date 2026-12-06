@@ -146,7 +146,7 @@ async def _ask(
             if attempt == 2 or left < settings.ai_timeout_s:
                 raise _Failed(502, "bad_output") from e
         except ProviderError as e:
-            raise _Failed(502, "provider_error") from e
+            raise _Failed(503, "unavailable") from e
     raise AssertionError("unreachable")
 
 
@@ -192,5 +192,10 @@ async def translate(
         raw = await _ask(provider, settings, req.deadline_s, TRANSLATE_SYSTEM, user, [], TRANSLATE_SCHEMA)
     except _Failed as f:
         return _error(f)
-    t: Translation = clean_translation(raw, len(req.colorNamesAr))
+    t: Translation = clean_translation(
+        raw,
+        descriptionAr=req.descriptionAr,
+        materialAr=req.materialAr,
+        colorNamesAr=req.colorNamesAr,
+    )
     return t.model_dump()

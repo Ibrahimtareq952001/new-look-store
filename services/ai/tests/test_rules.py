@@ -171,7 +171,9 @@ def test_translation_is_cleaned_with_the_same_rules() -> None:
             "materialEn": "Cotton",
             "colorNamesEn": ["Blue", "Special offer", "أزرق", 3],
         },
-        4,
+        descriptionAr="قميص",
+        materialAr="قطن",
+        colorNamesAr=["أ", "ب", "ج", "د"],
     )
     assert t.nameEn == "Cotton shirt"
     assert t.descriptionEn is None
@@ -180,6 +182,65 @@ def test_translation_is_cleaned_with_the_same_rules() -> None:
 
 
 def test_translation_colours_align_with_the_input_count() -> None:
-    assert clean_translation({"colorNamesEn": ["Blue"]}, 3).colorNamesEn == ["Blue", None, None]
-    assert clean_translation({"colorNamesEn": ["A", "B", "C"]}, 1).colorNamesEn == ["A"]
-    assert clean_translation({"colorNamesEn": "Blue"}, 2).colorNamesEn == [None, None]
+    def t(got, n):
+        return clean_translation({"colorNamesEn": got}, colorNamesAr=["ل"] * n).colorNamesEn
+
+    assert t(["Blue"], 3) == ["Blue", None, None]
+    assert t(["A", "B", "C"], 1) == ["A"]
+    assert t("Blue", 2) == [None, None]
+
+
+def test_translation_without_arabic_source_is_none() -> None:
+    t = clean_translation(
+        {"descriptionEn": "Nice", "materialEn": "Cotton", "colorNamesEn": ["Blue", "Red"]},
+        descriptionAr=None,
+        materialAr="",
+        colorNamesAr=["", "أحمر"],
+    )
+    assert t.descriptionEn is None and t.materialEn is None
+    assert t.colorNamesEn == [None, "Red"]
+
+
+@pytest.mark.parametrize("text", ["قميص 棉", "قميص Хлопок", "قميص é", "قميص ア"])
+def test_arabic_field_allows_only_arabic_letters(text: str) -> None:
+    assert clean(nameAr=text).nameAr is None
+
+
+@pytest.mark.parametrize("text", ["Хлопок a", "Cotton 棉", "Cotton ق", "Blue، navy", "Shirt ٣"])
+def test_english_field_allows_only_latin_letters(text: str) -> None:
+    assert clean(nameEn=text).nameEn is None
+
+
+def test_latin_extended_letters_are_english() -> None:
+    assert clean(nameEn="Café shirt").nameEn == "Café shirt"
+
+
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("descriptionAr", "قميص رخيصة"),
+        ("descriptionAr", "أرخص قميص"),
+        ("descriptionAr", "أسعار مناسبة"),
+        ("descriptionAr", "خصومات الصيف"),
+        ("descriptionAr", "سعره ٣٠٠"),
+        ("descriptionAr", "بالجنيهات"),
+        ("descriptionAr", "هديتك جاهزة"),
+        ("descriptionAr", "أوكازيونات الصيف"),
+        ("descriptionEn", "discounted shirt"),
+        ("descriptionEn", "cheaper than most"),
+        ("descriptionEn", "the cheapest one"),
+        ("descriptionEn", "fairly priced"),
+        ("descriptionEn", "pricing on request"),
+        ("descriptionEn", "special offerings"),
+        ("descriptionEn", "a bargain"),
+        ("descriptionEn", "500 LE"),
+        ("descriptionEn", "500 L.E"),
+        ("descriptionEn", "500 EGP"),
+    ],
+)
+def test_inflected_forbidden_forms_drop_the_field(field: str, text: str) -> None:
+    assert getattr(clean(**{field: text}), field) is None
+
+
+def test_lowercase_le_is_not_currency() -> None:
+    assert clean(nameEn="Le Marais shirt").nameEn == "Le Marais shirt"

@@ -1,14 +1,23 @@
 """Rule checks on model answers. Anything that breaks a rule becomes None (unsure)."""
 import re
+import unicodedata
 from typing import Any
 
 from pydantic import BaseModel
 
 FORBIDDEN_WORDS_AR = (
     "خصم", "عرض", "عروض", "تخفيض", "تخفيضات", "أوكازيون", "رخيص", "هدية", "هدايا", "سعر", "جنيه",
+    # inflected and sibling forms
+    "خصومات", "خصمه", "رخيصة", "أرخص", "أسعار", "سعره", "سعرها", "سعرك", "جنيهات", "جنيها",
+    "هديتك", "هديته", "هديتي", "أوكازيونات",
 )  # fmt: skip
-FORBIDDEN_WORDS_EN = ("sale", "discount", "offer", "deal", "cheap", "gift", "price", "EGP")
-FORBIDDEN_WORDS = FORBIDDEN_WORDS_AR + FORBIDDEN_WORDS_EN
+FORBIDDEN_WORDS_EN = (
+    "sale", "discount", "discounted", "discounting", "offer", "offered", "offering", "deal",
+    "cheap", "cheaper", "cheapest", "cheaply", "gift", "price", "priced", "pricing", "bargain",
+    "EGP",
+)  # fmt: skip
+FORBIDDEN_CURRENCY_EN = ("LE", "L.E")  # upper case only: "le" is an ordinary string
+FORBIDDEN_WORDS = FORBIDDEN_WORDS_AR + FORBIDDEN_WORDS_EN + FORBIDDEN_CURRENCY_EN
 
 NAME_MAX, DESCRIPTION_MAX, SHORT_MAX = 60, 400, 30
 
@@ -19,6 +28,10 @@ _ARABIC_WORD = re.compile(r"[ء-ي]+")
 _EN_FORBIDDEN = re.compile(
     r"\b(?:" + "|".join(FORBIDDEN_WORDS_EN) + r")s?\b", re.IGNORECASE | re.ASCII
 )
+_EN_CURRENCY = re.compile(
+    r"(?<![A-Za-z])(?:" + "|".join(re.escape(w) for w in FORBIDDEN_CURRENCY_EN) + r")(?![A-Za-z])"
+)
+_ARABIC_BLOCKS = re.compile(r"[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")
 _PREFIX = re.compile(r"(?:ال|[وفبل])*")  # attached: ال, و, ف, ب, ل (any mix)
 
 
@@ -45,7 +58,21 @@ def _has_forbidden_arabic(text: str) -> bool:
 
 
 def has_forbidden_word(text: str) -> bool:
-    return bool(_EN_FORBIDDEN.search(text)) or _has_forbidden_arabic(text)
+    return bool(_EN_FORBIDDEN.search(text) or _EN_CURRENCY.search(text)) or _has_forbidden_arabic(text)
+
+
+def _script_ok(v: str, arabic: bool) -> bool:
+    """Allow-list: every letter is in the field's script; digits, spaces, punctuation are free."""
+    wanted = "ARABIC" if arabic else "LATIN"
+    seen = False
+    for ch in v:
+        if unicodedata.category(ch).startswith("L"):
+            if not unicodedata.name(ch, "").startswith(wanted):
+                return False
+            seen = True
+        elif not arabic and _ARABIC_BLOCKS.search(ch):
+            return False  # Arabic comma, Arabic-Indic digits and the like
+    return seen
 
 
 def _clean(v: Any, *, arabic: bool, max_len: int) -> str | None:
@@ -54,10 +81,7 @@ def _clean(v: Any, *, arabic: bool, max_len: int) -> str | None:
     v = v.strip()
     if not v or len(v) > max_len:
         return None
-    if arabic:
-        if _LATIN_LETTER.search(v) or not _ARABIC_LETTER.search(v):
-            return None
-    elif _ARABIC_LETTER.search(v) or not _LATIN_LETTER.search(v):
+    if not _script_ok(v, arabic):
         return None
     return None if has_forbidden_word(v) else v
 
@@ -109,17 +133,35 @@ def clean_suggestion(raw: dict, types: list[str], occasions: list[str]) -> Sugge
     )
 
 
-def clean_translation(raw: dict, colour_count: int) -> Translation:
-    """colorNamesEn lines up with the Arabic list: same length, None where unsure."""
+def _blank(v: str | None) -> bool:
+    return v is None or v.strip() == ""
+
+
+def clean_translation(
+    raw: dict,
+    *,
+    descriptionAr: str | None = None,
+    materialAr: str | None = None,
+    colorNamesAr: list[str] | None = None,
+) -> Translation:
+    """No Arabic source means no English: those fields are None. colorNamesEn lines up with
+    the Arabic list: same length and order, None where unsure."""
+    src = colorNamesAr or []
     got = raw.get("colorNamesEn")
     got = got if isinstance(got, list) else []
     colours = [
-        _clean(got[i] if i < len(got) else None, arabic=False, max_len=SHORT_MAX)
-        for i in range(colour_count)
+        None
+        if _blank(src[i])
+        else _clean(got[i] if i < len(got) else None, arabic=False, max_len=SHORT_MAX)
+        for i in range(len(src))
     ]
     return Translation(
         nameEn=_clean(raw.get("nameEn"), arabic=False, max_len=NAME_MAX),
-        descriptionEn=_clean(raw.get("descriptionEn"), arabic=False, max_len=DESCRIPTION_MAX),
-        materialEn=_clean(raw.get("materialEn"), arabic=False, max_len=SHORT_MAX),
+        descriptionEn=None
+        if _blank(descriptionAr)
+        else _clean(raw.get("descriptionEn"), arabic=False, max_len=DESCRIPTION_MAX),
+        materialEn=None
+        if _blank(materialAr)
+        else _clean(raw.get("materialEn"), arabic=False, max_len=SHORT_MAX),
         colorNamesEn=colours,
     )
