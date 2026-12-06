@@ -320,13 +320,7 @@ test.describe('suggestions from the photos', () => {
     await expect(material(page)).toHaveValue('');
     const occasions = page.getByRole('group', { name: 'يناسب أنهي مناسبة؟' });
     await expect(occasions.getByRole('button', { name: 'الشغل' })).toHaveAttribute('aria-pressed', 'true');
-    for (const field of [
-      name(page),
-      description(page),
-      type(page),
-      colourName(page),
-      occasions,
-    ]) {
+    for (const field of [name(page), description(page), type(page), colourName(page), occasions]) {
       await expect(field).toHaveAccessibleDescription('اقتراح');
     }
     // The type brings its sizes, as when it is picked by hand.
@@ -517,17 +511,41 @@ test.describe('suggestions from the photos', () => {
     await expect(site.getByRole('heading', { level: 1 })).toHaveText(S.nameAr);
   });
 
-  test('the add-colour screen suggests only the colour name', async ({ page }) => {
-    // A hidden product of this spec's own (no photos, so no job of its own), to add a colour to.
+  /** A hidden product of this spec's own (no photos, so no job of its own), to add a colour to. */
+  async function hiddenProduct(page: Page, nameAr: string) {
     await page.goto('/admin/products/new?step=2');
-    await name(page).fill('قميص تجربة لون مقترح');
+    await name(page).fill(nameAr);
     await type(page).selectOption({ label: 'قميص' });
     await page.getByRole('radio', { name: 'كحلي' }).check();
     await page.getByRole('button', { name: 'الشغل' }).click();
     await page.getByRole('button', { name: 'احفظه مخفي' }).click();
     await expect(page.getByText('اتحفظ ✓')).toBeVisible();
-    const code = new URL(page.url()).searchParams.get('saved')!;
+    return new URL(page.url()).searchParams.get('saved')!;
+  }
+  /** The stub's suggestion, with its colour names swapped as the poll brings it to the screen. */
+  async function suggestingColour(page: Page, colorNameAr: string, colorNameEn: string) {
+    await page.route('**/admin/api/ai/jobs/*', async (route) => {
+      const res = await route.fetch();
+      const body = (await res.json()) as { status: string; result?: Record<string, unknown> };
+      if (body.status === 'DONE' && body.result) body.result = { ...body.result, colorNameAr, colorNameEn };
+      await route.fulfill({ response: res, json: body });
+    });
+  }
+  const savedColour = (code: string, ar: string) =>
+    withDb((db) =>
+      db
+        .select({ ar: variants.colorNameAr, en: variants.colorNameEn, hex: variants.colorHex })
+        .from(variants)
+        .innerJoin(products, eq(products.id, variants.productId))
+        .where(and(eq(products.code, code), eq(variants.colorNameAr, ar))),
+    );
 
+  test('the add-colour screen suggests only the colour name; a ready colour brings its own English', async ({
+    page,
+  }) => {
+    const code = await hiddenProduct(page, 'قميص تجربة لون مقترح');
+    // The suggestion's English is not the ready colour's: the ready colour's fixed English wins.
+    await suggestingColour(page, S.colourAr, 'Baby blue');
     await page.goto(`/admin/products/${code}/colours/new`);
     const sizes = page.getByRole('group', { name: /المتوفر من اللون ده/ }).getByRole('button');
     const pressed = () => sizes.evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-pressed')));
@@ -536,20 +554,33 @@ test.describe('suggestions from the photos', () => {
     const colour = page.getByRole('textbox', { name: 'اسم اللون', exact: true });
     await expect(colour).toHaveValue(S.colourAr, AI_WAIT);
     await expect(colour).toHaveAccessibleDescription('اقتراح');
-    // The name, Arabic and English, and a ready colour's circle: the sizes as they were, no other line.
+    // The name and a ready colour's circle: the sizes as they were, no other line.
     await expect(page.getByRole('radio', { name: S.colourAr })).toBeChecked();
     expect(await pressed()).toEqual(sizesBefore);
     await expect(page.getByText(BANNER)).toHaveCount(0);
     await page.getByRole('button', { name: 'ضيف اللون' }).click();
     await expect(page.getByText('اتحفظ ✓')).toBeVisible();
-    const saved = await withDb((db) =>
-      db
-        .select({ ar: variants.colorNameAr, en: variants.colorNameEn, hex: variants.colorHex })
-        .from(variants)
-        .innerJoin(products, eq(products.id, variants.productId))
-        .where(and(eq(products.code, code), eq(variants.colorNameAr, S.colourAr))),
-    );
-    expect(saved).toEqual([{ ar: S.colourAr, en: S.colourEn, hex: '#BFD4EA' }]);
+    expect(await savedColour(code, S.colourAr)).toEqual([{ ar: S.colourAr, en: S.colourEn, hex: '#BFD4EA' }]);
+  });
+
+  test('a custom colour suggested on the add-colour screen saves no English name', async ({ page }) => {
+    const code = await hiddenProduct(page, 'قميص تجربة لون مقترح خاص');
+    const custom = 'لبني فاتح غامق';
+    await suggestingColour(page, custom, 'Deep light blue');
+    await page.goto(`/admin/products/${code}/colours/new`);
+    await page.getByLabel('صوّر كمان').setInputFiles(fixture('rotated-gps.jpg'));
+    const colour = page.getByRole('textbox', { name: 'اسم اللون', exact: true });
+    await expect(colour).toHaveValue(custom, AI_WAIT);
+    await expect(colour).toHaveAccessibleDescription('اقتراح');
+    // Not a ready colour: no circle is picked. The person picks one with "لون تاني".
+    await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+    await page.getByLabel('لون تاني').fill('#7a9cc6');
+    await page.getByRole('button', { name: 'ضيف اللون' }).click();
+    await expect(page.getByText('اتحفظ ✓')).toBeVisible();
+    const saved = await savedColour(code, custom);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ ar: custom, hex: '#7A9CC6' });
+    expect(saved[0]!.en ?? '').toBe(''); // left for ترجم الناقص on the edit screen
   });
 
   test('a typed name on the add-colour screen loses the tag and keeps its text', async ({ page }) => {

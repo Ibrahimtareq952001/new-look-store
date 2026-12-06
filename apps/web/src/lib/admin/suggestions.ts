@@ -207,9 +207,12 @@ const NOTHING: Suggestion = {
 };
 
 /**
- * "لون جديد": the suggestion's colour name, Arabic and English, under the same rule, and nothing
- * else (the screen has no other field the AI fills; ruling 4). A ready colour picks its circle.
- * `suggested` is the Arabic name's tag (the screen shows no English field).
+ * "لون جديد": the suggestion's Arabic colour name, under the same rule, and nothing else (the
+ * screen has no other field the AI fills; ruling 4). A ready colour picks its circle and its own
+ * fixed English name, through colourNamed as typing it does. The suggestion's English name is never
+ * used here: the screen shows no English field, so a custom colour's English stays empty for
+ * "ترجم الناقص" on the edit screen, where a person sees it (final review, item 3).
+ * `suggested` is the Arabic name's tag.
  */
 export function suggestColourName(
   colour: Colour,
@@ -229,10 +232,8 @@ export function suggestColourName(
   };
   const done = withSuggestion(
     { fields: form, suggested: [], touched: [...touched] },
-    { ...NOTHING, colorNameAr: s.colorNameAr, colorNameEn: s.colorNameEn },
+    { ...NOTHING, colorNameAr: s.colorNameAr },
   );
-  // The English name only with the Arabic one: this screen shows no English field, so an English
-  // name beside a name the person typed would go to /en unseen.
   return done.suggested.includes('colorNameAr')
     ? { colour: done.fields.colour, suggested: true }
     : { colour, suggested: false };

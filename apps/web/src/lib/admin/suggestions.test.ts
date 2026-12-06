@@ -184,7 +184,7 @@ describe('withSuggestion: only empty, untouched fields, each one tagged', () => 
   });
 });
 
-describe('suggestColourName: "لون جديد" takes only the colour name, Arabic and English', () => {
+describe('suggestColourName: "لون جديد" takes only the Arabic colour name; English only for a ready colour', () => {
   const none = { nameAr: '', nameEn: '', hex: '' };
   test('an empty, untouched name is filled, and a ready colour picks its circle', () => {
     expect(suggestColourName(none, suggestion, [])).toEqual({
@@ -192,9 +192,15 @@ describe('suggestColourName: "لون جديد" takes only the colour name, Arabi
       suggested: true,
     });
   });
-  test('another name picks no circle; its English name comes too', () => {
+  test("a ready colour's English is its own fixed English, never the suggestion's", () => {
+    expect(suggestColourName(none, { ...suggestion, colorNameEn: 'Baby blue' }, [])).toEqual({
+      colour: { nameAr: 'سماوي', nameEn: 'Sky blue', hex: '#BFD4EA' },
+      suggested: true,
+    });
+  });
+  test('a custom name picks no circle and brings no English name (ترجم الناقص fills it, where it is seen)', () => {
     expect(suggestColourName(none, { ...suggestion, colorNameAr: 'لبني فاتح غامق' }, [])).toEqual({
-      colour: { nameAr: 'لبني فاتح غامق', nameEn: 'Sky blue', hex: '' },
+      colour: { nameAr: 'لبني فاتح غامق', nameEn: '', hex: '' },
       suggested: true,
     });
   });
