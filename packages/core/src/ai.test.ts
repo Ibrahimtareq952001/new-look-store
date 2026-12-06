@@ -1,5 +1,7 @@
 import {
   AI_QUEUE,
+  STYLE_PENDING_LIMIT_MS,
+  effectiveStyleStatus,
   imageKeyOf,
   jobOptionsFor,
   mergeSuggestion,
@@ -102,6 +104,30 @@ describe('imageKeyOf', () => {
     expect(
       imageKeyOf({ processedKey: null, styledKey: null, styleStatus: 'NONE', useOriginal: false }),
     ).toBeNull();
+  });
+});
+
+describe('effectiveStyleStatus', () => {
+  const now = new Date('2026-12-06T12:00:00Z');
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+
+  it('the limit is 10 minutes', () => {
+    expect(STYLE_PENDING_LIMIT_MS).toBe(600_000);
+  });
+  it('PENDING for 9 min 59 s is still PENDING', () => {
+    expect(effectiveStyleStatus({ styleStatus: 'PENDING', stylePendingAt: ago(599_000) }, now)).toBe('PENDING');
+  });
+  it('PENDING for 10 min 1 s is FAILED', () => {
+    expect(effectiveStyleStatus({ styleStatus: 'PENDING', stylePendingAt: ago(601_000) }, now)).toBe('FAILED');
+  });
+  it('PENDING with no start time is FAILED', () => {
+    expect(effectiveStyleStatus({ styleStatus: 'PENDING', stylePendingAt: null }, now)).toBe('FAILED');
+  });
+  it('every other status is unchanged, however old', () => {
+    for (const styleStatus of ['NONE', 'READY', 'FAILED', 'COLOR_CHANGED'] as const) {
+      expect(effectiveStyleStatus({ styleStatus, stylePendingAt: ago(3_600_000) }, now)).toBe(styleStatus);
+      expect(effectiveStyleStatus({ styleStatus, stylePendingAt: null }, now)).toBe(styleStatus);
+    }
   });
 });
 

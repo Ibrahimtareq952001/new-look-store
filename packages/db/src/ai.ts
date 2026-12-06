@@ -2,8 +2,8 @@
  * AI jobs and styled photos (P6). A job is a slow call the phone starts and polls; a style
  * result is written by the worker, possibly after the photo was already published.
  */
-import type { AiJobKind, AiJobSubject, StyleStatus } from '@newlook/core';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { STYLE_PENDING_LIMIT_MS, type AiJobKind, type AiJobSubject, type StyleStatus } from '@newlook/core';
+import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from './client';
 import { isListedCode } from './catalog';
 import { aiJobs, auditLogs, productImages, products, uploads, variants } from './schema';
@@ -84,7 +84,13 @@ export async function setStyleResult(
   r: { status: StyleStatus; styledKey?: string; colorDelta?: number },
 ): Promise<{ code: string | null }> {
   if (r.status === 'READY' && !r.styledKey) throw new Error('a READY style result needs a styledKey');
-  const set = { styleStatus: r.status, styledKey: r.styledKey ?? null, colorDelta: r.colorDelta ?? null };
+  const set = {
+    styleStatus: r.status,
+    styledKey: r.styledKey ?? null,
+    colorDelta: r.colorDelta ?? null,
+    // PENDING starts the clock; any other status (a result, or a reset to NONE) stops it.
+    stylePendingAt: r.status === 'PENDING' ? sql`now()` : null,
+  };
 
   const pendingOnly = (col: typeof uploads.styleStatus | typeof productImages.styleStatus) =>
     r.status === 'PENDING' ? undefined : eq(col, 'PENDING');
@@ -121,4 +127,51 @@ export async function setStyleResult(
   });
 
   return { code: changed && (await isListedCode(db, changed)) ? changed : null };
+}
+
+/**
+ * Photos still PENDING after STYLE_PENDING_LIMIT_MS become FAILED: BullMQ can end a job without our
+ * failure handler (stalled too often, an unrecoverable error, the worker stopping), and the worker
+ * may be down. FAILED keeps the clean copy, which the site already shows, so the site is not called.
+ * Each product photo changed gets a system audit row; uploads are not audited. Deleted photos stay as they are.
+ */
+export async function expireStaleStyling(db: Db, now: Date): Promise<{ uploads: number; images: number }> {
+  const cutoff = new Date(now.getTime() - STYLE_PENDING_LIMIT_MS);
+  const failed = { styleStatus: 'FAILED' as const, stylePendingAt: null };
+  return db.transaction(async (tx) => {
+    const ups = await tx
+      .update(uploads)
+      .set(failed)
+      .where(and(eq(uploads.styleStatus, 'PENDING'), lt(uploads.stylePendingAt, cutoff)))
+      .returning({ id: uploads.id });
+    const imgs = await tx
+      .update(productImages)
+      .set(failed)
+      .where(
+        and(
+          eq(productImages.styleStatus, 'PENDING'),
+          lt(productImages.stylePendingAt, cutoff),
+          isNull(productImages.deletedAt),
+        ),
+      )
+      .returning({ variantId: productImages.variantId });
+    if (imgs.length > 0) {
+      const rows = await tx
+        .select({ id: variants.id, code: products.code })
+        .from(variants)
+        .innerJoin(products, eq(products.id, variants.productId))
+        .where(inArray(variants.id, [...new Set(imgs.map((i) => i.variantId))]));
+      const codeOf = new Map(rows.map((r) => [r.id, r.code]));
+      await tx.insert(auditLogs).values(
+        imgs.map((i) => ({
+          userId: null,
+          action: 'image.styled',
+          entity: 'product',
+          entityId: codeOf.get(i.variantId)!,
+          diff: { status: 'FAILED', reason: 'stale' },
+        })),
+      );
+    }
+    return { uploads: ups.length, images: imgs.length };
+  });
 }

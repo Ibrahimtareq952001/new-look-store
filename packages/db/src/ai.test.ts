@@ -1,11 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { NUMBERS, validateProductForm, type ProductDraft } from '@newlook/core';
+import { NUMBERS, STYLE_PENDING_LIMIT_MS, validateProductForm, type ProductDraft } from '@newlook/core';
 import { and, eq } from 'drizzle-orm';
 import { createTestDb, type TestDb } from './test-utils';
 import { seed } from './seed';
 import { getListedProduct } from './catalog';
 import { createProduct, type Actor } from './admin';
-import { createJob, failJob, finishJob, getJob, setStyleResult, startJob } from './ai';
+import { createJob, expireStaleStyling, failJob, finishJob, getJob, setStyleResult, startJob } from './ai';
 import { aiJobs, auditLogs, productImages, uploads, users } from './schema';
 
 let t: TestDb;
@@ -241,5 +241,129 @@ describe('style results', () => {
     expect(await keys()).toEqual(['s/k.webp']);
     await set({ useOriginal: true });
     expect(await keys()).toEqual([processed]);
+  });
+});
+
+describe('photos stuck on PENDING', () => {
+  // The real clock: other tests leave photos PENDING since "now", which must not count as stale.
+  const now = new Date();
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const upOf = async (id: string) => (await t.db.select().from(uploads).where(eq(uploads.id, id)))[0]!;
+  const setUp = (id: string, v: Partial<typeof uploads.$inferInsert>) =>
+    t.db.update(uploads).set(v).where(eq(uploads.id, id));
+  const setImg = (id: string, v: Partial<typeof productImages.$inferInsert>) =>
+    t.db.update(productImages).set(v).where(eq(productImages.uploadId, id));
+  const staleAudits = async (code: string) =>
+    (
+      await t.db
+        .select()
+        .from(auditLogs)
+        .where(and(eq(auditLogs.action, 'image.styled'), eq(auditLogs.entityId, code)))
+    ).filter((l) => (l.diff as { reason?: string }).reason === 'stale');
+
+  it('a PENDING write records when it started, and a result clears it', async () => {
+    const u = await upload();
+    const before = Date.now();
+    await setStyleResult(t.db, { uploadId: u.id }, { status: 'PENDING' });
+    const started = (await upOf(u.id)).stylePendingAt;
+    expect(started!.getTime()).toBeGreaterThanOrEqual(before - 2_000);
+    await setStyleResult(t.db, { uploadId: u.id }, { status: 'READY', styledKey: 's/ok.webp' });
+    expect(await upOf(u.id)).toMatchObject({ styleStatus: 'READY', stylePendingAt: null });
+    // The same on a published photo.
+    const w = await upload();
+    await publish([w]);
+    await setStyleResult(t.db, { uploadId: w.id }, { status: 'PENDING' });
+    expect((await imageOf(w.id)).stylePendingAt).toBeInstanceOf(Date);
+    await setStyleResult(t.db, { uploadId: w.id }, { status: 'FAILED' });
+    expect((await imageOf(w.id)).stylePendingAt).toBeNull();
+    // NONE (the queue was down) clears it too.
+    const v = await upload();
+    await setStyleResult(t.db, { uploadId: v.id }, { status: 'PENDING' });
+    await setStyleResult(t.db, { uploadId: v.id }, { status: 'NONE' });
+    expect(await upOf(v.id)).toMatchObject({ styleStatus: 'NONE', stylePendingAt: null });
+  });
+
+  it('a photo PENDING for more than 10 minutes becomes FAILED', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await setUp(u.id, { stylePendingAt: ago(STYLE_PENDING_LIMIT_MS + 1_000) });
+    const w = await upload({ status: 'PENDING' });
+    const { code } = await publish([w]);
+    await setImg(w.id, { stylePendingAt: ago(STYLE_PENDING_LIMIT_MS + 1_000) });
+
+    const r = await expireStaleStyling(t.db, now);
+    expect(r.uploads).toBeGreaterThanOrEqual(1);
+    expect(r.images).toBe(1);
+    expect(await upOf(u.id)).toMatchObject({ styleStatus: 'FAILED', stylePendingAt: null });
+    expect(await imageOf(w.id)).toMatchObject({ styleStatus: 'FAILED', stylePendingAt: null });
+    const audits = await staleAudits(code);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      userId: null,
+      entity: 'product',
+      diff: { status: 'FAILED', reason: 'stale' },
+    });
+    // A second sweep finds nothing more to do.
+    expect(await expireStaleStyling(t.db, now)).toEqual({ uploads: 0, images: 0 });
+    expect(await staleAudits(code)).toHaveLength(1);
+  });
+
+  it('a photo PENDING for less than 10 minutes is left alone', async () => {
+    const u = await upload({ status: 'PENDING' });
+    const w = await upload({ status: 'PENDING' });
+    const { code } = await publish([w]);
+    const recent = ago(STYLE_PENDING_LIMIT_MS - 1_000);
+    await setUp(u.id, { stylePendingAt: recent });
+    await setImg(w.id, { stylePendingAt: recent });
+    await expireStaleStyling(t.db, now);
+    expect(await upOf(u.id)).toMatchObject({ styleStatus: 'PENDING', stylePendingAt: recent });
+    expect(await imageOf(w.id)).toMatchObject({ styleStatus: 'PENDING', stylePendingAt: recent });
+    expect(await staleAudits(code)).toHaveLength(0);
+  });
+
+  it('a deleted photo is not touched', async () => {
+    const u = await upload({ status: 'PENDING' });
+    const { code } = await publish([u]);
+    await setImg(u.id, { stylePendingAt: ago(STYLE_PENDING_LIMIT_MS * 2), deletedAt: new Date() });
+    await expireStaleStyling(t.db, now);
+    expect((await imageOf(u.id)).styleStatus).toBe('PENDING');
+    expect(await staleAudits(code)).toHaveLength(0);
+  });
+
+  it('READY, COLOR_CHANGED and NONE photos are not touched', async () => {
+    const old = ago(STYLE_PENDING_LIMIT_MS * 2);
+    for (const status of ['READY', 'COLOR_CHANGED', 'NONE'] as const) {
+      const u = await upload();
+      await setUp(u.id, { styleStatus: status, stylePendingAt: old });
+      const w = await upload();
+      await publish([w]);
+      await setImg(w.id, { styleStatus: status, stylePendingAt: old });
+      await expireStaleStyling(t.db, now);
+      expect((await upOf(u.id)).styleStatus).toBe(status);
+      expect((await imageOf(w.id)).styleStatus).toBe(status);
+    }
+  });
+
+  it('a late result after expiry does not overwrite FAILED', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await publish([u]);
+    const old = ago(STYLE_PENDING_LIMIT_MS + 1_000);
+    await setImg(u.id, { stylePendingAt: old });
+    await expireStaleStyling(t.db, now);
+    // An upload that is still unsaved gets the same.
+    const v = await upload({ status: 'PENDING' });
+    await setUp(v.id, { stylePendingAt: old });
+    await expireStaleStyling(t.db, now);
+    await setStyleResult(t.db, { uploadId: v.id }, { status: 'READY', styledKey: 's/late.webp' });
+    expect(await upOf(v.id)).toMatchObject({ styleStatus: 'FAILED', styledKey: null });
+    await setStyleResult(t.db, { uploadId: u.id }, { status: 'READY', styledKey: 's/late.webp' });
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'FAILED', styledKey: null });
+  });
+
+  it('insertImages carries style_pending_at from the upload', async () => {
+    const u = await upload({ status: 'PENDING' });
+    const at = ago(120_000);
+    await setUp(u.id, { stylePendingAt: at });
+    await publish([u]);
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'PENDING', stylePendingAt: at });
   });
 });

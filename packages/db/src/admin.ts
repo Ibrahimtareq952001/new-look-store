@@ -223,7 +223,7 @@ async function insertImages(
   tx: Tx,
   variantId: string,
   ups: (Pick<typeof uploads.$inferSelect, 'id' | 'originalKey' | 'publicKey'> &
-    Partial<Pick<typeof uploads.$inferSelect, 'styledKey' | 'styleStatus' | 'colorDelta'>>)[],
+    Partial<Pick<typeof uploads.$inferSelect, 'styledKey' | 'styleStatus' | 'colorDelta' | 'stylePendingAt'>>)[],
   from: number,
 ) {
   if (ups.length === 0) return;
@@ -238,6 +238,7 @@ async function insertImages(
       styledKey: u.styledKey ?? null,
       styleStatus: u.styleStatus ?? ('NONE' as const),
       colorDelta: u.colorDelta ?? null,
+      stylePendingAt: u.stylePendingAt ?? null,
     })),
   );
 }

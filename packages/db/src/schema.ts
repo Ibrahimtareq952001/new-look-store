@@ -146,6 +146,8 @@ export const productImages = pgTable(
     styleStatus: styleStatus('style_status').notNull().default('NONE'),
     /** Delta E 2000 between the processed and the styled photo. */
     colorDelta: real('color_delta'),
+    /** When styling went PENDING; null otherwise. A photo PENDING for over 10 minutes is marked FAILED. */
+    stylePendingAt: timestamp('style_pending_at', { withTimezone: true }),
     /**
      * The upload this photo came from, so a late style result finds it. No foreign key: a save
      * deletes the uploads row in the same transaction that inserts the image.
@@ -155,7 +157,10 @@ export const productImages = pgTable(
     /** "×" on a photo: gone from the admin and the site; the row and its original stay (decision 2026-12-05). */
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
-  (t) => [index('product_images_upload_idx').on(t.uploadId)],
+  (t) => [
+    index('product_images_upload_idx').on(t.uploadId),
+    index('product_images_style_pending_idx').on(t.styleStatus, t.stylePendingAt),
+  ],
 );
 
 /** Photos uploaded in the admin that aren't attached to a colour yet (P7 cleans up old ones). */
@@ -171,9 +176,14 @@ export const uploads = pgTable(
     styledKey: text('styled_key'),
     styleStatus: styleStatus('style_status').notNull().default('NONE'),
     colorDelta: real('color_delta'),
+    /** When styling went PENDING; null otherwise (see product_images). */
+    stylePendingAt: timestamp('style_pending_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [index('uploads_user_idx').on(t.userId)],
+  (t) => [
+    index('uploads_user_idx').on(t.userId),
+    index('uploads_style_pending_idx').on(t.styleStatus, t.stylePendingAt),
+  ],
 );
 
 /** Single row (id = 1). */

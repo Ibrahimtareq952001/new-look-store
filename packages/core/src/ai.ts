@@ -118,6 +118,19 @@ export function imageKeyOf(i: {
   return i.styleStatus === 'READY' && !i.useOriginal ? i.styledKey : i.processedKey;
 }
 
+/** A photo PENDING for longer than this counts as FAILED (decision 2026-12-06, NLK-94). */
+export const STYLE_PENDING_LIMIT_MS = 10 * 60_000;
+
+/** The status to show: PENDING past the limit (or with no start time) is FAILED, so a dead worker cannot leave a photo "cleaning" forever. */
+export function effectiveStyleStatus(
+  s: { styleStatus: StyleStatus; stylePendingAt: Date | null },
+  now: Date,
+): StyleStatus {
+  if (s.styleStatus !== 'PENDING') return s.styleStatus;
+  if (!s.stylePendingAt || now.getTime() - s.stylePendingAt.getTime() > STYLE_PENDING_LIMIT_MS) return 'FAILED';
+  return s.styleStatus;
+}
+
 /** The BullMQ queue the web app fills and the worker drains. Lives here so `apps/web` can enqueue without importing the worker. */
 export const AI_QUEUE = 'ai';
 

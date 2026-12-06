@@ -43,6 +43,8 @@ async function anUpload(userId = me): Promise<{ id: string; publicKey: string }>
     .values({ id, userId, originalKey: `2026/12/${id}.jpg`, publicKey, width: 300, height: 400 });
   return { id, publicKey };
 }
+const pendingAtOf = async (id: string) =>
+  (await t.db.select({ s: uploads.stylePendingAt }).from(uploads).where(eq(uploads.id, id)))[0]!.s;
 const styleOf = async (id: string) =>
   (await t.db.select({ s: uploads.styleStatus }).from(uploads).where(eq(uploads.id, id)))[0]!.s;
 
@@ -100,13 +102,17 @@ describe('queueStyling (after an upload is stored)', () => {
   it('marks the upload PENDING before it is queued, so a fast result always lands', async () => {
     const u = await anUpload();
     let statusWhenQueued: string | undefined;
+    let startedWhenQueued: Date | null = null;
     const add = vi.fn(async () => {
       statusWhenQueued = await styleOf(u.id);
+      startedWhenQueued = await pendingAtOf(u.id);
       return true;
     });
     expect(await queueStyling(t.db, u.id, add)).toBe(true);
     expect(add).toHaveBeenCalledWith({ kind: 'STYLE', target: { uploadId: u.id } });
     expect(statusWhenQueued).toBe('PENDING');
+    expect(startedWhenQueued).toBeInstanceOf(Date); // style_pending_at is set with PENDING
+    expect(await pendingAtOf(u.id)).not.toBeNull();
     expect(await styleOf(u.id)).toBe('PENDING');
   });
 
@@ -114,6 +120,7 @@ describe('queueStyling (after an upload is stored)', () => {
     const u = await anUpload();
     expect(await queueStyling(t.db, u.id, async () => false)).toBe(false);
     expect(await styleOf(u.id)).toBe('NONE');
+    expect(await pendingAtOf(u.id)).toBeNull(); // the reset clears it
   });
 
   it('never resets a result that already landed', async () => {

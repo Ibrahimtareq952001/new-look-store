@@ -3,6 +3,7 @@ import { createDb } from '@newlook/db';
 import { Redis } from 'ioredis';
 import { createAiClient } from './ai-client';
 import { loadConfig } from './config';
+import { startStyleExpiry } from './expiry';
 import { createAiWorker } from './queue';
 
 const cfg = loadConfig();
@@ -27,10 +28,13 @@ const worker = createAiWorker({
 await worker.waitUntilReady();
 console.log(`worker: queue "ai" ready, concurrency ${cfg.concurrency}`);
 
+const expiry = startStyleExpiry({ db });
+
 let stopping = false;
 async function stop(): Promise<void> {
   if (stopping) return;
   stopping = true;
+  expiry.stop();
   await worker.close(); // lets a running job finish
   connection.disconnect();
   await pool.end();
