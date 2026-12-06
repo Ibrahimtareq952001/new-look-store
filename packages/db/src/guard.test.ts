@@ -57,6 +57,27 @@ describe('refuseMainDataForE2e', () => {
     expect(() => refuseMainDataForE2e(ci)).not.toThrow();
     expect(() => refuseMainDataForE2e({ ...ci, CI: 'false' })).toThrow();
   });
+  it('refuses the local dev ports even with CI set', () => {
+    const ci = { CI: 'true', DATABASE_URL: 'postgresql://newlook:newlook@localhost:5432/newlook' };
+    expect(() =>
+      refuseMainDataForE2e({ ...ci, DATABASE_URL: 'postgresql://newlook:newlook@localhost:15432/newlook' }),
+    ).toThrow(/CI.*15432/);
+    expect(() => refuseMainDataForE2e({ ...ci, REDIS_URL: 'redis://localhost:16379' })).toThrow(/CI.*16379/);
+  });
+  it('lets CI run with the exact ci.yml values', () => {
+    expect(() =>
+      refuseMainDataForE2e({
+        CI: 'true',
+        DATABASE_URL: 'postgresql://newlook:newlook@localhost:5432/newlook',
+        REDIS_URL: 'redis://localhost:6379',
+      }),
+    ).not.toThrow();
+  });
+  it('keeps the password out of the CI refusal', () => {
+    expect(() =>
+      refuseMainDataForE2e({ CI: '1', DATABASE_URL: 'postgresql://newlook:newlook@localhost:15432/newlook' }),
+    ).toThrow(expect.objectContaining({ message: expect.not.stringContaining('newlook:newlook@') }));
+  });
   it('never prints the connection string', () => {
     const url = 'postgresql://newlook:s3cret-pw@localhost:15432/newlook';
     expect(() => refuseMainDataForE2e({ ...e2e, DATABASE_URL: url })).toThrow(

@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { type PageRun, markdownTable, medianRun, stopper } from './lighthouse-lib';
+import { type PageRun, lighthouseArgs, markdownTable, medianRun, stopper } from './lighthouse-lib';
 
 const run = (performance: number, lcpMs: number): PageRun => ({
   path: '/',
@@ -55,4 +55,18 @@ test('no SIGKILL when the server stops within the grace period', async () => {
   await stop();
   await stop();
   expect(kill.mock.calls).toEqual([['SIGTERM']]);
+});
+
+test('lighthouse never reports errors to Sentry, and keeps its other flags', () => {
+  const args = lighthouseArgs('http://localhost:1/', '/tmp/x.json');
+  expect(args).toContain('--no-enable-error-reporting');
+  expect(args).toEqual(
+    expect.arrayContaining([
+      'http://localhost:1/',
+      '--output=json',
+      '--output-path=/tmp/x.json',
+      '--chrome-flags=--headless=new',
+      '--quiet',
+    ]),
+  );
 });

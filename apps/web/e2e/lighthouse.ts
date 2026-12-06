@@ -20,7 +20,7 @@ import { refuseMainDataForE2e } from '@newlook/db/guard';
 import { USED_MARKER_PATH } from './build-freshness';
 import { E2E_PORT, applyE2eEnv, e2eOrigin } from './e2e-env';
 import { ensureE2eBuild } from './ensure-build';
-import { type Lhr, type PageRun, markdownTable, medianRun, pageRunFromLhr, stopper } from './lighthouse-lib';
+import { type Lhr, type PageRun, lighthouseArgs, markdownTable, medianRun, pageRunFromLhr, stopper } from './lighthouse-lib';
 import { serveSpec } from './serve';
 
 // Prepare, the build and the server, spawned below, inherit the e2e stores (NLK-96).
@@ -159,11 +159,10 @@ async function waitForServer(url: string, timeoutMs = 120_000): Promise<void> {
 /** One Lighthouse run of `url` in a fresh headless Chrome, its JSON written to `jsonPath`. */
 function lighthouseRun(url: string, jsonPath: string): Promise<void> {
   return new Promise((done, fail) => {
-    const child = spawn(
-      LIGHTHOUSE_BIN,
-      [url, '--output=json', `--output-path=${jsonPath}`, '--chrome-flags=--headless=new', '--quiet'],
-      { stdio: 'inherit', env: { ...process.env, CHROME_PATH: chromePath } },
-    );
+    const child = spawn(LIGHTHOUSE_BIN, lighthouseArgs(url, jsonPath), {
+      stdio: 'inherit',
+      env: { ...process.env, CHROME_PATH: chromePath },
+    });
     lighthouseChild = child;
     child.on('error', fail);
     child.on('exit', (code) => {

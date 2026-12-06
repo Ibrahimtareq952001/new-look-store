@@ -130,3 +130,19 @@ export function stopper(
       if (!(await waitForExit())) kill('SIGKILL');
     })());
 }
+
+/**
+ * The Lighthouse CLI's arguments. `--no-enable-error-reporting` is always there: in a TTY the CLI
+ * asks whether it may report crashes to Google's Sentry and remembers the answer machine-wide, and
+ * this project's Lighthouse runs locally and sends nothing.
+ */
+export function lighthouseArgs(url: string, jsonPath: string): string[] {
+  return [
+    url,
+    '--output=json',
+    `--output-path=${jsonPath}`,
+    '--chrome-flags=--headless=new',
+    '--quiet',
+    '--no-enable-error-reporting',
+  ];
+}

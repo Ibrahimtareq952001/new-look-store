@@ -25,6 +25,9 @@ export function refuseUnlessDevDatabase(
 export const E2E_DATABASE = 'newlook_e2e';
 export const E2E_BUCKETS = { originals: 'newlook-e2e-originals', public: 'newlook-e2e-public' } as const;
 export const E2E_REDIS_DB = 1;
+/** This project's local dev compose ports; CI uses the stock 5432 and 6379. */
+const LOCAL_DEV_POSTGRES_PORT = '15432';
+const LOCAL_DEV_REDIS_PORT = '16379';
 
 /** True on a CI runner: `CI` is set to anything but `false` or `0`. */
 export function isCi(env: Record<string, string | undefined>): boolean {
@@ -62,7 +65,19 @@ function redisDb(url: string): string {
  * what it needs; never prints a URL (it holds the password).
  */
 export function refuseMainDataForE2e(env: Record<string, string | undefined>): void {
-  if (isCi(env)) return;
+  if (isCi(env)) {
+    // A truthy CI in a local shell must not unlock the dev stores: CI's services are on 5432/6379.
+    const onDevPort = (name: string, url: string | undefined, port: string) =>
+      url !== undefined && url !== '' && parseUrl(name, url).port === port;
+    if (
+      onDevPort('DATABASE_URL', env.DATABASE_URL, LOCAL_DEV_POSTGRES_PORT) ||
+      onDevPort('REDIS_URL', env.REDIS_URL, LOCAL_DEV_REDIS_PORT)
+    )
+      throw new Error(
+        `e2e refuses to run with CI set on the local dev ports (Postgres ${LOCAL_DEV_POSTGRES_PORT} / Redis ${LOCAL_DEV_REDIS_PORT}): CI runs on its own services`,
+      );
+    return;
+  }
   if (!env.DATABASE_URL) throw new Error('e2e refuses to run: DATABASE_URL is not set');
   const database = decodeURIComponent(parseUrl('DATABASE_URL', env.DATABASE_URL).pathname.slice(1));
   if (database !== E2E_DATABASE)
