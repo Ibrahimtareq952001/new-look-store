@@ -96,6 +96,8 @@ pnpm --filter @newlook/web e2e                    # (the local e2e command, NLK-
 
 The local e2e never touches the shop's dev data (NLK-96). It runs on its own stores, derived from `.env` by `apps/web/e2e/e2e-env.ts`: database `newlook_e2e`, buckets `newlook-e2e-originals` and `newlook-e2e-public` (and `S3_PUBLIC_URL` ending in that bucket), Redis database 1; only those names change. `e2e:prepare` creates the database and the buckets when missing. `playwright.config.ts`, `e2e:prepare` and `e2e` switch to them however the run was started, and refuse to start on `newlook`, the `originals`/`public` buckets or Redis database 0. A `.next` built by the e2e prerenders from `newlook_e2e`: run `pnpm build` again before serving the shop's own data. CI keeps its throwaway services, and its names.
 
+`pnpm --filter @newlook/web e2e:serve` serves the current `.next` the same way, on `localhost:3100` only (or `E2E_PORT`), for tools outside Playwright such as Lighthouse; it does not build. Stop it by the PID of its `tsx` process: pnpm does not pass the signal on.
+
 `pnpm data:count` prints the row count of every table in `newlook` and the object count of each dev bucket; `pnpm data:count -- --e2e` does the same for the e2e stores. It only reads, and prints names, never a connection string.
 
 Integration tests create a throwaway database per test file and drop it afterwards.

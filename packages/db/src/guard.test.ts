@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isCi, refuseMainDataForE2e, refuseUnlessDevDatabase } from './guard';
+import { isCi, refuseMainDataForE2e, refuseUnlessDevDatabase, withDatabase } from './guard';
 
 describe('refuseUnlessDevDatabase', () => {
   const local = 'postgresql://newlook:newlook@localhost:15432/newlook';
@@ -38,8 +38,12 @@ describe('refuseMainDataForE2e', () => {
     ).toThrow(/"newlook".*newlook_e2e/);
   });
   it('refuses the shop buckets', () => {
-    expect(() => refuseMainDataForE2e({ ...e2e, S3_BUCKET_ORIGINALS: 'originals' })).toThrow(/originals/);
-    expect(() => refuseMainDataForE2e({ ...e2e, S3_BUCKET_PUBLIC: 'public' })).toThrow(/public/);
+    expect(() => refuseMainDataForE2e({ ...e2e, S3_BUCKET_ORIGINALS: 'originals' })).toThrow(
+      /"originals".*newlook-e2e-originals/,
+    );
+    expect(() => refuseMainDataForE2e({ ...e2e, S3_BUCKET_PUBLIC: 'public' })).toThrow(
+      /"public".*newlook-e2e-public/,
+    );
   });
   it('refuses Redis database 0, named or not', () => {
     expect(() => refuseMainDataForE2e({ ...e2e, REDIS_URL: 'redis://localhost:16379' })).toThrow(/Redis/);
@@ -83,5 +87,22 @@ describe('isCi', () => {
     expect(isCi({ CI: '0' })).toBe(false);
     expect(isCi({ CI: '' })).toBe(false);
     expect(isCi({})).toBe(false);
+  });
+});
+
+describe('withDatabase', () => {
+  it('changes only the database: user, password, host, port and query stay', () => {
+    expect(withDatabase('postgresql://u:p@localhost:15432/newlook?sslmode=disable', 'newlook_e2e')).toBe(
+      'postgresql://u:p@localhost:15432/newlook_e2e?sslmode=disable',
+    );
+  });
+  it('sets a Redis database, with or without one in the URL', () => {
+    expect(withDatabase('redis://localhost:16379', '1')).toBe('redis://localhost:16379/1');
+    expect(withDatabase('redis://:pw@localhost:16379/0', '1')).toBe('redis://:pw@localhost:16379/1');
+  });
+  it('keeps a URL that does not parse out of its error', () => {
+    expect(() => withDatabase('postgresql://u:s3cret-pw@local host/x', 'y')).toThrow(
+      expect.objectContaining({ message: expect.not.stringMatching(/s3cret-pw/) }),
+    );
   });
 });

@@ -8,25 +8,10 @@
  * `.env` loading never override a variable already set. CI keeps its own throwaway services.
  */
 import pg from 'pg';
-import { E2E_BUCKETS, E2E_DATABASE, E2E_REDIS_DB, isCi } from '@newlook/db/guard';
+import { E2E_BUCKETS, E2E_DATABASE, E2E_REDIS_DB, isCi, parseUrl, withDatabase } from '@newlook/db/guard';
 import { ensureBuckets, s3ConfigFromEnv } from '@newlook/db/s3';
 
 type Env = Record<string, string | undefined>;
-
-/** Parses a URL without letting Node's error (whose `input` holds the password) escape. */
-function parseUrl(name: string, url: string): URL {
-  try {
-    return new URL(url);
-  } catch {
-    throw new Error(`${name} is not a valid URL`);
-  }
-}
-
-function withPath(name: string, url: string, path: string): string {
-  const u = parseUrl(name, url);
-  u.pathname = path;
-  return u.toString();
-}
 
 /** The e2e values of the variables that name a store; `{}` in CI. */
 export function e2eEnv(env: Env): Record<string, string> {
@@ -46,11 +31,11 @@ export function e2eEnv(env: Env): Record<string, string> {
   publicUrl.pathname = segments.join('/');
 
   return {
-    DATABASE_URL: withPath('DATABASE_URL', env.DATABASE_URL, `/${E2E_DATABASE}`),
+    DATABASE_URL: withDatabase(env.DATABASE_URL, E2E_DATABASE),
     S3_BUCKET_ORIGINALS: E2E_BUCKETS.originals,
     S3_BUCKET_PUBLIC: E2E_BUCKETS.public,
     S3_PUBLIC_URL: publicUrl.toString(),
-    REDIS_URL: withPath('REDIS_URL', env.REDIS_URL ?? 'redis://localhost:16379', `/${E2E_REDIS_DB}`),
+    REDIS_URL: withDatabase(env.REDIS_URL ?? 'redis://localhost:16379', String(E2E_REDIS_DB), 'REDIS_URL'),
   };
 }
 
@@ -88,7 +73,7 @@ export async function ensureDatabase(serverUrl: string, name: string): Promise<'
 export async function ensureE2eStores(env: Env = process.env): Promise<void> {
   if (!env.DATABASE_URL) throw new Error('DATABASE_URL is not set: run pnpm --filter @newlook/web e2e');
   const database = decodeURIComponent(parseUrl('DATABASE_URL', env.DATABASE_URL).pathname.slice(1));
-  const made = await ensureDatabase(withPath('DATABASE_URL', env.DATABASE_URL, '/postgres'), database);
+  const made = await ensureDatabase(withDatabase(env.DATABASE_URL, 'postgres'), database);
   if (made === 'created') console.log(`e2e: created the database "${database}"`);
   await ensureBuckets(s3ConfigFromEnv(env));
 }

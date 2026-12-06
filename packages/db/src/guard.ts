@@ -33,12 +33,22 @@ export function isCi(env: Record<string, string | undefined>): boolean {
 }
 
 /** Parses a URL without letting Node's error (whose `input` holds the password) escape. */
-function parseUrl(name: string, url: string): URL {
+export function parseUrl(name: string, url: string): URL {
   try {
     return new URL(url);
   } catch {
     throw new Error(`${name} is not a valid URL`);
   }
+}
+
+/**
+ * The same URL with another database: the path of a Postgres URL, or the number of a Redis one.
+ * User, password, host, port and query stay.
+ */
+export function withDatabase(url: string, db: string, name = 'DATABASE_URL'): string {
+  const u = parseUrl(name, url);
+  u.pathname = `/${db}`;
+  return u.toString();
 }
 
 /** The Redis database a URL names; none, or an empty path, is database 0. */

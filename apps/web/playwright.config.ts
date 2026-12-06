@@ -2,13 +2,15 @@ import { defineConfig, devices } from '@playwright/test';
 import { E2E_AI_PORT, E2E_AI_TOKEN, E2E_AI_URL, E2E_INTERNAL_TOKEN, E2E_QUEUE_PREFIX } from './e2e/ai-env';
 import { currentBuildState } from './e2e/build-freshness';
 import { applyE2eEnv } from './e2e/e2e-env';
-import { refuseMainDataForE2e } from '@newlook/db/guard';
+import { isCi, refuseMainDataForE2e } from '@newlook/db/guard';
 
 // NLK-96: a local e2e runs on newlook_e2e, the newlook-e2e-* buckets and Redis database 1, never the
 // shop's dev data. However it was started (`pnpm test:e2e`, a bare `playwright test`), this switches
 // to them or refuses; the web servers, the stub and the worker inherit process.env. CI: no change.
 applyE2eEnv(process.env);
 refuseMainDataForE2e(process.env);
+/** CI=false or CI=0 is a local run, as in the guard. */
+const CI = isCi(process.env);
 
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 const PUBLIC_PORT = PORT + 1;
@@ -18,7 +20,7 @@ const AI_ENV = { INTERNAL_TOKEN: E2E_INTERNAL_TOKEN, AI_QUEUE_PREFIX: E2E_QUEUE_
 // NLK-97: a local run on a stale or already-used build fails with no real bug. Playwright loads this
 // file again in every worker, after global-setup has marked the build as used, so only the main
 // process checks (workers have TEST_WORKER_INDEX). CI builds right before its one run.
-if (!process.env.CI && process.env.TEST_WORKER_INDEX === undefined) {
+if (!CI && process.env.TEST_WORKER_INDEX === undefined) {
   const state = currentBuildState();
   if (state !== 'fresh') {
     if (process.env.E2E_ALLOW_STALE_BUILD === '1') {
@@ -36,8 +38,8 @@ export default defineConfig({
   globalSetup: './e2e/global-setup.ts',
   globalTeardown: './e2e/global-teardown.ts',
   fullyParallel: false,
-  retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
+  retries: CI ? 1 : 0,
+  reporter: CI ? [['github'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: `http://localhost:${PORT}`,
     locale: 'ar-EG',
@@ -93,14 +95,14 @@ export default defineConfig({
       url: `http://localhost:${PORT}/admin/login`,
       // A production build on localhost: allow the local SITE_URL / S3_PUBLIC_URL (instrumentation.ts).
       env: { ALLOW_LOCAL_URLS: 'true', ...AI_ENV },
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: !CI,
       timeout: 120_000,
     },
     {
       command: `pnpm start --hostname localhost --port ${PUBLIC_PORT}`,
       url: `http://localhost:${PUBLIC_PORT}/admin/login`,
       env: { SITE_PUBLIC: 'true', ALLOW_LOCAL_URLS: 'true', ...AI_ENV },
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: !CI,
       timeout: 120_000,
     },
     // The AI service, faked (e2e/ai-stub.ts): no model runs in a test (P6).
@@ -108,7 +110,7 @@ export default defineConfig({
       command: 'pnpm exec tsx e2e/ai-stub.ts',
       url: `${E2E_AI_URL}/health`,
       env: { AI_TOKEN: E2E_AI_TOKEN, E2E_AI_PORT: String(E2E_AI_PORT) },
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: !CI,
       timeout: 30_000,
     },
     // The worker (apps/worker), on the same database, Redis and S3 as the web server above, with
