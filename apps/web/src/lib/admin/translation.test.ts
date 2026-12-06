@@ -4,6 +4,8 @@ import {
   applyTranslation,
   asTranslation,
   translateInto,
+  formEnglish,
+  translationDraft,
   translationSource,
   typedEnglish,
   withTranslation,
@@ -105,6 +107,22 @@ describe('applyTranslation', () => {
     expect(r.filled).not.toContain('colour:a');
   });
 
+  test('a field the person changed after the tap is theirs, in either mode (round 1)', () => {
+    const atTap = { nameEn: 'Old', descriptionEn: '', materialEn: '', colours: { 0: 'Ivory', 1: '' } };
+    // While the job ran: the name retyped, the description typed, colour 0 cleared.
+    const now = { ...atTap, nameEn: 'Typed meanwhile', descriptionEn: 'Mine', colours: { 0: '', 1: '' } };
+    const again = applyTranslation(now, t, 'again', [], ids, atTap);
+    expect(again.english).toEqual({
+      nameEn: 'Typed meanwhile',
+      descriptionEn: 'Mine',
+      materialEn: 'Cotton',
+      colours: { 0: '', 1: 'Navy' },
+    });
+    expect(again.filled).toEqual(['materialEn', 'colour:1']);
+    const missing = applyTranslation(now, t, 'missing', [], ids, atTap);
+    expect(missing.filled).toEqual(['materialEn', 'colour:1']);
+  });
+
   test('never changes what it was given', () => {
     const en = structuredClone(empty);
     applyTranslation(en, t, 'again', [], ids);
@@ -151,6 +169,17 @@ describe("translateInto and typedEnglish: the edit screen's English, tagged by h
     const again = translateInto(mine, t, 'again', ids);
     expect(again.english.nameEn).toBe('Classic cotton shirt');
     expect(again.touched).toEqual([]);
+  });
+
+  test('"ترجم تاني": a field typed while the job ran keeps the typed text and no tag', () => {
+    const atTap = { ...empty, nameEn: 'Old' };
+    const r = typedEnglish({ ...start, english: atTap }, 'descriptionEn', 'Typed meanwhile');
+    const again = translateInto(r, t, 'again', ids, atTap);
+    expect(again.english.descriptionEn).toBe('Typed meanwhile');
+    expect(again.tags.descriptionEn).toBeUndefined();
+    expect(again.touched).toEqual(['descriptionEn']);
+    expect(again.english.nameEn).toBe('Classic cotton shirt');
+    expect(again.tags.nameEn).toBe('again');
   });
 
   test('typing the same value changes nothing', () => {
@@ -203,6 +232,27 @@ describe('withTranslation: "ترجم تاني من العربي" on the add form
     expect(r.touched).toEqual(['nameAr']);
   });
 
+  test('a field typed while the job ran keeps the typed text and is not tagged', () => {
+    const before = review({ nameAr: 'قميص', nameEn: 'Old' });
+    const atTap = formEnglish(before.fields);
+    const meanwhile = { ...before, fields: { ...before.fields, descriptionEn: 'Typed meanwhile' } };
+    const r = withTranslation(meanwhile, one, atTap);
+    expect(r.fields.descriptionEn).toBe('Typed meanwhile');
+    expect(r.suggested).not.toContain('descriptionEn');
+    expect(r.fields.nameEn).toBe('Classic cotton shirt');
+  });
+
+  test('a ready colour with its circle chosen keeps its own English name', () => {
+    const ready = { nameAr: 'سماوي', nameEn: 'Sky blue', hex: '#BFD4EA' };
+    const r = withTranslation(review({ nameAr: 'قميص', colour: ready }), {
+      ...one,
+      colorNamesEn: ['Light blue'],
+    });
+    expect(r.fields.colour).toEqual(ready);
+    expect(r.suggested).not.toContain('colorNameEn');
+    expect(r.fields.nameEn).toBe('Classic cotton shirt');
+  });
+
   test('keeps an English field the translation left empty', () => {
     const r = withTranslation(review({ descriptionEn: 'Mine' }), { ...one, descriptionEn: null });
     expect(r.fields.descriptionEn).toBe('Mine');
@@ -220,5 +270,38 @@ describe('translationSource: what the edit screen asks to translate', () => {
     expect(translationSource('p1', saved, screen, ['أبيض', 'كحلي'])).toEqual({
       draft: { ...screen, colorNamesAr: ['أبيض', 'كحلي'] },
     });
+  });
+});
+
+describe('translationDraft: what the add form sends', () => {
+  const form = (colour: { nameAr: string; nameEn: string; hex: string }) => ({
+    nameAr: 'قميص',
+    descriptionAr: 'وصف',
+    materialAr: '',
+    nameEn: '',
+    descriptionEn: '',
+    materialEn: '',
+    typeKey: '',
+    occasions: [],
+    colour,
+  });
+  test('the Arabic as typed, with a colour of its own', () => {
+    expect(translationDraft(form({ nameAr: 'زيتي غامق', nameEn: '', hex: '#3B4A2F' }))).toEqual({
+      nameAr: 'قميص',
+      descriptionAr: 'وصف',
+      materialAr: '',
+      colorNamesAr: ['زيتي غامق'],
+    });
+  });
+  test('no colour name for a ready colour with its circle chosen, or a colour without a name', () => {
+    expect(
+      translationDraft(form({ nameAr: 'سماوي', nameEn: 'Sky blue', hex: '#bfd4ea' })).colorNamesAr,
+    ).toEqual([]);
+    expect(translationDraft(form({ nameAr: ' ', nameEn: '', hex: '' })).colorNamesAr).toEqual([]);
+  });
+  test('a ready name on another circle is a colour of its own: it is sent', () => {
+    expect(translationDraft(form({ nameAr: 'سماوي', nameEn: '', hex: '#123456' })).colorNamesAr).toEqual([
+      'سماوي',
+    ]);
   });
 });

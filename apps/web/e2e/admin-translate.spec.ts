@@ -19,7 +19,7 @@ const T = {
   nameEn: 'Translated test shirt',
   descriptionEn: 'A translated description.',
   materialEn: 'Cotton',
-  colourEn: 'Sky blue',
+  colourEn: 'Translated colour',
 };
 const FAILED = 'الاقتراحات ماشتغلتش المرة دي';
 const FAILED_2 = 'مفيش مشكلة: الصور اتحفظت، واملا البيانات بإيدك عادي. أو جرّب الاقتراحات تاني.';
@@ -86,6 +86,19 @@ const lastTranslateSubject = () =>
       .orderBy(desc(aiJobs.createdAt))
       .limit(1);
     return job?.subject ?? null;
+  });
+
+/** The status of the owner's latest translation job for this Arabic name. */
+const jobStatusOf = (nameAr: string) =>
+  withDb(async (db) => {
+    const rows = await db
+      .select({ status: aiJobs.status, subject: aiJobs.subject })
+      .from(aiJobs)
+      .where(eq(aiJobs.kind, 'TRANSLATE'))
+      .orderBy(desc(aiJobs.createdAt))
+      .limit(20);
+    const row = rows.find((r) => r.subject.kind === 'TRANSLATE' && r.subject.nameAr === nameAr);
+    return row?.status ?? null;
   });
 
 /** A product with one photo, a description and a material, added by hand and published. */
@@ -238,9 +251,15 @@ test('a failed translation changes nothing', async ({ page }) => {
 });
 
 test.describe('the add form', () => {
-  /** What the stub suggests (e2e/ai-stub.ts). */
-  const S = { nameAr: 'قميص تجربة مقترح', nameEn: 'Suggested test shirt' };
+  /** What the stub suggests (e2e/ai-stub.ts): سماوي is a ready colour, its circle picked. */
+  const S = { nameAr: 'قميص تجربة مقترح', nameEn: 'Suggested test shirt', colourEn: 'Sky blue' };
   const english = (page: Page) => page.locator('details').filter({ has: page.locator('summary') });
+
+  /** Until release(), the phone hears every job as still RUNNING (the job itself goes on). */
+  async function holdAnswers(page: Page): Promise<() => Promise<void>> {
+    await page.route(JOBS, (route) => route.fulfill({ json: { status: 'RUNNING' } }));
+    return () => page.unroute(JOBS);
+  }
 
   test('ترجم تاني من العربي translates the Arabic as typed, and only انشر saves it', async ({ page }) => {
     await page.goto('/admin/products/new');
@@ -251,25 +270,28 @@ test.describe('the add form', () => {
     await expect(name).toHaveValue(S.nameAr, AI_WAIT);
     const section = english(page);
     const nameEn = section.getByRole('textbox', { name: 'Name', exact: true });
+    const descriptionEn = section.getByRole('textbox', { name: 'Description', exact: true });
+    const colourEn = section.getByRole('textbox', { name: 'Colour', exact: true });
     await expect(nameEn).toHaveValue(S.nameEn);
+    await expect(colourEn).toHaveValue(S.colourEn);
     await expect(section.getByText(AGAIN_HELP)).toBeVisible();
 
     const nameAr = 'قميص تجربة مترجم من العربي';
     await name.fill(nameAr);
+    const release = await holdAnswers(page);
     await section.getByRole('button', { name: 'ترجم تاني من العربي' }).click();
+    // Typed while the translation is on its way: the person's, and the result leaves it.
+    const typed = 'Typed while it translates';
+    await descriptionEn.fill(typed);
+    await release();
     await expect(nameEn).toHaveValue(T.nameEn, AI_WAIT);
-    await expect(section.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue(
-      T.descriptionEn,
-    );
+    await expect(descriptionEn).toHaveValue(typed);
     await expect(section.getByRole('textbox', { name: 'Material', exact: true })).toHaveValue(T.materialEn);
-    await expect(section.getByRole('textbox', { name: 'Colour', exact: true })).toHaveValue(T.colourEn);
+    // A ready colour's English name is fixed: its name is not sent, and nothing replaces it.
+    await expect(colourEn).toHaveValue(S.colourEn);
     await expect(section).toHaveAttribute('open', '');
     await expect(section.locator('summary')).toContainText('ترجمة تلقائية');
-    expect(await lastTranslateSubject()).toMatchObject({
-      kind: 'TRANSLATE',
-      nameAr,
-      colorNamesAr: ['سماوي'],
-    });
+    expect(await lastTranslateSubject()).toMatchObject({ kind: 'TRANSLATE', nameAr, colorNamesAr: [] });
     const saved = () =>
       withDb(async (db) =>
         db.select({ code: products.code }).from(products).where(eq(products.nameAr, nameAr)),
@@ -282,10 +304,30 @@ test.describe('the add form', () => {
     const [row] = await saved();
     expect(await englishOf(row!.code)).toEqual({
       nameEn: T.nameEn,
-      descriptionEn: T.descriptionEn,
+      descriptionEn: typed,
       materialEn: T.materialEn,
-      colours: [T.colourEn],
+      colours: [S.colourEn],
       status: 'COMPLETE',
     });
+  });
+
+  test('a failed suggestion and a failed translation show one failed block, not two', async ({ page }) => {
+    await page.goto('/admin/products/new');
+    await page.getByLabel('اختار صور من الموبايل').setInputFiles([fixture('ai-dark.jpg')]);
+    await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(1);
+    await page.getByRole('link', { name: 'التالي' }).click();
+    const failed = status(page, FAILED);
+    await expect(failed).toHaveCount(1, AI_WAIT); // the suggestion failed (the dark photo)
+    const nameAr = 'قميص تجربة ترجمته بتفشل في الإضافة';
+    await page.getByRole('textbox', { name: 'اسم المنتج', exact: true }).fill(nameAr);
+    const section = english(page);
+    await section.locator('summary').click();
+    const again = section.getByRole('button', { name: 'ترجم تاني من العربي' });
+    await again.click();
+    // The translation fails too (the stub's "بتفشل"): the button is back once the job is over.
+    await expect.poll(() => jobStatusOf(nameAr), AI_WAIT).toBe('FAILED');
+    await expect(again).toBeEnabled();
+    await expect(failed).toHaveCount(1);
+    await expect(page.getByText(FAILED_2)).toHaveCount(1);
   });
 });

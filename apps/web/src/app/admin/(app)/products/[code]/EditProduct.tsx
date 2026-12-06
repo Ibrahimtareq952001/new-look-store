@@ -10,6 +10,7 @@ import {
   translateInto,
   translationSource,
   typedEnglish,
+  type EnglishFields,
   type EnglishKey,
   type EnglishReview,
   type TranslateMode,
@@ -139,13 +140,16 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
       }),
     );
 
-  /** The colours whose Arabic names went with the job, in order: their English comes back to them. */
-  const sentColours = useRef<string[]>([]);
+  /**
+   * At the tap: the colours whose Arabic names went with the job, in order (their English comes
+   * back to them), and the English as it was then. A field typed after the tap stays as typed.
+   */
+  const asked = useRef<{ colourIds: string[]; english: EnglishFields } | null>(null);
   const translation = useTranslation(
-    useCallback(
-      (t: AiTranslation, mode: TranslateMode) => setEn((r) => translateInto(r, t, mode, sentColours.current)),
-      [],
-    ),
+    useCallback((t: AiTranslation, mode: TranslateMode) => {
+      const at = asked.current;
+      if (at) setEn((r) => translateInto(r, t, mode, at.colourIds, at.english));
+    }, []),
   );
   /**
    * "ترجم تاني من العربي" / "ترجم الناقص": the saved product's Arabic, or the Arabic on screen once
@@ -153,7 +157,7 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
    */
   const translate = (mode: TranslateMode) => {
     if (translation.status === 'waiting') return;
-    sentColours.current = p.colours.map((c) => c.id);
+    asked.current = { colourIds: p.colours.map((c) => c.id), english };
     const saved = { nameAr: p.nameAr, descriptionAr: p.descriptionAr ?? '', materialAr: p.materialAr ?? '' };
     const screen = {
       nameAr: fields.nameAr,

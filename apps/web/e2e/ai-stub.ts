@@ -144,7 +144,7 @@ const server = createServer((req, res) => {
           nameEn: 'Translated test shirt',
           descriptionEn: q.descriptionAr ? 'A translated description.' : null,
           materialEn: q.materialAr ? 'Cotton' : null,
-          colorNamesEn: q.colorNamesAr.map(() => 'Sky blue'),
+          colorNamesEn: q.colorNamesAr.map(() => 'Translated colour'),
         };
         return send(res, 200, t);
       }

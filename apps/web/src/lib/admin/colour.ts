@@ -16,3 +16,12 @@ export function colourNamed(value: Colour, nameAr: string): Colour {
     ? { nameAr, hex: known.hex, nameEn: englishFor(value.nameEn, known.nameEn) }
     : { ...value, nameAr };
 }
+
+/**
+ * A ready colour with its circle chosen: one of the presets, named and coloured as it is. Its
+ * English name is the preset's, fixed (a translation never replaces it, P6 Task 10).
+ */
+export function isReadyColour(c: Colour): boolean {
+  const known = presetForName(c.nameAr);
+  return !!known && known.hex.toUpperCase() === c.hex.trim().toUpperCase();
+}

@@ -13,7 +13,7 @@ import {
   withSuggestion,
   type Review,
 } from '@/lib/admin/suggestions';
-import { withTranslation } from '@/lib/admin/translation';
+import { formEnglish, translationDraft, withTranslation, type EnglishFields } from '@/lib/admin/translation';
 import { AdminHeader } from '@/components/admin/AdminHeader';
 import { useConfirm } from '@/components/admin/ConfirmDialog';
 import { PhotoStep } from '@/components/admin/PhotoStep';
@@ -136,9 +136,14 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
     useCallback((s: Suggestion) => setForm((r) => suggestInto(r, s, types, systems)), [types, systems]),
   );
   const { job, status: aiStatus, start: startSuggestions, resume } = suggestions;
+  /** The English at the tap of "ترجم تاني من العربي": a field typed after it stays as typed. */
+  const englishAtTap = useRef<EnglishFields | null>(null);
   /** "ترجم تاني من العربي" (P6, Task 10): the English replaced, for the person to review. */
   const translation = useTranslation(
-    useCallback((t: AiTranslation) => setForm((r) => withTranslation(r, t)), []),
+    useCallback((t: AiTranslation) => {
+      const atTap = englishAtTap.current;
+      if (atTap) setForm((r) => withTranslation(r, t, atTap));
+    }, []),
   );
 
   useEffect(() => {
@@ -210,16 +215,11 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
       if (why === 'login') router.push('/admin/login');
     });
 
-  /** The Arabic as typed now; a colour without a name yet has no English name to get. */
+  /** The Arabic as typed now (translationDraft: a ready colour's English name is fixed). */
   const translateAgain = () => {
-    const colour = fields.colour.nameAr.trim();
-    const draft = {
-      nameAr: fields.nameAr,
-      descriptionAr: fields.descriptionAr,
-      materialAr: fields.materialAr,
-      colorNamesAr: colour ? [colour] : [],
-    };
-    void translation.translate({ draft }, 'again').then((why) => {
+    if (translation.status === 'waiting') return;
+    englishAtTap.current = formEnglish(fields);
+    void translation.translate({ draft: translationDraft(fields) }, 'again').then((why) => {
       if (why === 'login') router.push('/admin/login');
     });
   };
@@ -323,7 +323,10 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
               waiting={translation.status === 'waiting'}
               disabled={fields.nameAr.trim() === ''}
             />
-            {translation.status === 'failed' ? <SuggestionsFailed onRetry={translateAgain} /> : null}
+            {/* One failed block on the screen: the suggestions' own, at the top, says it already. */}
+            {translation.status === 'failed' && aiStatus !== 'failed' ? (
+              <SuggestionsFailed onRetry={translateAgain} />
+            ) : null}
           </>
         }
         top={

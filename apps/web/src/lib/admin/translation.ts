@@ -5,6 +5,7 @@
  * person reviews, then presses "احفظ" or "احفظ الترجمة".
  */
 import type { AiTranslation, FormField, SuggestibleForm } from '@newlook/core/ai';
+import { isReadyColour } from './colour';
 import type { Review } from './suggestions';
 
 /** "ترجم تاني من العربي" (again: tagged "ترجمة تلقائية") or "ترجم الناقص" (missing: tagged "اقتراح"). */
@@ -40,11 +41,12 @@ export function asTranslation(x: unknown): AiTranslation | null {
 }
 
 /**
- * A translation into the English fields. `again` replaces each field the translation has, typed
- * or not (the person asked for it); `missing` fills only an empty field nobody touched. What the
- * translation left empty is never cleared. `colourIds` are the colours whose Arabic names were
- * sent, in that order: the n-th English name is theirs. A colour no longer on the screen is
- * skipped. Never changes `en`.
+ * A translation into the English fields. `again` replaces each field the translation has, as it
+ * was at the tap, typed or not (the person asked for it); `missing` fills only an empty field
+ * nobody touched. Either way a field the person changed after the tap (its value is no longer
+ * the one in `atTap`) is theirs and is left alone. What the translation left empty is never
+ * cleared. `colourIds` are the colours whose Arabic names were sent, in that order: the n-th
+ * English name is theirs. A colour no longer on the screen is skipped. Never changes `en`.
  */
 export function applyTranslation(
   en: EnglishFields,
@@ -52,15 +54,20 @@ export function applyTranslation(
   mode: TranslateMode,
   touched: readonly EnglishKey[],
   colourIds: readonly string[],
+  atTap: EnglishFields = en,
 ): { english: EnglishFields; filled: EnglishKey[] } {
   const english: EnglishFields = { ...en, colours: { ...en.colours } };
   const filled: EnglishKey[] = [];
-  const may = (key: EnglishKey, now: string, v: string | null | undefined): v is string =>
-    !blank(v) && (mode === 'again' || (blank(now) && !touched.includes(key)));
+  const may = (
+    key: EnglishKey,
+    now: string,
+    then: string | undefined,
+    v: string | null | undefined,
+  ): v is string => !blank(v) && now === then && (mode === 'again' || (blank(now) && !touched.includes(key)));
 
   for (const k of ['nameEn', 'descriptionEn', 'materialEn'] as const) {
     const v = t[k];
-    if (may(k, en[k], v)) {
+    if (may(k, en[k], atTap[k], v)) {
       english[k] = v;
       filled.push(k);
     }
@@ -68,7 +75,7 @@ export function applyTranslation(
   colourIds.forEach((id, i) => {
     const now = en.colours[id];
     const v = t.colorNamesEn[i];
-    if (now !== undefined && may(`colour:${id}`, now, v)) {
+    if (now !== undefined && may(`colour:${id}`, now, atTap.colours[id], v)) {
       english.colours[id] = v;
       filled.push(`colour:${id}`);
     }
@@ -83,14 +90,18 @@ export type EnglishReview = {
   touched: EnglishKey[];
 };
 
-/** A translation into the edit screen. A replaced field is the translation's again, not the person's. */
+/**
+ * A translation into the edit screen, against the English as it was at the tap (`atTap`). A
+ * replaced field is the translation's again, not the person's.
+ */
 export function translateInto(
   r: EnglishReview,
   t: AiTranslation,
   mode: TranslateMode,
   colourIds: readonly string[],
+  atTap: EnglishFields = r.english,
 ): EnglishReview {
-  const { english, filled } = applyTranslation(r.english, t, mode, r.touched, colourIds);
+  const { english, filled } = applyTranslation(r.english, t, mode, r.touched, colourIds, atTap);
   const tags = { ...r.tags };
   for (const k of filled) tags[k] = mode;
   return { english, tags, touched: r.touched.filter((k) => !filled.includes(k)) };
@@ -122,19 +133,44 @@ const FORM_FIELD: Record<string, FormField> = {
   [`colour:${FORM_COLOUR}`]: 'colorNameEn',
 };
 
-/**
- * "ترجم تاني من العربي" on the add form: the English fields replaced, the colour's name too,
- * and each one it wrote tagged (the section then shows "ترجمة تلقائية").
- */
-export function withTranslation<F extends SuggestibleForm>(r: Review<F>, t: AiTranslation): Review<F> {
-  const f = r.fields;
-  const en = {
+/** The add form's English fields, as applyTranslation reads them (its one colour by FORM_COLOUR). */
+export function formEnglish(f: SuggestibleForm): EnglishFields {
+  return {
     nameEn: f.nameEn,
     descriptionEn: f.descriptionEn,
     materialEn: f.materialEn,
     colours: { [FORM_COLOUR]: f.colour.nameEn },
   };
-  const { english, filled } = applyTranslation(en, t, 'again', [], [FORM_COLOUR]);
+}
+
+/**
+ * What "ترجم تاني من العربي" on the add form sends: the Arabic as typed now. The colour's name
+ * goes only when it has one and is not a ready colour with its circle chosen: that one's English
+ * name is fixed (controller ruling, Task 10 round 1).
+ */
+export function translationDraft(f: SuggestibleForm): TranslationDraft {
+  const colour = f.colour.nameAr.trim();
+  return {
+    nameAr: f.nameAr,
+    descriptionAr: f.descriptionAr,
+    materialAr: f.materialAr,
+    colorNamesAr: colour && !isReadyColour(f.colour) ? [colour] : [],
+  };
+}
+
+/**
+ * "ترجم تاني من العربي" on the add form: the English fields as they were at the tap (`atTap`,
+ * formEnglish then) replaced, the colour's name too unless it is a ready colour's, and each one
+ * it wrote tagged (the section then shows "ترجمة تلقائية"). A field changed after the tap stays.
+ */
+export function withTranslation<F extends SuggestibleForm>(
+  r: Review<F>,
+  t: AiTranslation,
+  atTap: EnglishFields = formEnglish(r.fields),
+): Review<F> {
+  const f = r.fields;
+  const colourIds = isReadyColour(f.colour) ? [] : [FORM_COLOUR];
+  const { english, filled } = applyTranslation(formEnglish(f), t, 'again', [], colourIds, atTap);
   const wrote = filled.map((k) => FORM_FIELD[k]!);
   return {
     fields: {
