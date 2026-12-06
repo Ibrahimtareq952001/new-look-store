@@ -4,6 +4,7 @@
  * Product photos never pass through this script: they keep their true colours.
  *
  *   pnpm --filter @newlook/scripts gen:photos -- --src ~/Downloads/NewLook
+ *   pnpm --filter @newlook/scripts gen:photos -- --file <path> --slot <slot>   (one photo)
  *
  * The sources stay outside Git. Only the outputs are committed.
  */
@@ -67,11 +68,57 @@ export async function makeOgImage(input: string, output: string): Promise<void> 
     .toFile(output);
 }
 
+/** The largest max(R,G,B) − min(R,G,B) over all pixels; 0 for a 1-channel image. */
+export async function maxChroma(path: string): Promise<number> {
+  const { data, info } = await sharp(path).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  if (info.channels < 3) return 0;
+  let max = 0;
+  for (let i = 0; i + 2 < data.length; i += info.channels) {
+    const r = data[i]!;
+    const g = data[i + 1]!;
+    const b = data[i + 2]!;
+    const c = Math.max(r, g, b) - Math.min(r, g, b);
+    if (c > max) max = c;
+  }
+  return max;
+}
+
+const DEFAULT_OUT = resolve(import.meta.dirname, '../apps/web/public/photos');
+
+/** One photo into one slot: `<outDir>/<slot>.jpg` (og goes through makeOgImage). */
+export async function convertOne(file: string, slot: SitePhoto, outDir = DEFAULT_OUT): Promise<string> {
+  if (!Object.hasOwn(SITE_PHOTOS, slot)) {
+    throw new Error(`Unknown slot "${slot}". Slots: ${Object.keys(SITE_PHOTOS).join(', ')}`);
+  }
+  if (!existsSync(file)) throw new Error(`Missing source for ${slot}: ${file}`);
+  mkdirSync(outDir, { recursive: true });
+  const output = join(outDir, `${slot}.jpg`);
+  if (slot === 'og') await makeOgImage(file, output);
+  else await makeSitePhoto(file, output);
+  return output;
+}
+
+function flag(argv: string[], name: string): string | undefined {
+  const at = argv.indexOf(name);
+  return at >= 0 ? argv[at + 1] : undefined;
+}
+
 async function main(argv: string[]) {
-  const at = argv.indexOf('--src');
-  const src = at >= 0 ? argv[at + 1] : undefined;
-  if (!src) throw new Error('Usage: gen:photos -- --src <folder with the approved photos>');
-  const out = resolve(import.meta.dirname, '../apps/web/public/photos');
+  const file = flag(argv, '--file');
+  const slotArg = flag(argv, '--slot');
+  const out = flag(argv, '--out-dir') ?? DEFAULT_OUT;
+  if (file || slotArg) {
+    if (!file || !slotArg) throw new Error('Usage: gen:photos -- --file <path> --slot <slot> [--out-dir <folder>]');
+    const written = await convertOne(file, slotArg as SitePhoto, out);
+    console.log(`${slotArg}.jpg  → ${written}`);
+    return;
+  }
+  const src = flag(argv, '--src');
+  if (!src) {
+    throw new Error(
+      'Usage: gen:photos -- --src <folder with the approved photos>\n   or: gen:photos -- --file <path> --slot <slot>',
+    );
+  }
   mkdirSync(out, { recursive: true });
 
   for (const [slot, file] of Object.entries(SITE_PHOTOS) as [SitePhoto, string][]) {

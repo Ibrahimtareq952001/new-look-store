@@ -119,4 +119,13 @@ test.describe('home', () => {
     await expect(page.getByRole('button', { name: 'القائمة' })).toBeHidden();
     expect(await crimsonOnCharcoal(page)).toEqual([]);
   });
+
+  test('a phone downloads the hero at most 1200 px wide', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile', 'the phone-sized download is only checked on the phone');
+    await page.goto('/');
+    const img = page.locator('section picture img').first();
+    await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.currentSrc)).not.toBe('');
+    const src = await img.evaluate((i: HTMLImageElement) => i.currentSrc);
+    expect(Number(new URL(src, page.url()).searchParams.get('w'))).toBeLessThanOrEqual(1200);
+  });
 });
