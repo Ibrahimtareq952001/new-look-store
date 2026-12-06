@@ -36,13 +36,20 @@ export default defineConfig({
     // Adding and editing products, after the other admin specs: each publish renders pages and
     // converts photos, and next to it the "a customer a moment later" checks would measure
     // that load, not the shop's (a warm visit took 1.2 s instead of 0.3 s).
-    // Ordering photos uploads and converts them too (NLK-70).
     {
       name: 'admin-publish',
       use: { ...devices['Pixel 7'] },
       // The numbers count every walk-in, so they run apart from the walk-in button's spec.
-      testMatch: /admin-(add|edit|numbers|photo-order)/,
+      testMatch: /admin-(add|edit|numbers)/,
       dependencies: ['admin'],
+    },
+    // Ordering photos (NLK-70), last and on its own: its uploads and conversions, next to the
+    // publish specs, made their logins and publishes miss the 5 s waits (2 runs of 5, 2026-12-06).
+    {
+      name: 'admin-photos',
+      use: { ...devices['Pixel 7'] },
+      testMatch: /admin-photo-order/,
+      dependencies: ['admin-publish'],
     },
     // The same build, served with SITE_PUBLIC=true: launch-day sitemap and robots.
     {
