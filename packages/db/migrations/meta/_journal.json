@@ -43,6 +43,13 @@
       "when": 1796477269879,
       "tag": "0005_image_soft_delete",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796506662347,
+      "tag": "0006_admin_writes",
+      "breakpoints": true
     }
   ]
 }

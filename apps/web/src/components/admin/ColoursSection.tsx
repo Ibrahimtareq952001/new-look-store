@@ -103,7 +103,7 @@ function ColourCard({ colour: c, canDelete }: { colour: EditColour; canDelete: b
     const ids = stored.map((i) => i.id).filter((id) => id !== key);
     ids.splice(to, 0, key);
     setOrder(ids);
-    // One save after the last move of a drag, not one per tile passed.
+    // One save after the last of a few quick taps on ↑ ↓, not one per tap.
     clearTimeout(saving.current);
     saving.current = setTimeout(() => {
       void answer(() => reorderImagesAction(c.id, ids)).then((ok) =>

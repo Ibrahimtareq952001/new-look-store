@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { E2E_EDITOR, E2E_USER } from './global-setup';
 
 /** The open/closed status comes from the server (/api/open-status); pin what it answers. */
@@ -66,4 +66,16 @@ export async function saveAndWait(page: Page, act: () => Promise<void>) {
   await act();
   await saved;
   await page.waitForTimeout(1000);
+}
+
+/**
+ * Tap a toggle button until it shows as pressed. A page is on screen before React runs, and a
+ * tap then is lost (site-journey failed this way, 2026-12-05). Never taps a pressed button
+ * again: the size buttons toggle.
+ */
+export async function press(button: Locator) {
+  await expect(async () => {
+    if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true', { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
 }

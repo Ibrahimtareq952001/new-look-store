@@ -1,6 +1,5 @@
 'use client';
 
-import { useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { copy } from '@/lib/admin/copy';
 import type { Photo } from './usePhotoUploads';
 import styles from './add.module.css';
@@ -12,54 +11,33 @@ type Props = {
   onMove: (key: string, to: number) => void;
 };
 
+type Step = 'earlier' | 'later' | 'cover';
+
 /**
- * The photos in order; the first is the cover. Drag a photo (pointer events, so a finger works)
- * or focus it and use the arrow keys to move it. In a right-to-left grid, ← moves it later.
+ * The photos in order; the first is the cover. Each stored photo has ↑ (one step nearer the
+ * cover), ↓ (one step away) and, unless it is the cover, "خليها الغلاف" (NLK-70: buttons, not a
+ * drag, so a finger can move a photo across rows; Ibrahim, 2026-12-06).
  */
 export function PhotoGrid({ photos, onRetry, onRemove, onMove }: Props) {
-  const dragging = useRef<string | null>(null);
-
-  const onKeyDown = (e: KeyboardEvent<HTMLLIElement>, key: string, index: number) => {
-    const step = e.key === 'ArrowLeft' ? 1 : e.key === 'ArrowRight' ? -1 : 0;
-    if (step === 0 || e.target !== e.currentTarget) return;
-    e.preventDefault();
-    onMove(key, index + step);
-    // Keep the focus on the photo that moved.
-    requestAnimationFrame(() =>
-      (document.querySelector(`[data-photo="${key}"]`) as HTMLElement | null)?.focus(),
-    );
-  };
-
-  const onPointerMove = (e: PointerEvent<HTMLUListElement>) => {
-    const key = dragging.current;
-    if (!key) return;
-    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-photo]');
-    const to = over ? photos.findIndex((p) => p.key === over.dataset.photo) : -1;
-    if (to >= 0 && photos[to]!.key !== key) onMove(key, to);
-  };
-  const stop = () => {
-    dragging.current = null;
+  const move = (key: string, to: number, step: Step) => {
+    onMove(key, to);
+    // Keep the focus on the photo that moved: on the same button, or the other arrow once that
+    // one is off (↑ on the cover, ↓ on the last photo).
+    requestAnimationFrame(() => {
+      const buttons = [step, step === 'later' ? 'earlier' : 'later'].map((s) =>
+        document.querySelector<HTMLButtonElement>(`[data-move="${key}:${s}"]`),
+      );
+      buttons.find((b) => b && !b.disabled)?.focus();
+    });
   };
 
   // "صورة ١", "صورة ٢", … count only the photos that arrived.
   const number = new Map(photos.filter((p) => p.status === 'done').map((p, i) => [p.key, i + 1]));
   return (
-    <ul className={styles.photos} onPointerMove={onPointerMove} onPointerUp={stop} onPointerCancel={stop}>
+    <ul className={styles.photos}>
       {photos.map((p, i) => {
         return (
-          <li
-            key={p.key}
-            data-photo={p.key}
-            className={styles.photo}
-            tabIndex={p.status === 'done' ? 0 : -1}
-            aria-roledescription={p.status === 'done' ? 'صورة تتحرك' : undefined}
-            onKeyDown={(e) => onKeyDown(e, p.key, i)}
-            onPointerDown={(e) => {
-              if (p.status !== 'done' || (e.target as HTMLElement).closest('button')) return;
-              dragging.current = p.key;
-              (e.currentTarget.parentElement as HTMLElement).setPointerCapture?.(e.pointerId);
-            }}
-          >
+          <li key={p.key} className={styles.photo}>
             <div
               className={i === 0 && p.status === 'done' ? `${styles.frame} ${styles.cover}` : styles.frame}
             >
@@ -102,6 +80,42 @@ export function PhotoGrid({ photos, onRetry, onRemove, onMove }: Props) {
                   </button>
                 ) : null}
               </div>
+            ) : null}
+            {p.status === 'done' ? (
+              <>
+                <div className={styles.order}>
+                  <button
+                    type="button"
+                    className={styles.move}
+                    data-move={`${p.key}:earlier`}
+                    aria-label={copy.photo.earlier(number.get(p.key)!)}
+                    disabled={i === 0}
+                    onClick={() => move(p.key, i - 1, 'earlier')}
+                  >
+                    <span aria-hidden="true">↑</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.move}
+                    data-move={`${p.key}:later`}
+                    aria-label={copy.photo.later(number.get(p.key)!)}
+                    disabled={photos[i + 1]?.status !== 'done'}
+                    onClick={() => move(p.key, i + 1, 'later')}
+                  >
+                    <span aria-hidden="true">↓</span>
+                  </button>
+                </div>
+                {i > 0 ? (
+                  <button
+                    type="button"
+                    className={styles.makeCover}
+                    data-move={`${p.key}:cover`}
+                    onClick={() => move(p.key, 0, 'cover')}
+                  >
+                    {copy.photo.makeCover}
+                  </button>
+                ) : null}
+              </>
             ) : null}
           </li>
         );

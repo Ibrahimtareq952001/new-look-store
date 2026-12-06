@@ -30,6 +30,7 @@ async function asActor() {
 export async function createProductAction(
   input: ProductFormInput,
   mode: 'publish' | 'hidden',
+  key?: string,
 ): Promise<CreateResult> {
   const actor = await asActor();
   if (!actor) return { ok: false, reason: 'login' };
@@ -38,7 +39,14 @@ export async function createProductAction(
   try {
     const checked = validateProductForm(input, mode);
     if (!checked.ok) return { ok: false, errors: checked.errors };
-    ({ code } = await createProduct(getDb(), actor, checked.value, mode));
+    // The same key again (a retry after a lost answer) gets the first save's code.
+    ({ code } = await createProduct(
+      getDb(),
+      actor,
+      checked.value,
+      mode,
+      typeof key === 'string' ? key : undefined,
+    ));
   } catch (error) {
     console.error('createProductAction', error);
     return { ok: false, reason: 'error' };

@@ -81,15 +81,33 @@ test('hiding a product takes it off the site at once; showing it brings it back'
   expect((await site.goto(`/p/${code}`))?.status()).toBe(200);
 });
 
+test('"ظاهر" on a product with no photo is refused and says what is missing', async ({ page }) => {
+  await page.goto('/admin/products/new');
+  await page.getByRole('link', { name: 'التالي' }).click();
+  await page.getByLabel('اسم المنتج').fill('قميص تجربة من غير صور');
+  await page.getByLabel('النوع').selectOption({ label: 'قميص' });
+  await page.getByRole('radio', { name: 'كحلي' }).check();
+  await page.getByRole('button', { name: 'الشغل' }).click();
+  await page.getByRole('button', { name: 'احفظه مخفي' }).click();
+  await expect(page.getByText('اتحفظ ✓')).toBeVisible();
+  const code = new URL(page.url()).searchParams.get('saved')!;
+  await page.goto(`/admin/products/${code}`);
+  await page.getByLabel('ظاهر على الموقع').check();
+  await saveAndWait(page, () => page.getByRole('button', { name: 'احفظ التعديلات' }).click());
+  await expect(page.getByText('ضيف صورة واحدة على الأقل')).toBeVisible();
+  await expect(page.getByText('اتحفظ ✓')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByLabel('ظاهر على الموقع')).not.toBeChecked();
+});
+
 test('reordering photos changes the site cover', async ({ page }) => {
   const code = await publishWithOneColour(page, 'بليزر تجربة غلاف', 'بيج');
   await page.goto(`/admin/products/${code}`);
   const second = page.getByRole('img', { name: 'صورة ٢' });
   const file = (src: string | null) => new URL(src!, 'http://x').pathname.split('/').pop();
   const wanted = file(await second.getAttribute('src'));
-  const tile = second.locator('xpath=ancestor::li[1]');
-  await tile.focus();
-  await saveAndWait(page, () => tile.press('ArrowRight')); // earlier, in a right-to-left grid
+  const tile = page.getByRole('listitem').filter({ has: second });
+  await saveAndWait(page, () => tile.getByRole('button', { name: 'خليها الغلاف' }).click());
   await expect(page.getByRole('img', { name: 'صورة ١' })).toHaveAttribute('src', new RegExp(wanted!));
   const site = await page.context().newPage();
   await site.goto(`/p/${code}`);
@@ -134,7 +152,9 @@ test('a deleted colour leaves the site but its original stays in storage', async
   }
 });
 
-test('deleting one photo takes it off the admin and the site; its original stays in storage', async ({ page }) => {
+test('deleting one photo takes it off the admin and the site; its original stays in storage', async ({
+  page,
+}) => {
   const code = await publishWithOneColour(page, 'بليزر تجربة مسح صورة', 'كحلي');
   const [key] = await originalKeysOf(code, 'كحلي');
   await page.goto(`/admin/products/${code}`);
@@ -148,7 +168,9 @@ test('deleting one photo takes it off the admin and the site; its original stays
   await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(1);
   const site = await page.context().newPage();
   await site.goto(`/p/${code}`);
-  const shown = await site.locator('main img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src') ?? ''));
+  const shown = await site
+    .locator('main img')
+    .evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src') ?? ''));
   expect(shown.length).toBeGreaterThan(0);
   expect(shown.map(file)).not.toContain(gone);
   const cfg = s3ConfigFromEnv();
@@ -189,6 +211,18 @@ test('filling the English name and colour clears "ترجمة ناقصة" from th
   await expect(page.getByText('اتحفظ ✓')).toBeVisible();
   await page.goto(`/admin?q=${code}`);
   await expect(page.getByRole('article').filter({ hasText: code })).not.toContainText('ترجمة ناقصة');
+});
+
+test('"احفظ التعديلات" keeps the colour\'s English name typed next to it', async ({ page }) => {
+  const code = await publishWithOneColour(page, 'بليزر تجربة ترجمة اللون', 'فيروزي', '#30D5C8');
+  await page.goto(`/admin/products/${code}`);
+  await page.getByLabel('الاسم بالإنجليزي').fill('Test blazer');
+  await page.getByLabel('اسم اللون بالإنجليزي').fill('Turquoise');
+  await saveAndWait(page, () => page.getByRole('button', { name: 'احفظ التعديلات' }).click());
+  await expect(page.getByText('اتحفظ ✓')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('اسم اللون بالإنجليزي')).toHaveValue('Turquoise');
+  await expect(page.getByText('الترجمة الإنجليزي ناقصة')).toHaveCount(0);
 });
 
 // Not the HTTP status: with Cache Components the shell (and its 200) is sent before the page's

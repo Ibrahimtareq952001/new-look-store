@@ -30,7 +30,7 @@ export default defineConfig({
       name: 'admin',
       use: { ...devices['Pixel 7'] },
       testMatch: /admin-/,
-      testIgnore: /admin-(add|edit|numbers)/,
+      testIgnore: /admin-(add|edit|numbers|photo-order)/,
       dependencies: ['mobile', 'desktop'],
     },
     // Adding and editing products, after the other admin specs: each publish renders pages and
@@ -43,6 +43,14 @@ export default defineConfig({
       testMatch: /admin-(add|edit|numbers)/,
       dependencies: ['admin'],
     },
+    // Ordering photos (NLK-70), last and on its own: its uploads and conversions, next to the
+    // publish specs, made their logins and publishes miss the 5 s waits (2 runs of 5, 2026-12-06).
+    {
+      name: 'admin-photos',
+      use: { ...devices['Pixel 7'] },
+      testMatch: /admin-photo-order/,
+      dependencies: ['admin-publish'],
+    },
     // The same build, served with SITE_PUBLIC=true: launch-day sitemap and robots.
     {
       name: 'public',
@@ -52,7 +60,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `pnpm start --port ${PORT}`,
+      command: `pnpm start --hostname localhost --port ${PORT}`,
       url: `http://localhost:${PORT}/admin/login`,
       // A production build on localhost: allow the local SITE_URL / S3_PUBLIC_URL (instrumentation.ts).
       env: { ALLOW_LOCAL_URLS: 'true' },
@@ -60,7 +68,7 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: `pnpm start --port ${PUBLIC_PORT}`,
+      command: `pnpm start --hostname localhost --port ${PUBLIC_PORT}`,
       url: `http://localhost:${PUBLIC_PORT}/admin/login`,
       env: { SITE_PUBLIC: 'true', ALLOW_LOCAL_URLS: 'true' },
       reuseExistingServer: !process.env.CI,

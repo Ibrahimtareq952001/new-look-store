@@ -11,6 +11,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -212,6 +213,25 @@ export const walkInLogs = pgTable('walk_in_logs', {
   createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
 });
+
+/**
+ * The answers of admin saves, by a key the phone makes for each save (final review, Important
+ * #2). On a weak connection a save can arrive while its answer is lost; the phone sends it again
+ * with the same key and gets the first answer, so nothing is made twice and photos used by the
+ * first save don't make every retry fail.
+ */
+export const adminWrites = pgTable(
+  'admin_writes',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    key: uuid('key').notNull(),
+    result: jsonb('result').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] })],
+);
 
 export const auditLogs = pgTable('audit_logs', {
   id: id(),

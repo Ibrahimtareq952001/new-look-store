@@ -7,7 +7,8 @@ import type { ProductFields } from './ProductForm';
 
 const KEY = 'nl-admin-new-product';
 
-export type Draft = { fields: ProductFields; photos: Photo[] };
+/** key: the save key once a save was tried, so a retry after a reload is the same save. */
+export type Draft = { fields: ProductFields; photos: Photo[]; key?: string };
 
 export function saveDraft(draft: Draft): void {
   try {

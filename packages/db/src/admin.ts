@@ -18,8 +18,9 @@ import {
 } from '@newlook/core';
 import { and, asc, eq, gt, gte, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { Db } from './client';
-import { productSellable } from './catalog';
+import { productSellable, productShown } from './catalog';
 import {
+  adminWrites,
   auditLogs,
   productImages,
   products,
@@ -84,6 +85,13 @@ export class OwnerAccountError extends Error {
   constructor() {
     super("the owner's account can't be closed");
     this.name = 'OwnerAccountError';
+  }
+}
+/** Showing a product the site would not list: no colour with a ready photo, or no available size. */
+export class NotSellableError extends Error {
+  constructor(readonly reason: 'photo' | 'size') {
+    super(`a product needs a ${reason} before it is shown`);
+    this.name = 'NotSellableError';
   }
 }
 export class UsernameTakenError extends Error {
@@ -418,58 +426,85 @@ export async function createProduct(
   actor: Actor,
   draft: ProductDraft,
   mode: 'publish' | 'hidden',
+  key?: string,
 ): Promise<{ code: string }> {
   if (draft.uploadIds.length > MAX_PHOTOS) throw new PhotoLimitError();
-  return db.transaction(async (tx) => {
-    const type = await typeByKey(tx, draft.typeKey);
-    const system = await systemByKey(tx, draft.systemKey);
-    // The range comes from the stored system, not from what the form sent.
-    const sizes = reconcileSizes(draft.sizes, expandRange(systemDef(system), draft.rangeFrom, draft.rangeTo));
-    const ups = await takeUploads(tx, actor, draft.uploadIds);
-    const [p] = await tx
-      .insert(products)
-      .values({
+  return db.transaction(async (tx) =>
+    once(tx, actor, key, async () => {
+      const type = await typeByKey(tx, draft.typeKey);
+      const system = await systemByKey(tx, draft.systemKey);
+      // The range comes from the stored system, not from what the form sent.
+      const sizes = reconcileSizes(
+        draft.sizes,
+        expandRange(systemDef(system), draft.rangeFrom, draft.rangeTo),
+      );
+      const ups = await takeUploads(tx, actor, draft.uploadIds);
+      const [p] = await tx
+        .insert(products)
+        .values({
+          nameAr: draft.nameAr,
+          nameEn: draft.nameEn,
+          descriptionAr: draft.descriptionAr,
+          descriptionEn: draft.descriptionEn,
+          materialAr: draft.materialAr,
+          materialEn: draft.materialEn,
+          typeId: type.id,
+          occasions: draft.occasions,
+          price: draft.price,
+          isNew: draft.isNew,
+          isVisible: mode === 'publish',
+          sizeSystemId: system.id,
+          rangeFrom: draft.rangeFrom,
+          rangeTo: draft.rangeTo,
+          translationStatus: translationStatusOf(draft, [{ colorNameEn: draft.colour.nameEn }]),
+        })
+        .returning({ id: products.id, code: products.code });
+      const [v] = await tx
+        .insert(variants)
+        .values({
+          productId: p!.id,
+          colorNameAr: draft.colour.nameAr,
+          colorNameEn: draft.colour.nameEn,
+          colorHex: draft.colour.hex,
+          position: 0,
+        })
+        .returning({ id: variants.id });
+      if (sizes.length) await tx.insert(variantSizes).values(sizes.map((s) => ({ variantId: v!.id, ...s })));
+      await insertImages(tx, v!.id, ups, 0);
+      await audit(tx, actor, 'product.create', 'product', p!.code, {
+        mode,
         nameAr: draft.nameAr,
-        nameEn: draft.nameEn,
-        descriptionAr: draft.descriptionAr,
-        descriptionEn: draft.descriptionEn,
-        materialAr: draft.materialAr,
-        materialEn: draft.materialEn,
-        typeId: type.id,
-        occasions: draft.occasions,
-        price: draft.price,
-        isNew: draft.isNew,
-        isVisible: mode === 'publish',
-        sizeSystemId: system.id,
-        rangeFrom: draft.rangeFrom,
-        rangeTo: draft.rangeTo,
-        translationStatus: translationStatusOf(draft, [{ colorNameEn: draft.colour.nameEn }]),
-      })
-      .returning({ id: products.id, code: products.code });
-    const [v] = await tx
-      .insert(variants)
-      .values({
-        productId: p!.id,
-        colorNameAr: draft.colour.nameAr,
-        colorNameEn: draft.colour.nameEn,
-        colorHex: draft.colour.hex,
-        position: 0,
-      })
-      .returning({ id: variants.id });
-    if (sizes.length) await tx.insert(variantSizes).values(sizes.map((s) => ({ variantId: v!.id, ...s })));
-    await insertImages(tx, v!.id, ups, 0);
-    await audit(tx, actor, 'product.create', 'product', p!.code, {
-      mode,
-      nameAr: draft.nameAr,
-      variantId: v!.id,
-      photos: ups.length,
-    });
-    return { code: p!.code };
-  });
+        variantId: v!.id,
+        photos: ups.length,
+      });
+      return { code: p!.code };
+    }),
+  );
+}
+
+/**
+ * Run a save once per key: a repeat of the same key by the same person gets the first answer.
+ * Two copies arriving together wait for each other on the key's lock. No key: just run it.
+ */
+async function once<T>(tx: Tx, actor: Actor, key: string | undefined, run: () => Promise<T>): Promise<T> {
+  if (key === undefined || !isUuid(key)) return run();
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${actor.id}:${key}`}, 0))`);
+  const [hit] = await tx
+    .select({ result: adminWrites.result })
+    .from(adminWrites)
+    .where(and(eq(adminWrites.userId, actor.id), eq(adminWrites.key, key)));
+  if (hit) return hit.result as T;
+  const result = await run();
+  await tx.insert(adminWrites).values({ userId: actor.id, key, result });
+  return result;
 }
 
 /** The edit form's fields: everything in a draft except the first colour, its photos and sizes. */
-export type ProductEdits = Omit<ProductDraft, 'colour' | 'uploadIds' | 'sizes'> & { isVisible: boolean };
+export type ProductEdits = Omit<ProductDraft, 'colour' | 'uploadIds' | 'sizes'> & {
+  isVisible: boolean;
+  /** The colours' English names, as typed in the same English section (optional). */
+  colours?: Translation['colours'];
+};
 
 /**
  * Save the edit form. When the size system or range changes, every colour's sizes follow:
@@ -498,10 +533,8 @@ export async function updateProduct(db: Db, actor: Actor, code: string, edits: P
       rangeFrom: edits.rangeFrom,
       rangeTo: edits.rangeTo,
     };
-    const diff = changes({ ...p, occasions: enumArray(p.occasions) }, next);
-    if (Object.keys(diff).length === 0) return;
-
-    await tx.update(products).set(next).where(eq(products.id, p.id));
+    const diff: Record<string, unknown> = changes({ ...p, occasions: enumArray(p.occasions) }, next);
+    if (Object.keys(diff).length) await tx.update(products).set(next).where(eq(products.id, p.id));
     if (diff.sizeSystemId || diff.rangeFrom || diff.rangeTo) {
       const vs = await tx.select({ id: variants.id }).from(variants).where(eq(variants.productId, p.id));
       for (const v of vs) {
@@ -521,9 +554,26 @@ export async function updateProduct(db: Db, actor: Actor, code: string, edits: P
         if (added.length) await tx.insert(variantSizes).values(added.map((s) => ({ variantId: v.id, ...s })));
       }
     }
+    await saveColourNames(tx, p.id, edits.colours ?? [], diff);
+    if (Object.keys(diff).length === 0) return;
+    if (!p.isVisible && edits.isVisible) await assertSellable(tx, p.id);
     await refreshTranslation(tx, p.id);
     await audit(tx, actor, 'product.update', 'product', code, diff);
   });
+}
+
+/**
+ * Before a hidden product is shown: it needs what publishing needs (plan Choice 3), checked with
+ * the site's own listed rule, so "ظاهر" never says yes to a product the site leaves out.
+ */
+async function assertSellable(tx: Tx, productId: string): Promise<void> {
+  const [row] = (
+    await tx.execute<{ shown: boolean; sellable: boolean }>(
+      sql`SELECT ${productShown()} AS shown, ${productSellable()} AS sellable FROM products p WHERE p.id = ${productId}`,
+    )
+  ).rows;
+  if (!row?.shown) throw new NotSellableError('photo');
+  if (!row.sellable) throw new NotSellableError('size');
 }
 
 /** Show or hide a product, or mark it new. */
@@ -537,6 +587,7 @@ export async function setProductFlags(
     const { p } = await productForUpdate(tx, code);
     const diff = changes(p, flags);
     if (Object.keys(diff).length === 0) return;
+    if (!p.isVisible && flags.isVisible) await assertSellable(tx, p.id);
     await tx.update(products).set(flags).where(eq(products.id, p.id));
     await audit(tx, actor, 'product.update', 'product', code, diff);
   });
@@ -577,40 +628,43 @@ export async function addVariant(
   colour: { nameAr: string; nameEn: string | null; hex: string },
   uploadIds: string[],
   available: string[],
+  key?: string,
 ): Promise<{ variantId: string }> {
   if (uploadIds.length > MAX_PHOTOS) throw new PhotoLimitError();
-  return db.transaction(async (tx) => {
-    const { p, system } = await productForUpdate(tx, code);
-    const open = new Set(available.map(cleanSize));
-    const sizes = expandRange(systemDef(system), p.rangeFrom, p.rangeTo).map((size) => ({
-      size,
-      available: open.has(size),
-    }));
-    const [{ next }] = (await tx
-      .select({ next: sql<number>`coalesce(max(${variants.position}), -1)::int + 1` })
-      .from(variants)
-      .where(eq(variants.productId, p.id))) as [{ next: number }];
-    const ups = await takeUploads(tx, actor, uploadIds);
-    const [v] = await tx
-      .insert(variants)
-      .values({
-        productId: p.id,
-        colorNameAr: colour.nameAr,
-        colorNameEn: colour.nameEn,
-        colorHex: colour.hex,
-        position: next,
-      })
-      .returning({ id: variants.id });
-    if (sizes.length) await tx.insert(variantSizes).values(sizes.map((s) => ({ variantId: v!.id, ...s })));
-    await insertImages(tx, v!.id, ups, 0);
-    await refreshTranslation(tx, p.id);
-    await audit(tx, actor, 'variant.add', 'product', code, {
-      variantId: v!.id,
-      nameAr: colour.nameAr,
-      photos: ups.length,
-    });
-    return { variantId: v!.id };
-  });
+  return db.transaction(async (tx) =>
+    once(tx, actor, key, async () => {
+      const { p, system } = await productForUpdate(tx, code);
+      const open = new Set(available.map(cleanSize));
+      const sizes = expandRange(systemDef(system), p.rangeFrom, p.rangeTo).map((size) => ({
+        size,
+        available: open.has(size),
+      }));
+      const [{ next }] = (await tx
+        .select({ next: sql<number>`coalesce(max(${variants.position}), -1)::int + 1` })
+        .from(variants)
+        .where(eq(variants.productId, p.id))) as [{ next: number }];
+      const ups = await takeUploads(tx, actor, uploadIds);
+      const [v] = await tx
+        .insert(variants)
+        .values({
+          productId: p.id,
+          colorNameAr: colour.nameAr,
+          colorNameEn: colour.nameEn,
+          colorHex: colour.hex,
+          position: next,
+        })
+        .returning({ id: variants.id });
+      if (sizes.length) await tx.insert(variantSizes).values(sizes.map((s) => ({ variantId: v!.id, ...s })));
+      await insertImages(tx, v!.id, ups, 0);
+      await refreshTranslation(tx, p.id);
+      await audit(tx, actor, 'variant.add', 'product', code, {
+        variantId: v!.id,
+        nameAr: colour.nameAr,
+        photos: ups.length,
+      });
+      return { variantId: v!.id };
+    }),
+  );
 }
 
 /**
@@ -643,6 +697,30 @@ export type Translation = {
  * "احفظ الترجمة": the English fields only (the product's and its colours'), nothing else.
  * An empty field is cleared. A colour that isn't this product's live colour is refused.
  */
+/** Write the colours' English names that changed, and add each change to diff. */
+async function saveColourNames(
+  tx: Tx,
+  productId: string,
+  colours: Translation['colours'],
+  diff: Record<string, unknown>,
+): Promise<void> {
+  for (const c of colours) {
+    const [v] = isUuid(c.variantId)
+      ? await tx
+          .select()
+          .from(variants)
+          .where(
+            and(eq(variants.id, c.variantId), eq(variants.productId, productId), isNull(variants.deletedAt)),
+          )
+      : [];
+    if (!v) throw new NotFoundError('colour', c.variantId);
+    const nameEn = c.nameEn.trim() === '' ? null : c.nameEn.trim();
+    if (v.colorNameEn === nameEn) continue;
+    await tx.update(variants).set({ colorNameEn: nameEn }).where(eq(variants.id, v.id));
+    diff[`colour:${v.colorNameAr}`] = [v.colorNameEn, nameEn];
+  }
+}
+
 export async function saveTranslation(db: Db, actor: Actor, code: string, t: Translation): Promise<void> {
   const text = (s: string) => (s.trim() === '' ? null : s.trim());
   await db.transaction(async (tx) => {
@@ -654,21 +732,7 @@ export async function saveTranslation(db: Db, actor: Actor, code: string, t: Tra
     };
     const diff: Record<string, unknown> = changes(p, next);
     if (Object.keys(diff).length) await tx.update(products).set(next).where(eq(products.id, p.id));
-    for (const c of t.colours) {
-      const [v] = isUuid(c.variantId)
-        ? await tx
-            .select()
-            .from(variants)
-            .where(
-              and(eq(variants.id, c.variantId), eq(variants.productId, p.id), isNull(variants.deletedAt)),
-            )
-        : [];
-      if (!v) throw new NotFoundError('colour', c.variantId);
-      const nameEn = text(c.nameEn);
-      if (v.colorNameEn === nameEn) continue;
-      await tx.update(variants).set({ colorNameEn: nameEn }).where(eq(variants.id, v.id));
-      diff[`colour:${v.colorNameAr}`] = [v.colorNameEn, nameEn];
-    }
+    await saveColourNames(tx, p.id, t.colours, diff);
     if (Object.keys(diff).length === 0) return;
     await refreshTranslation(tx, p.id);
     await audit(tx, actor, 'product.update', 'product', code, diff);
@@ -683,21 +747,24 @@ export async function addImages(
   actor: Actor,
   variantId: string,
   uploadIds: string[],
+  key?: string,
 ): Promise<{ code: string }> {
-  return db.transaction(async (tx) => {
-    const { code } = await variantForUpdate(tx, variantId);
-    const have = await tx
-      .select({ position: productImages.position })
-      .from(productImages)
-      .where(and(eq(productImages.variantId, variantId), isNull(productImages.deletedAt)));
-    if (have.length + uploadIds.length > MAX_PHOTOS) throw new PhotoLimitError();
-    const ups = await takeUploads(tx, actor, uploadIds);
-    if (ups.length === 0) return { code };
-    const from = have.reduce((m, i) => Math.max(m, i.position + 1), 0);
-    await insertImages(tx, variantId, ups, from);
-    await audit(tx, actor, 'image.add', 'product', code, { variantId, photos: ups.length });
-    return { code };
-  });
+  return db.transaction(async (tx) =>
+    once(tx, actor, key, async () => {
+      const { code } = await variantForUpdate(tx, variantId);
+      const have = await tx
+        .select({ position: productImages.position })
+        .from(productImages)
+        .where(and(eq(productImages.variantId, variantId), isNull(productImages.deletedAt)));
+      if (have.length + uploadIds.length > MAX_PHOTOS) throw new PhotoLimitError();
+      const ups = await takeUploads(tx, actor, uploadIds);
+      if (ups.length === 0) return { code };
+      const from = have.reduce((m, i) => Math.max(m, i.position + 1), 0);
+      await insertImages(tx, variantId, ups, from);
+      await audit(tx, actor, 'image.add', 'product', code, { variantId, photos: ups.length });
+      return { code };
+    }),
+  );
 }
 
 /** A colour's photos in a new order; the first is the cover. `imageIds` must be all of them. */

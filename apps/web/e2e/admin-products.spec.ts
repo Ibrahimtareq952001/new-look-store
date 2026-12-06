@@ -28,7 +28,10 @@ test('one tap closes a size on the site, a second tap opens it', async ({ page, 
   await page.goto('/admin');
   const card = page.getByRole('article').filter({ hasText: 'NL-0001' });
   await tapAndSave(page, card.getByRole('button', { name: '42 متوفر' }).first());
-  await expect(card.getByRole('button', { name: '42 خلصان' }).first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(card.getByRole('button', { name: '42 خلصان' }).first()).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   // A customer's first visit after the change: not the page as it was before it.
   const site = await browser.newPage();
   await site.goto('/p/NL-0001');
@@ -36,7 +39,10 @@ test('one tap closes a size on the site, a second tap opens it', async ({ page, 
     site.getByRole('group', { name: 'المقاس' }).getByRole('button', { name: '42 خلصان' }),
   ).toBeVisible();
   await tapAndSave(page, card.getByRole('button', { name: '42 خلصان' }).first());
-  await expect(card.getByRole('button', { name: '42 متوفر' }).first()).toHaveAttribute('aria-pressed', 'false');
+  await expect(card.getByRole('button', { name: '42 متوفر' }).first()).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
   await site.reload();
   await expect(
     site.getByRole('group', { name: 'المقاس' }).getByRole('button', { name: '42', exact: true }),
@@ -61,6 +67,41 @@ test('a customer who opens the page the moment a size closes already sees it clo
   ).toBeVisible();
   await site.close();
   await tapAndSave(page, card.getByRole('button', { name: '42 خلصان' }).first());
+});
+
+test('a size closed while the page is still being refreshed after another save is closed on the site too', async ({
+  page,
+  browser,
+}) => {
+  // A visit that starts rendering the page before a save and stores it after the save must not
+  // become the page from then on (Next #102637). The first save makes the page out of date, so
+  // the visit renders it again; the lists keep the server busy, so that render is still going
+  // when the second save lands.
+  await openSizes('NL-0001', 'أبيض', ['40', '42']); // as seeded, even after a failed run
+  await page.goto('/admin');
+  const card = page.getByRole('article').filter({ hasText: 'NL-0001' }).getByRole('group', { name: /أبيض/ });
+  const saved = () =>
+    page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/admin'));
+  let answer = saved();
+  await card.getByRole('button', { name: '40 متوفر' }).click();
+  await answer;
+  const busy = ['/p/NL-0001', '/en/p/NL-0001', '/collection', '/en/collection', '/', '/en'].map((path) =>
+    page.request.get(path),
+  );
+  answer = saved();
+  await card.getByRole('button', { name: '42 متوفر' }).click();
+  await answer;
+  await Promise.all(busy);
+  await page.waitForTimeout(3000); // well past the server's own visits after both saves
+  const site = await browser.newPage();
+  await site.goto('/p/NL-0001');
+  await site.getByRole('group', { name: 'اللون' }).getByRole('button', { name: /أبيض/ }).click();
+  const sizes = site.getByRole('group', { name: 'المقاس' });
+  await expect(sizes.getByRole('button', { name: '40 خلصان' })).toBeVisible();
+  await expect(sizes.getByRole('button', { name: '42 خلصان' })).toBeVisible();
+  await site.close();
+  await tapAndSave(page, card.getByRole('button', { name: '40 خلصان' }));
+  await tapAndSave(page, card.getByRole('button', { name: '42 خلصان' }));
 });
 
 test('two quick taps end in the second state, and a failed save rolls back', async ({ page }) => {

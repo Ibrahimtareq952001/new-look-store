@@ -9,6 +9,7 @@ import {
   deleteImage,
   deleteVariant,
   LastColourError,
+  NotSellableError,
   PhotoLimitError,
   reorderImages,
   saveTranslation,
@@ -27,7 +28,11 @@ import type { FormErrors } from '@/components/admin/ProductForm';
  * instead of throwing, and after a write updates the site and warms the product's pages. The
  * code to warm comes from the database, never from the browser.
  */
-export type EditResult = { ok: true } | { ok: false; reason: 'login' | 'error' | 'limit' | 'last' };
+export type EditResult =
+  | { ok: true }
+  | { ok: false; reason: 'login' | 'error' | 'limit' | 'last' }
+  // "ظاهر" on a product the site wouldn't list: what it still needs.
+  | { ok: false; reason: 'needs'; needs: 'photo' | 'size' };
 
 async function asActor() {
   const user = await getCurrentUser();
@@ -49,6 +54,7 @@ async function write(name: string, run: (actor: Actor) => Promise<{ code: string
   } catch (error) {
     if (error instanceof PhotoLimitError) return { ok: false, reason: 'limit' };
     if (error instanceof LastColourError) return { ok: false, reason: 'last' };
+    if (error instanceof NotSellableError) return { ok: false, reason: 'needs', needs: error.reason };
     console.error(name, error);
     return { ok: false, reason: 'error' };
   }
@@ -60,6 +66,7 @@ async function write(name: string, run: (actor: Actor) => Promise<{ code: string
 export async function updateProductAction(
   code: string,
   input: ProductEditInput,
+  colours: Translation['colours'] = [],
 ): Promise<EditResult | { ok: false; errors: FormErrors }> {
   let checked;
   try {
@@ -70,7 +77,13 @@ export async function updateProductAction(
   if (!checked.ok) return { ok: false, errors: checked.errors };
   const value = checked.value;
   return write('updateProductAction', async (actor) => {
-    await updateProduct(getDb(), actor, code, value);
+    // The colours' English names sit in the same English section, so this save keeps them too.
+    await updateProduct(getDb(), actor, code, {
+      ...value,
+      colours: Array.isArray(colours)
+        ? colours.map((c) => ({ variantId: String(c?.variantId ?? ''), nameEn: String(c?.nameEn ?? '') }))
+        : [],
+    });
     return { code };
   });
 }
@@ -98,6 +111,7 @@ export type NewColour = {
 export async function addVariantAction(
   code: string,
   input: NewColour,
+  key?: string,
 ): Promise<EditResult | { ok: false; errors: FormErrors }> {
   const nameAr = String(input?.colour?.nameAr ?? '').trim();
   const hex = String(input?.colour?.hex ?? '')
@@ -106,7 +120,8 @@ export async function addVariantAction(
   if (nameAr === '' || !/^#[0-9A-F]{6}$/.test(hex)) return { ok: false, errors: { colour: 'colour' } };
   const nameEn = String(input.colour.nameEn ?? '').trim() || null;
   return write('addVariantAction', async (actor) => {
-    await addVariant(getDb(), actor, code, { nameAr, nameEn, hex }, input.uploadIds, input.available);
+    const k = typeof key === 'string' ? key : undefined; // a retry of the same save adds nothing
+    await addVariant(getDb(), actor, code, { nameAr, nameEn, hex }, input.uploadIds, input.available, k);
     return { code };
   });
 }
@@ -116,8 +131,13 @@ export async function deleteVariantAction(variantId: string): Promise<EditResult
   return write('deleteVariantAction', (actor) => deleteVariant(getDb(), actor, variantId));
 }
 
-export async function addImagesAction(variantId: string, uploadIds: string[]): Promise<EditResult> {
-  return write('addImagesAction', (actor) => addImages(getDb(), actor, variantId, uploadIds));
+export async function addImagesAction(
+  variantId: string,
+  uploadIds: string[],
+  key?: string,
+): Promise<EditResult> {
+  const k = typeof key === 'string' ? key : undefined;
+  return write('addImagesAction', (actor) => addImages(getDb(), actor, variantId, uploadIds, k));
 }
 
 export async function reorderImagesAction(variantId: string, imageIds: string[]): Promise<EditResult> {
