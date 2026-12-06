@@ -10,6 +10,8 @@ import {
   presetForName,
   reconcileSizes,
   translationStatusOf,
+  nextSource,
+  isStale,
   validateProductEdits,
   validateProductForm,
   type ProductFormInput,
@@ -329,5 +331,25 @@ describe('shop settings (Task 8)', () => {
     expect(CLOCK_STEPS).toHaveLength(49);
     expect(CLOCK_STEPS.slice(0, 3)).toEqual(['00:00', '00:30', '01:00']);
     expect(CLOCK_STEPS.at(-1)).toBe('24:00');
+  });
+});
+
+describe('translation sources', () => {
+  test('nextSource keeps, replaces or clears the record', () => {
+    expect(nextSource('Shirt', 'a', 'Shirt', 'b')).toBe('a');
+    expect(nextSource('Shirt', 'a', 'Classic shirt', 'b')).toBe('b');
+    expect(nextSource('Shirt', 'a', '', 'b')).toBeNull();
+    expect(nextSource('Shirt', 'a', null, 'b')).toBeNull();
+  });
+
+  test('isStale needs a filled English text and a record that differs', () => {
+    expect(isStale('Shirt', 'a', 'b')).toBe(true);
+    expect(isStale('Shirt', null, 'b')).toBe(false);
+    expect(isStale('', 'a', 'b')).toBe(false);
+    expect(isStale('Shirt', 'a', 'a')).toBe(false);
+  });
+
+  test('an emptied Arabic text makes its filled English stale', () => {
+    expect(isStale('Shirt', 'a', null)).toBe(true);
   });
 });

@@ -4,12 +4,14 @@
  * Server Action that forgets its own check still can't change the WhatsApp number.
  */
 import { randomBytes } from 'node:crypto';
+import { arabicFingerprint } from './fingerprint';
 import {
   cleanSize,
   codeFromSearch,
   effectiveStyleStatus,
   expandRange,
   imageKeyOf,
+  nextSource,
   normalizeArabic,
   reconcileSizes,
   translationStatusOf,
@@ -157,6 +159,35 @@ function changes<T extends Record<string, unknown>>(
     if (JSON.stringify(before[k]) !== JSON.stringify(v)) out[k] = [before[k], v];
   }
   return out;
+}
+
+/** The `*_from` records for a product write: each English text keeps or takes the Arabic it now stands on. */
+function productSources(
+  p: typeof products.$inferSelect,
+  next: {
+    nameAr: string;
+    nameEn: string | null;
+    descriptionAr: string | null;
+    descriptionEn: string | null;
+    materialAr: string | null;
+    materialEn: string | null;
+  },
+) {
+  return {
+    nameEnFrom: nextSource(p.nameEn, p.nameEnFrom, next.nameEn, arabicFingerprint(next.nameAr)),
+    descriptionEnFrom: nextSource(
+      p.descriptionEn,
+      p.descriptionEnFrom,
+      next.descriptionEn,
+      arabicFingerprint(next.descriptionAr),
+    ),
+    materialEnFrom: nextSource(
+      p.materialEn,
+      p.materialEnFrom,
+      next.materialEn,
+      arabicFingerprint(next.materialAr),
+    ),
+  };
 }
 
 // ── shared lookups ──────────────────────────────────────────────────────────
@@ -515,6 +546,14 @@ export async function createProduct(
           descriptionEn: draft.descriptionEn,
           materialAr: draft.materialAr,
           materialEn: draft.materialEn,
+          nameEnFrom: nextSource(null, null, draft.nameEn, arabicFingerprint(draft.nameAr)),
+          descriptionEnFrom: nextSource(
+            null,
+            null,
+            draft.descriptionEn,
+            arabicFingerprint(draft.descriptionAr),
+          ),
+          materialEnFrom: nextSource(null, null, draft.materialEn, arabicFingerprint(draft.materialAr)),
           typeId: type.id,
           occasions: draft.occasions,
           price: draft.price,
@@ -532,6 +571,12 @@ export async function createProduct(
           productId: p!.id,
           colorNameAr: draft.colour.nameAr,
           colorNameEn: draft.colour.nameEn,
+          colorNameEnFrom: nextSource(
+            null,
+            null,
+            draft.colour.nameEn,
+            arabicFingerprint(draft.colour.nameAr),
+          ),
           colorHex: draft.colour.hex,
           position: 0,
         })
@@ -601,7 +646,12 @@ export async function updateProduct(db: Db, actor: Actor, code: string, edits: P
       rangeTo: edits.rangeTo,
     };
     const diff: Record<string, unknown> = changes({ ...p, occasions: enumArray(p.occasions) }, next);
-    if (Object.keys(diff).length) await tx.update(products).set(next).where(eq(products.id, p.id));
+    if (Object.keys(diff).length) {
+      await tx
+        .update(products)
+        .set({ ...next, ...productSources(p, next) })
+        .where(eq(products.id, p.id));
+    }
     if (diff.sizeSystemId || diff.rangeFrom || diff.rangeTo) {
       const vs = await tx.select({ id: variants.id }).from(variants).where(eq(variants.productId, p.id));
       for (const v of vs) {
@@ -717,6 +767,7 @@ export async function addVariant(
           productId: p.id,
           colorNameAr: colour.nameAr,
           colorNameEn: colour.nameEn,
+          colorNameEnFrom: nextSource(null, null, colour.nameEn, arabicFingerprint(colour.nameAr)),
           colorHex: colour.hex,
           position: next,
         })
@@ -783,7 +834,18 @@ async function saveColourNames(
     if (!v) throw new NotFoundError('colour', c.variantId);
     const nameEn = c.nameEn.trim() === '' ? null : c.nameEn.trim();
     if (v.colorNameEn === nameEn) continue;
-    await tx.update(variants).set({ colorNameEn: nameEn }).where(eq(variants.id, v.id));
+    await tx
+      .update(variants)
+      .set({
+        colorNameEn: nameEn,
+        colorNameEnFrom: nextSource(
+          v.colorNameEn,
+          v.colorNameEnFrom,
+          nameEn,
+          arabicFingerprint(v.colorNameAr),
+        ),
+      })
+      .where(eq(variants.id, v.id));
     diff[`colour:${v.colorNameAr}`] = [v.colorNameEn, nameEn];
   }
 }
@@ -798,7 +860,20 @@ export async function saveTranslation(db: Db, actor: Actor, code: string, t: Tra
       materialEn: text(t.materialEn),
     };
     const diff: Record<string, unknown> = changes(p, next);
-    if (Object.keys(diff).length) await tx.update(products).set(next).where(eq(products.id, p.id));
+    if (Object.keys(diff).length) {
+      await tx
+        .update(products)
+        .set({
+          ...next,
+          ...productSources(p, {
+            ...next,
+            nameAr: p.nameAr,
+            descriptionAr: p.descriptionAr,
+            materialAr: p.materialAr,
+          }),
+        })
+        .where(eq(products.id, p.id));
+    }
     await saveColourNames(tx, p.id, t.colours, diff);
     if (Object.keys(diff).length === 0) return;
     await refreshTranslation(tx, p.id);

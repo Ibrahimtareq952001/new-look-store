@@ -67,10 +67,14 @@ export const products = pgTable(
       .default(sql`next_product_code()`),
     nameAr: text('name_ar').notNull(),
     nameEn: text('name_en'),
+    /** Fingerprint of the Arabic the English was translated from; null = unknown (never stale). */
+    nameEnFrom: text('name_en_from'),
     descriptionAr: text('description_ar'),
     descriptionEn: text('description_en'),
+    descriptionEnFrom: text('description_en_from'),
     materialAr: text('material_ar'),
     materialEn: text('material_en'),
+    materialEnFrom: text('material_en_from'),
     typeId: uuid('type_id')
       .notNull()
       .references(() => productTypes.id),
@@ -107,6 +111,7 @@ export const variants = pgTable(
       .references(() => products.id, { onDelete: 'cascade' }),
     colorNameAr: text('color_name_ar').notNull(),
     colorNameEn: text('color_name_en'),
+    colorNameEnFrom: text('color_name_en_from'),
     colorHex: text('color_hex').notNull(),
     position: integer('position').notNull().default(0),
     /** "امسح اللون ده" is a soft delete: no read shows the colour, its photos and originals stay. */

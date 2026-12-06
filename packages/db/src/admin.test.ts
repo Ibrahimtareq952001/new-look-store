@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  isStale,
   parseCatalogQuery,
   validateProductForm,
   NUMBERS,
@@ -9,6 +10,7 @@ import {
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { createTestDb, type TestDb } from './test-utils';
 import { seed } from './seed';
+import { arabicFingerprint } from './fingerprint';
 import { setStyleResult } from './ai';
 import { countCatalog, getListedProduct, isListedCode } from './catalog';
 import {
@@ -493,6 +495,68 @@ test('saving the translation writes only the English fields and completes the st
     saveTranslation(t.db, editor, code, { ...english, colours: [{ variantId: foreign, nameEn: 'X' }] }),
   ).rejects.toThrow(NotFoundError);
   expect((await getAdminProduct(t.db, other.code))!.variants[0]!.nameEn).toBeNull();
+});
+
+// ── where the English came from ──
+
+const translateAll = async (code: string) => {
+  const p = (await getAdminProduct(t.db, code))!;
+  await saveTranslation(t.db, editor, code, {
+    nameEn: 'Test shirt',
+    descriptionEn: '',
+    materialEn: '',
+    colours: [{ variantId: p.variants[0]!.id, nameEn: 'White' }],
+  });
+};
+const sourceOf = async (code: string) =>
+  (await t.db.select().from(products).where(eq(products.code, code)))[0]!;
+
+test('saving a translation records what it was translated from', async () => {
+  const { code } = await publishedProduct(['40']);
+  await translateAll(code);
+  const row = await sourceOf(code);
+  expect(row.nameEnFrom).toBe(arabicFingerprint(row.nameAr));
+  expect(row.descriptionEnFrom).toBeNull();
+  const [v] = await t.db.select().from(variants).where(eq(variants.productId, row.id));
+  expect(v!.colorNameEnFrom).toBe(arabicFingerprint(v!.colorNameAr));
+});
+
+test('changing only the Arabic afterwards keeps the record', async () => {
+  const { code } = await publishedProduct(['40']);
+  await translateAll(code);
+  const before = await sourceOf(code);
+  await updateProduct(t.db, editor, code, { ...(await edits(code)), nameAr: 'قميص جديد' });
+  const after = await sourceOf(code);
+  expect(after.nameEnFrom).toBe(before.nameEnFrom);
+  expect(isStale(after.nameEn, after.nameEnFrom, arabicFingerprint(after.nameAr))).toBe(true);
+  // The status stays what it was: never STALE.
+  expect((await getAdminProduct(t.db, code))!.translationStatus).toBe('COMPLETE');
+});
+
+test('editing Arabic and English together records the new Arabic', async () => {
+  const { code } = await publishedProduct(['40']);
+  await translateAll(code);
+  await updateProduct(t.db, editor, code, {
+    ...(await edits(code)),
+    nameAr: 'قميص تاني',
+    nameEn: 'Another shirt',
+  });
+  const row = await sourceOf(code);
+  expect(row.nameEnFrom).toBe(arabicFingerprint('قميص تاني'));
+});
+
+test("a colour's English name records its Arabic name", async () => {
+  const { code } = await publishedProduct(['40']);
+  const { variantId } = await addVariant(
+    t.db,
+    editor,
+    code,
+    { nameAr: 'كحلي', nameEn: 'Navy', hex: '#1B2A41' },
+    [],
+    [],
+  );
+  const [v] = await t.db.select().from(variants).where(eq(variants.id, variantId));
+  expect(v!.colorNameEnFrom).toBe(arabicFingerprint('كحلي'));
 });
 
 // ── the list ──
