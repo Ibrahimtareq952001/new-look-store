@@ -66,7 +66,7 @@ The 33 approved screens are on a Claude Design canvas, version `1796298070-e112`
 
 ## Where we are
 
-P1 to P5 are done and on `main` (P5's acceptance with Abdelrahman, NLK-61, moved to P8 with the server tests). **P6 (photos and AI) is built on branch `nlk-p6-photos-ai`** (plan: `docs/plans/2026-12-05-p6-photos-ai.md`; ADR `docs/adr/0006-ai-pipeline.md`). Next after P6: P7, then P8 (the server).
+P1 to P6 are done and on `main` (P5's acceptance with Abdelrahman, NLK-61, moved to P8 with the server tests). P6 (photos and AI) was merged in #16 (plan: `docs/plans/2026-12-05-p6-photos-ai.md`; ADR `docs/adr/0006-ai-pipeline.md`); its evals (Task 5, NLK-85) and its bring-up and acceptance (NLK-91) still wait for Ibrahim's 15 photos. **P7 (quality)** is planned in `docs/plans/2026-12-06-p7-quality.md`: its [هندسية بس] tasks run on branch `nlk-p7-quality`, and the [محتاجة قرار] tasks wait for Ibrahim. Then P8 (the server).
 
 P6 decisions since the plan (all in `docs/decisions.md`):
 
