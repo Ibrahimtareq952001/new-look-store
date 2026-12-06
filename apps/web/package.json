@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run --passWithNoTests",
+    "test": "node --env-file-if-exists=../../.env ./node_modules/vitest/vitest.mjs run --passWithNoTests",
     "test:e2e": "playwright test",
     "e2e": "tsx --env-file-if-exists=../../.env e2e/run.ts",
     "e2e:prepare": "tsx --env-file-if-exists=../../.env e2e/prepare.ts",
