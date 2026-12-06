@@ -7,7 +7,9 @@ const filled = renderPlist(template, { repo: '/r', home: '/h', backupDir: '/b' }
 
 describe('launchd plist', () => {
   test('runs at 03:00 (launchd runs a missed time on wake)', () => {
-    expect(filled).toMatch(/<key>StartCalendarInterval<\/key>\s*<dict>\s*<key>Hour<\/key>\s*<integer>3<\/integer>/);
+    expect(filled).toMatch(
+      /<key>StartCalendarInterval<\/key>\s*<dict>\s*<key>Hour<\/key>\s*<integer>3<\/integer>/,
+    );
   });
   test('also runs at login, for a Mac that was off at 03:00', () => {
     expect(filled).toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/);
