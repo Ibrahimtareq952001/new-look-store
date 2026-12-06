@@ -76,8 +76,14 @@ def _normalise(word: str) -> str:
 _AR_FORBIDDEN = {_normalise(w) for w in FORBIDDEN_WORDS_AR}
 # "بعرض" is a width ("50 cm wide"), so the ب prefix does not make "offer" out of it.
 _NO_BA_PREFIX = {"عرض"}
-# "أوفر سايز" is a cut (oversized), not "cheaper": أوفر followed by سايز is kept.
-_KEPT_BEFORE = {"اوفر": "سايز"}
+# "أوفر" before a cut or a garment ("أوفر سايز", "أوفر شيرت") is the oversized cut, not "cheaper":
+# kept when the next word, normalised, is one of these (Ibrahim, 2026-12-06). Anywhere else it is
+# a forbidden word.
+OVER_KEPT_BEFORE_AR = (
+    "سايز", "سايزد", "تيشيرت", "تي شيرت", "شيرت", "قميص", "كوت", "جاكيت", "جاكت", "هودي",
+    "سويتشيرت", "سويت شيرت", "بلوفر", "بنطلون", "جينز", "شورت", "بليزر", "بدلة", "بالطو", "فيست",
+)  # fmt: skip
+_KEPT_BEFORE = {"اوفر": [tuple(_ARABIC_WORD.findall(_normalise(w))) for w in OVER_KEPT_BEFORE_AR]}
 
 
 def _has_forbidden_arabic(text: str) -> bool:
@@ -89,7 +95,10 @@ def _has_forbidden_arabic(text: str) -> bool:
                 continue
             if stem in _NO_BA_PREFIX and "ب" in prefix:
                 continue
-            if stem in _KEPT_BEFORE and tokens[n + 1 : n + 2] == [_KEPT_BEFORE[stem]]:
+            if stem in _KEPT_BEFORE and any(
+                tuple(tokens[n + 1 : n + 1 + len(next_words)]) == next_words
+                for next_words in _KEPT_BEFORE[stem]
+            ):
                 continue
             return True
     return False

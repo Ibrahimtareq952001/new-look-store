@@ -350,3 +350,28 @@ def test_sale_and_price_words_are_in_the_list() -> None:
 
 def test_oversize_is_a_cut_not_a_price() -> None:
     assert clean(descriptionAr="تيشيرت أوفر سايز").descriptionAr == "تيشيرت أوفر سايز"
+
+
+# Ibrahim, 2026-12-06 (follow-up): أوفر is kept before سايز/سايزد or a garment word, nowhere else.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "قميص أوفر شيرت",
+        "جاكيت أوفر كوت",
+        "تيشيرت أوفر سايزد",
+        "تيشيرت اوفر سايز",
+        "أوفر تي شيرت قطن",
+        "أوفر سويت شيرت",
+        "أوفر هودي",
+        "بنطلون أوفر جينز",
+    ],
+)
+def test_over_before_a_cut_or_garment_is_kept(text: str) -> None:
+    assert clean(descriptionAr=text).descriptionAr == text
+
+
+@pytest.mark.parametrize(
+    "text", ["سعر أوفر", "عرض أوفر", "اختيار أوفر", "أوفر بكتير من غيره", "قميص أوفر", "أوفر تي"]
+)
+def test_over_anywhere_else_is_nulled(text: str) -> None:
+    assert clean(descriptionAr=text).descriptionAr is None
