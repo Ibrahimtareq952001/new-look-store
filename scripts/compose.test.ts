@@ -58,7 +58,9 @@ describe('docker-compose.yml', () => {
   });
 
   it('gives every service logging: *logging', () => {
-    expect(Object.keys(blocks).length).toBeGreaterThanOrEqual(6);
+    expect(Object.keys(blocks).sort()).toEqual(
+      ['ai', 'caddy', 'ollama', 'postgres', 'redis', 'seaweedfs', 'worker'].sort(),
+    );
     const missing = Object.entries(blocks)
       .filter(([, b]) => !LOGGING.test(b))
       .map(([n]) => n);
@@ -67,6 +69,7 @@ describe('docker-compose.yml', () => {
 
   it('has the worker healthcheck read /tmp/worker-alive', () => {
     expect(blocks.worker).toContain('healthcheck:');
-    expect(blocks.worker).toContain('/tmp/worker-alive');
+    const hc = blocks.worker!.slice(blocks.worker!.indexOf('healthcheck:'));
+    expect(hc).toMatch(/^\s+test:[\s\S]*?\/tmp\/worker-alive/m);
   });
 });

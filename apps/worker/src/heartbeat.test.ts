@@ -27,10 +27,14 @@ describe('startHeartbeat', () => {
     expect(existsSync(path)).toBe(false);
   });
 
-  it('stops touching the file after stop()', async () => {
+  it('refreshes the file on every tick, then stops after stop()', async () => {
     const path = join(dir, 'alive');
     const hb = startHeartbeat({ path, everyMs: 20, isAlive: () => true });
-    await sleep(80);
+    await sleep(30);
+    const first = statSync(path).mtimeMs;
+    await sleep(100);
+    const second = statSync(path).mtimeMs;
+    expect(second).toBeGreaterThan(first); // the interval fires, not just the first beat
     hb.stop();
     const before = statSync(path).mtimeMs;
     await sleep(100);
