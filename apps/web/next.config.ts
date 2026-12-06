@@ -12,8 +12,8 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // Workspace packages ship TypeScript source.
   transpilePackages: ['@newlook/core', '@newlook/db'],
-  // Native argon2 binding stays a runtime require on the server.
-  serverExternalPackages: ['@node-rs/argon2'],
+  // Native bindings (argon2, sharp) and libheif's WebAssembly stay runtime requires on the server.
+  serverExternalPackages: ['@node-rs/argon2', 'sharp', 'heic-decode', 'libheif-js'],
   // forbidden() for EDITORs on OWNER-only admin pages and actions.
   experimental: { authInterrupts: true },
   // Phones on the same Wi-Fi can open `next dev` (README: "open it from your phone").

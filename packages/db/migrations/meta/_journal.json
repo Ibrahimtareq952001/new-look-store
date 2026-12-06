@@ -29,6 +29,27 @@
       "when": 1796379372070,
       "tag": "0003_search_normalize",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796399005500,
+      "tag": "0004_admin",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796477269879,
+      "tag": "0005_image_soft_delete",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796506662347,
+      "tag": "0006_admin_writes",
+      "breakpoints": true
     }
   ]
 }

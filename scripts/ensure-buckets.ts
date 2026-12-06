@@ -4,45 +4,11 @@
  * Safe to run again: existing buckets are kept. Run with `pnpm s3:init`.
  */
 import { pathToFileURL } from 'node:url';
-import { CreateBucketCommand, PutBucketPolicyCommand, S3Client } from '@aws-sdk/client-s3';
+import { CreateBucketCommand, PutBucketPolicyCommand, type S3Client } from '@aws-sdk/client-s3';
+import { createS3Client, publicReadPolicy, s3ConfigFromEnv, type S3Config } from '@newlook/db/s3';
 
-export interface S3Config {
-  endpoint: string;
-  region: string;
-  accessKey: string;
-  secretKey: string;
-  originalsBucket: string;
-  publicBucket: string;
-}
-
-export function s3ConfigFromEnv(env: NodeJS.ProcessEnv = process.env): S3Config {
-  return {
-    endpoint: env.S3_ENDPOINT ?? 'http://localhost:8333',
-    region: env.S3_REGION ?? 'us-east-1',
-    accessKey: env.S3_ACCESS_KEY ?? 'newlook',
-    secretKey: env.S3_SECRET_KEY ?? 'newlook-secret',
-    originalsBucket: env.S3_BUCKET_ORIGINALS ?? 'originals',
-    publicBucket: env.S3_BUCKET_PUBLIC ?? 'public',
-  };
-}
-
-export function createS3Client(cfg: S3Config): S3Client {
-  return new S3Client({
-    endpoint: cfg.endpoint,
-    region: cfg.region,
-    forcePathStyle: true,
-    credentials: { accessKeyId: cfg.accessKey, secretAccessKey: cfg.secretKey },
-  });
-}
-
-export function publicReadPolicy(bucket: string): string {
-  return JSON.stringify({
-    Version: '2012-10-17',
-    Statement: [
-      { Effect: 'Allow', Principal: '*', Action: 's3:GetObject', Resource: `arn:aws:s3:::${bucket}/*` },
-    ],
-  });
-}
+// The connection helpers live in @newlook/db/s3 (the web app uploads photos with them too).
+export { createS3Client, publicReadPolicy, s3ConfigFromEnv, type S3Config };
 
 export class S3NotReadyError extends Error {
   constructor(endpoint: string, timeoutMs: number, cause: unknown) {

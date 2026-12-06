@@ -25,6 +25,7 @@ test('the right password lands on /admin, in Arabic RTL', async ({ page }) => {
   await expect(page).toHaveURL(/\/admin$/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  await page.getByRole('button', { name: 'خروج' }).click();
+  await page.goto('/admin/settings');
+  await page.getByRole('button', { name: 'تسجيل خروج' }).click();
   await expect(page).toHaveURL(/\/admin\/login$/);
 });

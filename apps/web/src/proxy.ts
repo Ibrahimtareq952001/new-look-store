@@ -1,5 +1,7 @@
 /**
  * 1. /admin: optimistic gate (no session cookie → login). The real check is requireUser/requireRole.
+ *    /admin/api/* route handlers never come here (see the matcher): they answer 401 themselves, and
+ *    a body passing through the proxy is cut at 10 MB. They live under /admin for the cookie's path.
  * 2. The collection: an unknown occasion (/collection/fr) is a real 404, and a product code
  *    typed into search (?q=nl0142) goes straight to that product when it is listed.
  * 3. Everything else: next-intl routing (Arabic at /, English at /en), plus language memory:
@@ -171,9 +173,9 @@ const LANG_COOKIE_OPTIONS = {
 } as const;
 
 export const config = {
-  // Skip Next internals, route handlers (/api) and real static files. Other dotted paths (/wp-login.php) still go
+  // Skip Next internals, route handlers (/api, /admin/api) and real static files. Other dotted paths (/wp-login.php) still go
   // through i18n so they get the localized 404 with lang and dir.
   matcher: [
-    '/((?!_next|_vercel|api/|brand/|.*\\.(?:svg|png|jpe?g|webp|avif|ico|woff2?|txt|xml|webmanifest)$).*)',
+    '/((?!_next|_vercel|api/|admin/api/|brand/|.*\\.(?:svg|png|jpe?g|webp|avif|ico|woff2?|txt|xml|webmanifest)$).*)',
   ],
 };

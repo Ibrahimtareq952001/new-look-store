@@ -2,9 +2,10 @@ import { Redis } from 'ioredis';
 import { hashPassword } from '@newlook/core';
 import { users, sessions } from '@newlook/db';
 import { createTestDb, type TestDb } from '@newlook/db/test-utils';
+import { closeUser } from '@newlook/db/admin';
 import { eq } from 'drizzle-orm';
 import { createSession, validateSession, invalidateSession, SESSION_DAYS } from './session';
-import { reserveAttempt, clearFailures, MAX_FAILURES } from './rate-limit';
+import { reserveAttempt, reserveInWindow, clearFailures, MAX_FAILURES } from './rate-limit';
 import { login } from './login';
 import { assertRole, decideAccess, ForbiddenError } from './roles';
 
@@ -90,6 +91,16 @@ describe('rate limit (Review Focus 4)', () => {
     expect(results.filter((r) => r.allowed)).toHaveLength(MAX_FAILURES);
     await clearFailures(redis, 'user:race');
   });
+
+  test('any limit: 60 uploads in 10 minutes, the 61st waits (P5)', async () => {
+    const key = 'upload-rate:someone';
+    const results = await Promise.all(Array.from({ length: 61 }, () => reserveInWindow(redis, key, 60, 600)));
+    expect(results.filter((r) => r.allowed)).toHaveLength(60);
+    const refused = results.find((r) => !r.allowed)!;
+    expect(refused.retryAfterSec).toBeGreaterThan(0);
+    expect(refused.retryAfterSec).toBeLessThanOrEqual(600);
+    await redis.del(key);
+  });
 });
 
 describe('login', () => {
@@ -124,6 +135,38 @@ describe('login', () => {
       await login(c, { username: 'tarek', password: 'bad', remember: false });
     const r = await login(c, { username: 'tarek', password: 'editor-pass-1', remember: false });
     expect(r).toMatchObject({ ok: false, reason: 'locked' });
+  });
+});
+
+describe('closed accounts', () => {
+  test("a closed account can't log in and its sessions are gone", async () => {
+    const [u] = await t.db
+      .insert(users)
+      .values({
+        username: 'closing',
+        name: 'مؤقت',
+        role: 'EDITOR',
+        passwordHash: await hashPassword('closing-pass-1'),
+      })
+      .returning();
+    const ctx = { db: t.db, redis, ip: '10.1.2.3', userAgent: 'test' };
+    const first = await login(ctx, { username: 'closing', password: 'closing-pass-1', remember: true });
+    if (!first.ok) throw new Error('login failed');
+
+    // Closed but with a session left behind: the session is refused anyway.
+    await t.db.update(users).set({ closedAt: new Date() }).where(eq(users.id, u!.id));
+    expect(await validateSession(t.db, first.token)).toBeNull();
+    expect(await login(ctx, { username: 'closing', password: 'closing-pass-1', remember: false })).toEqual({
+      ok: false,
+      reason: 'invalid',
+    });
+
+    // closeUser ends every session at once.
+    await t.db.update(users).set({ closedAt: null }).where(eq(users.id, u!.id));
+    const second = await createSession(t.db, u!.id);
+    await closeUser(t.db, { id: ownerId, role: 'OWNER' }, u!.id);
+    expect(await t.db.select().from(sessions).where(eq(sessions.userId, u!.id))).toEqual([]);
+    expect(await validateSession(t.db, second.token)).toBeNull();
   });
 });
 

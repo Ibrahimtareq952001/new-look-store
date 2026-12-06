@@ -1,0 +1,397 @@
+/*
+ * The admin shell, from the frozen boards (canvas 1796298070-e112): AdminProducts,
+ * AdminAddPhotos, AdminSettings, AdminDashboard. Logical properties only.
+ * Tap targets are --touch-admin-min (56px), not the boards' 48 (Ibrahim, 2026-12-04).
+ * One column: full width on a phone, 480px and centred on anything wider.
+ */
+.page {
+  min-block-size: 100dvh;
+  background: var(--color-offwhite);
+}
+.app {
+  min-block-size: 100dvh;
+  box-sizing: border-box;
+  max-inline-size: 480px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-offwhite);
+  color: var(--color-ink);
+  font-family: var(--font-ar-body);
+}
+@media (min-width: 481px) {
+  .app {
+    border-inline: 1px solid var(--color-line-light);
+  }
+}
+.main {
+  flex: 1;
+  padding: var(--space-4, 16px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4, 16px);
+}
+
+/* Header: charcoal, Amiri title. */
+.header {
+  padding: 14px 16px;
+  background: var(--color-charcoal);
+  color: var(--color-offwhite);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.headerCompact {
+  padding: 10px 12px;
+}
+.headerText {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+.headerTitle {
+  margin: 0;
+  font-family: var(--font-ar-display);
+  font-weight: 700;
+  font-size: 26px;
+  line-height: 1.3;
+}
+.headerCompact .headerTitle {
+  font-size: 24px;
+}
+.headerSub {
+  font-size: 13px;
+  color: var(--color-muted-on-dark);
+}
+.headerBack {
+  inline-size: var(--touch-admin-min, 56px);
+  block-size: var(--touch-admin-min, 56px);
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-offwhite);
+}
+.headerAction {
+  flex: none;
+  display: flex;
+}
+.headerAction > :is(a, button) {
+  inline-size: var(--touch-admin-min, 56px);
+  block-size: var(--touch-admin-min, 56px);
+  background: none;
+  border: 1px solid var(--color-line-dark);
+  color: var(--color-offwhite);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+/* Cards and lines. */
+.card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-light);
+  padding: 14px;
+}
+
+/* Bottom bar: 72px, 13px labels, crimson for the current tab. */
+.nav {
+  position: sticky;
+  inset-block-end: 0;
+  block-size: 72px;
+  background: var(--color-surface);
+  border-block-start: 1px solid var(--color-line-light);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  z-index: 10;
+}
+.navLink {
+  text-decoration: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--color-muted-on-light);
+}
+.navLink[aria-current='page'] {
+  color: var(--color-crimson);
+  font-weight: 600;
+}
+.navLink:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: -4px;
+}
+
+/* Buttons used across the admin. */
+.button {
+  min-block-size: var(--touch-admin-min, 56px);
+  padding-inline: 20px;
+  border: 1px solid var(--color-line-light);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.buttonDark {
+  background: var(--color-charcoal);
+  border-color: var(--color-charcoal);
+  color: var(--color-offwhite);
+}
+.buttonDanger {
+  background: var(--color-crimson);
+  border-color: var(--color-crimson);
+  color: var(--color-offwhite);
+}
+
+/* Toast: above the bottom bar, read out politely. */
+.toastRegion {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 88px;
+  display: flex;
+  justify-content: center;
+  padding-inline: 16px;
+  pointer-events: none;
+  z-index: 20;
+}
+.toast {
+  pointer-events: auto;
+  max-inline-size: 448px;
+  inline-size: 100%;
+  min-block-size: 64px;
+  box-sizing: border-box;
+  padding-inline: 16px 4px;
+  background: var(--color-charcoal);
+  color: var(--color-offwhite);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+}
+.toastAction {
+  min-block-size: var(--touch-admin-min, 56px);
+  min-inline-size: var(--touch-admin-min, 56px);
+  padding-inline: 12px;
+  background: none;
+  border: 0;
+  color: var(--color-offwhite);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Confirm: a native dialog. */
+.dialog {
+  border: 0;
+  padding: 24px;
+  inline-size: min(400px, calc(100% - 32px));
+  box-sizing: border-box;
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+.dialog::backdrop {
+  background: rgb(28 28 28 / 60%);
+}
+.dialogText {
+  margin: 0 0 20px;
+  font-size: 18px;
+  line-height: 1.6;
+}
+.dialogButtons {
+  display: flex;
+  gap: 12px;
+}
+.dialogButtons > * {
+  flex: 1;
+}
+
+.visuallyHidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── Products screen (frozen board AdminProducts) ── */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.walkIn,
+.newProduct {
+  min-block-size: 76px;
+  font: inherit;
+  font-weight: 600;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.walkIn {
+  flex-direction: column;
+  gap: 2px;
+  background: var(--color-surface);
+  border: 2px solid var(--color-crimson);
+  color: var(--color-ink);
+}
+.walkIn:disabled {
+  cursor: progress;
+}
+.walkInLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.walkInCount {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--color-muted-on-light);
+}
+.newProduct {
+  background: var(--color-charcoal);
+  border: 0;
+  color: var(--color-offwhite);
+}
+.hint {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-muted-on-light);
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.empty {
+  margin: 0;
+  padding-block: 24px;
+  text-align: center;
+  color: var(--color-muted-on-light);
+}
+.product {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-light);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.productHead {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.thumb {
+  inline-size: 64px;
+  block-size: 76px;
+  flex: none;
+  background: var(--color-product-bg);
+  object-fit: cover;
+  display: block;
+}
+.productText {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+.productName {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.productMeta {
+  font-size: 13px;
+  color: var(--color-muted-on-light);
+}
+.editLink {
+  inline-size: var(--touch-admin-min, 56px);
+  block-size: var(--touch-admin-min, 56px);
+  flex: none;
+  border: 1px solid var(--color-line-light);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-ink);
+}
+.colour {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.colourName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.swatch {
+  inline-size: 16px;
+  block-size: 16px;
+  border-radius: 50%;
+  border: 1px solid var(--color-line-light);
+  flex: none;
+}
+.sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* Open: solid ink. Closed: greyed, dashed and struck through (aria-pressed="true"). */
+.size {
+  min-block-size: var(--touch-admin-min, 56px);
+  min-inline-size: var(--touch-admin-min, 56px);
+  padding-inline: 8px;
+  font: inherit;
+  font-size: 15px;
+  border: 1px solid var(--color-ink);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  cursor: pointer;
+}
+.size[aria-pressed='true'] {
+  border: 1px dashed var(--color-line-light);
+  background: var(--color-product-bg);
+  color: var(--color-soldout);
+  text-decoration: line-through;
+}
+.size:focus-visible,
+.walkIn:focus-visible,
+.newProduct:focus-visible,
+.editLink:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+/* Search under the header (AdminSearch). */
+.search {
+  padding: 12px 16px;
+  background: var(--color-charcoal);
+  border-block-start: 1px solid var(--color-line-dark);
+}
+.searchInput {
+  box-sizing: border-box;
+  inline-size: 100%;
+  block-size: var(--touch-admin-min, 56px);
+  padding-inline: 14px;
+  border: 1px solid var(--color-line-light);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 17px;
+}

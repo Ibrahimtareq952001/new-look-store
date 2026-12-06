@@ -4,7 +4,7 @@
  * password is checked (Review Focus 4), and every attempt is logged.
  */
 import { randomBytes } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { hashPassword, verifyPassword } from '@newlook/core';
 import { users, loginAttempts, type Db } from '@newlook/db';
@@ -36,7 +36,12 @@ export async function login(ctx: LoginContext, input: LoginInput): Promise<Login
     return { ok: false, reason: 'locked', retryAfterSec: blocked.retryAfterSec ?? 0 };
   }
 
-  const [user] = await ctx.db.select().from(users).where(eq(users.username, username)).limit(1);
+  // A closed account is like a missing user: same answer, same time.
+  const [user] = await ctx.db
+    .select()
+    .from(users)
+    .where(and(eq(users.username, username), isNull(users.closedAt)))
+    .limit(1);
   const ok = await verifyPassword(user?.passwordHash ?? (await getDummyHash()), input.password);
   await audit(Boolean(user && ok));
 

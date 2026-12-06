@@ -11,6 +11,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -102,6 +103,8 @@ export const variants = pgTable(
     colorNameEn: text('color_name_en'),
     colorHex: text('color_hex').notNull(),
     position: integer('position').notNull().default(0),
+    /** "امسح اللون ده" is a soft delete: no read shows the colour, its photos and originals stay. */
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
   (t) => [index('variants_product_idx').on(t.productId)],
 );
@@ -133,7 +136,24 @@ export const productImages = pgTable('product_images', {
   /** True when the family chose the original over the processed photo. */
   useOriginal: boolean('use_original').notNull().default(false),
   createdAt: createdAt(),
+  /** "×" on a photo: gone from the admin and the site; the row and its original stay (decision 2026-12-05). */
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
 });
+
+/** Photos uploaded in the admin that aren't attached to a colour yet (P7 cleans up old ones). */
+export const uploads = pgTable(
+  'uploads',
+  {
+    id: id(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    originalKey: text('original_key').notNull(),
+    publicKey: text('public_key').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('uploads_user_idx').on(t.userId)],
+);
 
 /** Single row (id = 1). */
 export const shopSettings = pgTable('shop_settings', {
@@ -156,6 +176,8 @@ export const users = pgTable('users', {
   name: text('name').notNull(),
   passwordHash: text('password_hash').notNull(),
   role: role('role').notNull().default('EDITOR'),
+  /** A closed account can't log in; login and sessions treat it like a missing user. */
+  closedAt: timestamp('closed_at', { withTimezone: true }),
   createdAt: createdAt(),
 });
 
@@ -191,6 +213,25 @@ export const walkInLogs = pgTable('walk_in_logs', {
   createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
 });
+
+/**
+ * The answers of admin saves, by a key the phone makes for each save (final review, Important
+ * #2). On a weak connection a save can arrive while its answer is lost; the phone sends it again
+ * with the same key and gets the first answer, so nothing is made twice and photos used by the
+ * first save don't make every retry fail.
+ */
+export const adminWrites = pgTable(
+  'admin_writes',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    key: uuid('key').notNull(),
+    result: jsonb('result').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] })],
+);
 
 export const auditLogs = pgTable('audit_logs', {
   id: id(),

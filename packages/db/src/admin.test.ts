@@ -1,0 +1,694 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { parseCatalogQuery, validateProductForm, NUMBERS, type ProductDraft } from '@newlook/core';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { createTestDb, type TestDb } from './test-utils';
+import { seed } from './seed';
+import { countCatalog, getListedProduct, isListedCode } from './catalog';
+import {
+  addImages,
+  addVariant,
+  closeUser,
+  countListedProducts,
+  countWalkIns,
+  createProduct,
+  createSizeSystem,
+  createUser,
+  deleteImage,
+  deleteVariant,
+  ForbiddenError,
+  getAdminProduct,
+  getSettings,
+  LastColourError,
+  listAdminProducts,
+  listProductTypes,
+  listSizeSystems,
+  listUsers,
+  logWalkIn,
+  NotFoundError,
+  NotSellableError,
+  OwnerAccountError,
+  PhotoLimitError,
+  reorderImages,
+  saveTranslation,
+  setPassword,
+  setProductFlags,
+  setSizeAvailable,
+  undoWalkIn,
+  updateProduct,
+  updateSettings,
+  UploadNotFoundError,
+  type Actor,
+  type ProductEdits,
+} from './admin';
+import { auditLogs, productImages, products, sessions, uploads, users, variants, walkInLogs } from './schema';
+
+let t: TestDb;
+let owner: Actor;
+let editor: Actor;
+let other: Actor;
+
+beforeAll(async () => {
+  t = await createTestDb();
+  await seed(t.db, {
+    whatsappNumber: '201000000000',
+    ownerUsername: 'owner',
+    ownerPassword: 'not-a-real-password',
+    hashPassword: async (p) => `hashed:${p}`,
+  });
+  const [o] = await t.db.select().from(users).where(eq(users.username, 'owner'));
+  owner = { id: o!.id, role: 'OWNER' };
+  const added = await t.db
+    .insert(users)
+    .values([
+      { username: 'abdelrahman', name: 'عبدالرحمن', role: 'EDITOR', passwordHash: 'hashed:editor' },
+      { username: 'tarek', name: 'الحاج طارق', role: 'EDITOR', passwordHash: 'hashed:other' },
+    ])
+    .returning();
+  editor = { id: added[0]!.id, role: 'EDITOR' };
+  other = { id: added[1]!.id, role: 'EDITOR' };
+});
+afterAll(async () => {
+  await t.close();
+});
+
+// ── helpers ──
+
+async function fakeUploads(db: TestDb['db'], actor: Actor, n: number): Promise<string[]> {
+  const rows = await db
+    .insert(uploads)
+    .values(
+      Array.from({ length: n }, () => {
+        const k = randomBytes(6).toString('hex');
+        return {
+          userId: actor.id,
+          originalKey: `o/${k}.jpg`,
+          publicKey: `p/${k}.webp`,
+          width: 800,
+          height: 1000,
+        };
+      }),
+    )
+    .returning({ id: uploads.id });
+  return rows.map((r) => r.id);
+}
+
+/** A white shirt, through the same form rules the admin uses. */
+function draft(
+  o: { uploadIds?: string[]; available?: string[]; range?: [string, string]; nameAr?: string } = {},
+): ProductDraft {
+  const result = validateProductForm(
+    {
+      nameAr: o.nameAr ?? 'قميص تجربة',
+      descriptionAr: '',
+      materialAr: '',
+      nameEn: '',
+      descriptionEn: '',
+      materialEn: '',
+      typeKey: 'shirt',
+      occasions: ['WORK'],
+      colour: { nameAr: 'أبيض', nameEn: '', hex: '#F4F2EC' },
+      uploadIds: o.uploadIds ?? [],
+      system: { key: NUMBERS.key, values: [...NUMBERS.values] },
+      rangeFrom: o.range?.[0] ?? '38',
+      rangeTo: o.range?.[1] ?? '46',
+      available: o.available ?? ['40'],
+      price: '',
+      isNew: true,
+    },
+    'hidden',
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  return result.value;
+}
+
+async function publishedProduct(available: string[], range?: [string, string]) {
+  const up = await fakeUploads(t.db, editor, 1);
+  return createProduct(t.db, editor, draft({ uploadIds: up, available, range }), 'publish');
+}
+
+/** The product's current values, as updateProduct takes them. */
+async function edits(code: string): Promise<ProductEdits> {
+  const p = (await getAdminProduct(t.db, code))!;
+  return {
+    nameAr: p.nameAr,
+    descriptionAr: p.descriptionAr,
+    materialAr: p.materialAr,
+    nameEn: p.nameEn,
+    descriptionEn: p.descriptionEn,
+    materialEn: p.materialEn,
+    typeKey: p.typeKey,
+    occasions: p.occasions,
+    systemKey: p.systemKey,
+    rangeFrom: p.rangeFrom,
+    rangeTo: p.rangeTo,
+    price: p.price,
+    isNew: p.isNew,
+    isVisible: p.isVisible,
+  };
+}
+
+const auditRows = (entityId: string, action: string) =>
+  t.db
+    .select()
+    .from(auditLogs)
+    .where(and(eq(auditLogs.entityId, entityId), eq(auditLogs.action, action)))
+    .orderBy(asc(auditLogs.createdAt));
+
+/** The database's clock: created_at comes from it, and Node's clock can be a few ms apart. */
+const dbNow = async () =>
+  new Date((await t.db.execute<{ now: Date }>(sql`SELECT now() AS now`)).rows[0]!.now);
+
+const auditCount = async () => (await t.db.select({ n: sql<number>`count(*)::int` }).from(auditLogs))[0]!.n;
+
+// ── products ──
+
+test('a published product with one colour shows on the site; a hidden one does not', async () => {
+  const up = await fakeUploads(t.db, editor, 2);
+  const { code } = await createProduct(
+    t.db,
+    editor,
+    draft({ uploadIds: up, available: ['40', '42'] }),
+    'publish',
+  );
+  expect(code).toMatch(/^NL-\d{4}$/);
+  expect(await isListedCode(t.db, code)).toBe(true);
+  const hidden = await createProduct(t.db, editor, draft({ uploadIds: [] }), 'hidden');
+  expect(await isListedCode(t.db, hidden.code)).toBe(false);
+  expect(await t.db.select().from(uploads).where(inArray(uploads.id, up))).toEqual([]);
+  const p = (await getAdminProduct(t.db, code))!;
+  expect(p.variants[0]!.images.map((i) => i.position)).toEqual([0, 1]);
+  expect(p.variants[0]!.images.every((i) => i.publicKey?.startsWith('p/'))).toBe(true);
+});
+
+test('a save sent again with the same key (its answer was lost) gets the same answer and adds nothing', async () => {
+  const up = await fakeUploads(t.db, editor, 1);
+  const key = randomUUID();
+  const first = await createProduct(t.db, editor, draft({ uploadIds: up }), 'publish', key);
+  // The photos were used by the first save: without the key this retry would fail for good.
+  expect(await createProduct(t.db, editor, draft({ uploadIds: up }), 'publish', key)).toEqual(first);
+
+  const hidden = { nameAr: 'قميص تجربة بمفتاح' };
+  const k2 = randomUUID();
+  const a = await createProduct(t.db, editor, draft(hidden), 'hidden', k2);
+  expect(await createProduct(t.db, editor, draft(hidden), 'hidden', k2)).toEqual(a);
+  const named = await t.db.select().from(products).where(eq(products.nameAr, hidden.nameAr));
+  expect(named).toHaveLength(1);
+
+  const k3 = randomUUID();
+  const colour = { nameAr: 'رمادي', nameEn: null, hex: '#808080' };
+  const v = await addVariant(t.db, editor, first.code, colour, [], ['40'], k3);
+  expect(await addVariant(t.db, editor, first.code, colour, [], ['40'], k3)).toEqual(v);
+  expect((await getAdminProduct(t.db, first.code))!.variants).toHaveLength(2);
+
+  const k4 = randomUUID();
+  const more = await fakeUploads(t.db, editor, 1);
+  await addImages(t.db, editor, v.variantId, more, k4);
+  expect(await addImages(t.db, editor, v.variantId, more, k4)).toEqual({ code: first.code });
+
+  // A key belongs to the person who sent it.
+  await expect(createProduct(t.db, owner, draft(hidden), 'hidden', k2)).resolves.not.toEqual(a);
+});
+
+test("someone else's upload can't be attached", async () => {
+  const theirs = await fakeUploads(t.db, owner, 1);
+  await expect(createProduct(t.db, editor, draft({ uploadIds: theirs }), 'publish')).rejects.toThrow(
+    UploadNotFoundError,
+  );
+  expect(await t.db.select().from(uploads).where(inArray(uploads.id, theirs))).toHaveLength(1);
+});
+
+test('closing the last size hides the product; setting the same state twice changes nothing', async () => {
+  const { code } = await publishedProduct(['42']);
+  const v = (await getAdminProduct(t.db, code))!.variants[0]!;
+  // The product's code comes back, so the caller knows which site page to warm.
+  expect(await setSizeAvailable(t.db, editor, v.id, '42', false)).toEqual({ code });
+  expect(await setSizeAvailable(t.db, editor, v.id, '42', false)).toEqual({ code });
+  expect(await isListedCode(t.db, code)).toBe(false);
+  await setSizeAvailable(t.db, owner, v.id, '42', true);
+  expect(await isListedCode(t.db, code)).toBe(true);
+  const rows = await auditRows(code, 'size.set');
+  expect(rows.map((r) => r.diff)).toEqual([
+    { variantId: v.id, size: '42', available: [true, false] },
+    { variantId: v.id, size: '42', available: [false, true] },
+  ]);
+});
+
+test('a second colour gets its own sizes from the product range', async () => {
+  const { code } = await publishedProduct(['40']);
+  await addVariant(
+    t.db,
+    editor,
+    code,
+    { nameAr: 'بيج', nameEn: 'Beige', hex: '#D9C9A8' },
+    await fakeUploads(t.db, editor, 1),
+    ['39'],
+  );
+  const p = (await getAdminProduct(t.db, code))!;
+  expect(p.variants.map((v) => v.nameAr)).toEqual(['أبيض', 'بيج']);
+  expect(p.variants[1]!.sizes.filter((s) => s.available).map((s) => s.size)).toEqual(['39']);
+  expect(p.variants[1]!.sizes.map((s) => s.size)).toEqual(p.variants[0]!.sizes.map((s) => s.size));
+});
+
+test('a range change keeps the sizes that stay; sizes it adds start closed', async () => {
+  const { code } = await publishedProduct(['40', '42'], ['40', '42']); // 40 open, 41 closed, 42 open
+  await updateProduct(t.db, editor, code, { ...(await edits(code)), rangeFrom: '41', rangeTo: '42' });
+  await updateProduct(t.db, editor, code, { ...(await edits(code)), rangeFrom: '39', rangeTo: '43' });
+  const sizes = (await getAdminProduct(t.db, code))!.variants[0]!.sizes;
+  expect(sizes).toEqual([
+    { size: '39', available: false },
+    { size: '40', available: false },
+    { size: '41', available: false },
+    { size: '42', available: true },
+    { size: '43', available: false },
+  ]);
+});
+
+test('a range change reaches every colour, and an update recomputes the translation status', async () => {
+  const { code } = await publishedProduct(['40']);
+  await addVariant(t.db, editor, code, { nameAr: 'كحلي', nameEn: 'Navy', hex: '#1F2A44' }, [], ['44']);
+  await updateProduct(t.db, editor, code, { ...(await edits(code)), rangeFrom: '40', rangeTo: '42' });
+  const p = (await getAdminProduct(t.db, code))!;
+  expect(p.variants.map((v) => v.sizes.map((s) => s.size))).toEqual([
+    ['40', '41', '42'],
+    ['40', '41', '42'],
+  ]);
+  expect(p.translationStatus).toBe('MISSING'); // no English name, white has no English name
+  await updateProduct(t.db, editor, code, { ...(await edits(code)), nameEn: 'Test shirt' });
+  expect((await getAdminProduct(t.db, code))!.translationStatus).toBe('MISSING'); // white still
+});
+
+test("the main save also keeps the colours' English names, and completes the status", async () => {
+  const { code } = await publishedProduct(['40']);
+  const white = (await getAdminProduct(t.db, code))!.variants[0]!;
+  await updateProduct(t.db, editor, code, {
+    ...(await edits(code)),
+    nameEn: 'Test shirt',
+    colours: [{ variantId: white.id, nameEn: 'White' }],
+  });
+  const [v] = await t.db.select().from(variants).where(eq(variants.id, white.id));
+  expect(v!.colorNameEn).toBe('White');
+  expect((await getAdminProduct(t.db, code))!.translationStatus).toBe('COMPLETE');
+  // Only the names changed: one audit row holds both.
+  const [row] = (await auditRows(code, 'product.update')).slice(-1);
+  expect(row!.diff).toMatchObject({ nameEn: [null, 'Test shirt'], 'colour:أبيض': [null, 'White'] });
+});
+
+test('turning "ظاهر" on needs what publishing needs: a photo, then an available size', async () => {
+  const bare = await createProduct(t.db, editor, draft({ uploadIds: [] }), 'hidden');
+  const show = async (code: string) =>
+    updateProduct(t.db, editor, code, { ...(await edits(code)), isVisible: true });
+  await expect(show(bare.code)).rejects.toMatchObject({ name: 'NotSellableError', reason: 'photo' });
+  expect((await getAdminProduct(t.db, bare.code))!.isVisible).toBe(false);
+  await expect(setProductFlags(t.db, editor, bare.code, { isVisible: true })).rejects.toMatchObject({
+    reason: 'photo',
+  });
+  expect((await getAdminProduct(t.db, bare.code))!.isVisible).toBe(false);
+
+  const closed = await createProduct(
+    t.db,
+    editor,
+    draft({ uploadIds: await fakeUploads(t.db, editor, 1), available: [] }),
+    'hidden',
+  );
+  await expect(show(closed.code)).rejects.toThrow(NotSellableError);
+  await expect(show(closed.code)).rejects.toMatchObject({ reason: 'size' });
+  expect((await getAdminProduct(t.db, closed.code))!.isVisible).toBe(false);
+
+  const ready = await createProduct(
+    t.db,
+    editor,
+    draft({ uploadIds: await fakeUploads(t.db, editor, 1), available: ['40'] }),
+    'hidden',
+  );
+  await show(ready.code);
+  expect(await isListedCode(t.db, ready.code)).toBe(true);
+});
+
+test('an unknown product is null', async () => {
+  expect(await getAdminProduct(t.db, 'NL-9999')).toBeNull();
+});
+
+// ── colours ──
+
+test("the last colour can't be deleted", async () => {
+  const { code } = await publishedProduct(['40']);
+  const v = (await getAdminProduct(t.db, code))!.variants[0]!;
+  await expect(deleteVariant(t.db, editor, v.id)).rejects.toThrow(LastColourError);
+  expect((await getAdminProduct(t.db, code))!.variants).toHaveLength(1);
+});
+
+test('deleting a colour hides it from the admin and the site but keeps its photos', async () => {
+  const { code } = await publishedProduct(['40']);
+  const oliveUploads = await fakeUploads(t.db, editor, 2);
+  const { variantId } = await addVariant(
+    t.db,
+    editor,
+    code,
+    { nameAr: 'زيتي', nameEn: 'Olive', hex: '#556B2F' },
+    oliveUploads,
+    ['42'],
+  );
+  const before = await t.db.select().from(productImages).where(eq(productImages.variantId, variantId));
+  expect(before).toHaveLength(2);
+  expect(await countCatalog(t.db, parseCatalogQuery({ color: '556b2f' }, null))).toBe(1);
+
+  await deleteVariant(t.db, editor, variantId);
+
+  expect((await getAdminProduct(t.db, code))!.variants.map((v) => v.nameAr)).toEqual(['أبيض']);
+  expect((await getListedProduct(t.db, code))!.variants.map((v) => v.nameAr)).toEqual(['أبيض']);
+  expect(await countCatalog(t.db, parseCatalogQuery({ color: '556b2f' }, null))).toBe(0);
+  const after = await t.db.select().from(productImages).where(eq(productImages.variantId, variantId));
+  expect(after.map((i) => i.originalKey).sort()).toEqual(before.map((i) => i.originalKey).sort());
+  const [row] = await t.db.select().from(variants).where(eq(variants.id, variantId));
+  expect(row!.deletedAt).toBeInstanceOf(Date);
+
+  // The only colour left has every size closed: the product is no longer sellable.
+  const white = (await getAdminProduct(t.db, code))!.variants[0]!;
+  await setSizeAvailable(t.db, editor, white.id, '40', false);
+  expect(await isListedCode(t.db, code)).toBe(false);
+  expect(
+    (await listAdminProducts(t.db, code)).find((r) => r.code === code)!.variants.map((v) => v.nameAr),
+  ).toEqual(['أبيض']);
+});
+
+// ── photos ──
+
+test('a ninth photo is refused', async () => {
+  const up = await fakeUploads(t.db, editor, 8);
+  const { code } = await createProduct(t.db, editor, draft({ uploadIds: up }), 'publish');
+  const v = (await getAdminProduct(t.db, code))!.variants[0]!;
+  const ninth = await fakeUploads(t.db, editor, 1);
+  await expect(addImages(t.db, editor, v.id, ninth)).rejects.toThrow(PhotoLimitError);
+  await expect(
+    createProduct(t.db, editor, draft({ uploadIds: await fakeUploads(t.db, editor, 9) }), 'publish'),
+  ).rejects.toThrow(PhotoLimitError);
+});
+
+test('reordering photos changes the cover; deleting one keeps the rest', async () => {
+  const up = await fakeUploads(t.db, editor, 3);
+  const { code } = await createProduct(t.db, editor, draft({ uploadIds: up }), 'publish');
+  const imgs = (await getAdminProduct(t.db, code))!.variants[0]!.images;
+  const vId = (await getAdminProduct(t.db, code))!.variants[0]!.id;
+  await reorderImages(t.db, editor, vId, [imgs[2]!.id, imgs[0]!.id, imgs[1]!.id]);
+  const row = (await listAdminProducts(t.db, code)).find((r) => r.code === code)!;
+  expect(row.coverKey).toBe(imgs[2]!.publicKey);
+  await expect(reorderImages(t.db, editor, vId, [imgs[0]!.id])).rejects.toThrow();
+  await deleteImage(t.db, editor, imgs[0]!.id);
+  expect((await getAdminProduct(t.db, code))!.variants[0]!.images.map((i) => i.id)).toEqual([
+    imgs[2]!.id,
+    imgs[1]!.id,
+  ]);
+});
+
+test('deleting a photo is soft, like a colour: gone from the admin and the site, its row and original kept', async () => {
+  const { code } = await createProduct(
+    t.db,
+    editor,
+    draft({ uploadIds: await fakeUploads(t.db, editor, 2) }),
+    'publish',
+  );
+  const v = (await getAdminProduct(t.db, code))!.variants[0]!;
+  const [first, second] = v.images;
+  const [before] = await t.db.select().from(productImages).where(eq(productImages.id, first!.id));
+
+  await deleteImage(t.db, editor, first!.id);
+
+  const [after] = await t.db.select().from(productImages).where(eq(productImages.id, first!.id));
+  expect(after).toMatchObject({ originalKey: before!.originalKey, processedKey: before!.processedKey });
+  expect(after!.deletedAt).toBeInstanceOf(Date);
+  expect((await getAdminProduct(t.db, code))!.variants[0]!.images.map((i) => i.id)).toEqual([second!.id]);
+  expect((await getListedProduct(t.db, code))!.variants[0]!.imageKeys).toEqual([second!.publicKey]);
+  expect((await listAdminProducts(t.db, code)).find((r) => r.code === code)!.coverKey).toBe(
+    second!.publicKey,
+  );
+  // Only live photos count: the limit, the order, and a second delete of the same photo.
+  await addImages(t.db, editor, v.id, await fakeUploads(t.db, editor, 7));
+  const live = (await getAdminProduct(t.db, code))!.variants[0]!.images.map((i) => i.id);
+  expect(live).toHaveLength(8);
+  await reorderImages(t.db, editor, v.id, [...live].reverse());
+  await expect(deleteImage(t.db, editor, first!.id)).rejects.toThrow(NotFoundError);
+});
+
+test("photo and colour writes answer with the product's code, the site page to warm", async () => {
+  const { code } = await publishedProduct(['40']);
+  const v = (await getAdminProduct(t.db, code))!.variants[0]!;
+  expect(await addImages(t.db, editor, v.id, await fakeUploads(t.db, editor, 2))).toEqual({ code });
+  const imgs = (await getAdminProduct(t.db, code))!.variants[0]!.images;
+  expect(
+    await reorderImages(
+      t.db,
+      editor,
+      v.id,
+      [...imgs].reverse().map((i) => i.id),
+    ),
+  ).toEqual({ code });
+  expect(await deleteImage(t.db, editor, imgs[0]!.id)).toEqual({ code });
+  const { variantId } = await addVariant(
+    t.db,
+    editor,
+    code,
+    { nameAr: 'أسود', nameEn: null, hex: '#1C1C1C' },
+    [],
+    [],
+  );
+  expect(await deleteVariant(t.db, editor, variantId)).toEqual({ code });
+});
+
+// ── translation ──
+
+test('saving the translation writes only the English fields and completes the status', async () => {
+  const { code } = await publishedProduct(['40']);
+  const p = (await getAdminProduct(t.db, code))!;
+  expect(p.translationStatus).toBe('MISSING');
+  const english = { nameEn: ' Classic shirt ', descriptionEn: '', materialEn: '' };
+  await saveTranslation(t.db, editor, code, {
+    ...english,
+    colours: [{ variantId: p.variants[0]!.id, nameEn: 'White' }],
+  });
+  const after = (await getAdminProduct(t.db, code))!;
+  expect(after).toMatchObject({
+    nameEn: 'Classic shirt',
+    descriptionEn: null,
+    materialEn: null,
+    nameAr: p.nameAr,
+    price: p.price,
+    isVisible: true,
+    translationStatus: 'COMPLETE',
+  });
+  expect(after.variants[0]!.nameEn).toBe('White');
+
+  // A colour of another product is not this product's to translate.
+  const other = await publishedProduct(['40']);
+  const foreign = (await getAdminProduct(t.db, other.code))!.variants[0]!.id;
+  await expect(
+    saveTranslation(t.db, editor, code, { ...english, colours: [{ variantId: foreign, nameEn: 'X' }] }),
+  ).rejects.toThrow(NotFoundError);
+  expect((await getAdminProduct(t.db, other.code))!.variants[0]!.nameEn).toBeNull();
+});
+
+// ── the list ──
+
+test('the list is newest first and searches names and codes', async () => {
+  const a = await publishedProduct(['40']);
+  const b = await createProduct(t.db, editor, draft({ nameAr: 'بنطلون جبردين' }), 'hidden');
+  const all = await listAdminProducts(t.db);
+  expect(all.findIndex((r) => r.code === b.code)).toBeLessThan(all.findIndex((r) => r.code === a.code));
+  expect((await listAdminProducts(t.db, 'البنطلون')).map((r) => r.code)).toEqual([b.code]);
+  const n = Number(a.code.slice(3));
+  expect((await listAdminProducts(t.db, `nl${n}`)).map((r) => r.code)).toEqual([a.code]);
+  const row = all.find((r) => r.code === b.code)!;
+  expect(row).toMatchObject({
+    isVisible: false,
+    typeNameAr: 'قميص',
+    translationStatus: 'MISSING',
+    coverKey: null,
+  });
+});
+
+test('flags hide and show a product', async () => {
+  const { code } = await publishedProduct(['40']);
+  await setProductFlags(t.db, editor, code, { isVisible: false });
+  expect(await isListedCode(t.db, code)).toBe(false);
+  await setProductFlags(t.db, editor, code, { isVisible: true, isNew: false });
+  expect(await isListedCode(t.db, code)).toBe(true);
+  expect((await getAdminProduct(t.db, code))!.isNew).toBe(false);
+});
+
+// ── settings and accounts ──
+
+test("an editor can't change the WhatsApp number or manage accounts", async () => {
+  await expect(updateSettings(t.db, editor, { whatsappNumber: '201111111111' })).rejects.toThrow(
+    ForbiddenError,
+  );
+  await updateSettings(t.db, editor, { addressAr: 'هانوفيل، العجمي' });
+  expect((await getSettings(t.db)).addressAr).toBe('هانوفيل، العجمي');
+  expect((await getSettings(t.db)).whatsappNumber).toBe('201000000000');
+  await updateSettings(t.db, owner, { whatsappNumber: '201111111111' });
+  expect((await getSettings(t.db)).whatsappNumber).toBe('201111111111');
+
+  const newUser = { name: 'محمد', username: 'mohamed', passwordHash: 'hashed:x' };
+  await expect(createUser(t.db, editor, newUser)).rejects.toThrow(ForbiddenError);
+  await expect(setPassword(t.db, editor, other.id, 'hashed:y')).rejects.toThrow(ForbiddenError);
+  await expect(closeUser(t.db, editor, other.id)).rejects.toThrow(ForbiddenError);
+});
+
+test('accounts: the owner adds, resets and closes; the owner account cannot be closed', async () => {
+  const { id } = await createUser(t.db, owner, {
+    name: 'مساعد',
+    username: 'helper',
+    passwordHash: 'hashed:1',
+  });
+  const names = (await listUsers(t.db)).map((u) => u.username);
+  expect(names[0]).toBe('owner');
+  expect(names).toContain('helper');
+
+  await t.db.insert(sessions).values([
+    { id: `s1-${id}`, userId: id, expiresAt: new Date(Date.now() + 86_400_000) },
+    { id: `s2-${id}`, userId: id, expiresAt: new Date(Date.now() + 86_400_000) },
+  ]);
+  await setPassword(t.db, owner, id, 'hashed:2', `s2-${id}`);
+  expect((await t.db.select().from(sessions).where(eq(sessions.userId, id))).map((s) => s.id)).toEqual([
+    `s2-${id}`,
+  ]);
+  expect((await t.db.select().from(users).where(eq(users.id, id)))[0]!.passwordHash).toBe('hashed:2');
+
+  await closeUser(t.db, owner, id);
+  expect(await t.db.select().from(sessions).where(eq(sessions.userId, id))).toEqual([]);
+  expect((await listUsers(t.db)).map((u) => u.username)).not.toContain('helper');
+  await expect(closeUser(t.db, owner, owner.id)).rejects.toThrow(OwnerAccountError);
+});
+
+// ── walk-ins ──
+
+test('walk-ins: undo only your own, within 10 minutes; counts since a date', async () => {
+  const start = await dbNow();
+  const a = await logWalkIn(t.db, editor);
+  const b = await logWalkIn(t.db, editor);
+  await logWalkIn(t.db, other);
+  expect(await countWalkIns(t.db, start)).toBe(3);
+  expect(await undoWalkIn(t.db, other, a.id)).toBe(false);
+  expect(await undoWalkIn(t.db, editor, a.id)).toBe(true);
+  await t.db
+    .update(walkInLogs)
+    .set({ createdAt: new Date(Date.now() - 11 * 60_000) })
+    .where(eq(walkInLogs.id, b.id));
+  expect(await undoWalkIn(t.db, editor, b.id)).toBe(false);
+  expect(await countWalkIns(t.db, start)).toBe(1);
+  expect(await countWalkIns(t.db, null)).toBe(2);
+});
+
+// ── size systems ──
+
+test('product types carry the system and range the add form fills in', async () => {
+  const types = await listProductTypes(t.db);
+  expect(types.find((x) => x.key === 'shirt')).toEqual({
+    key: 'shirt',
+    nameAr: 'قميص',
+    systemKey: 'numbers',
+    defaultFrom: '36',
+    defaultTo: '54',
+  });
+  expect(types.find((x) => x.key === 'tshirt')).toMatchObject({ systemKey: 'letters', defaultFrom: 'S' });
+  expect(types.map((x) => x.nameAr)).toEqual(
+    [...types.map((x) => x.nameAr)].sort((a, b) => a.localeCompare(b, 'ar')),
+  );
+});
+
+test('a size system in use reports inUse; a new one with digit values is kind numbers', async () => {
+  await publishedProduct(['40']);
+  const systems = await listSizeSystems(t.db);
+  expect(systems.find((s) => s.key === 'numbers')!.inUse).toBe(true);
+  expect(systems.find((s) => s.key === 'letters')!.inUse).toBe(false);
+  const kids = await createSizeSystem(t.db, editor, { nameAr: 'أطفال', values: ['2', '4', '6'] });
+  const shoes = await createSizeSystem(t.db, editor, { nameAr: 'أطفال', values: ['S', 'M'] });
+  expect(kids.key).not.toBe(shoes.key);
+  const after = await listSizeSystems(t.db);
+  expect(after.find((s) => s.key === kids.key)).toMatchObject({
+    values: ['2', '4', '6'],
+    inUse: false,
+    kind: 'numbers',
+  });
+  expect(after.find((s) => s.key === shoes.key)!.kind).toBe('letters');
+});
+
+// ── numbers ──
+
+test('listed products are counted with the site rule', async () => {
+  const before = await countListedProducts(t.db, null);
+  const since = await dbNow();
+  await publishedProduct(['40']);
+  await createProduct(t.db, editor, draft(), 'hidden');
+  expect(await countListedProducts(t.db, null)).toBe(before + 1);
+  expect(await countListedProducts(t.db, since)).toBe(1);
+});
+
+// ── audit ──
+
+test('every write that changes something leaves exactly one audit row, and none holds a password hash', async () => {
+  const once = async (label: string, write: () => Promise<unknown>) => {
+    const n = await auditCount();
+    await write();
+    expect(await auditCount(), label).toBe(n + 1);
+  };
+  let code = '';
+  await once('product.create', async () => {
+    code = (
+      await createProduct(t.db, editor, draft({ uploadIds: await fakeUploads(t.db, editor, 2) }), 'publish')
+    ).code;
+  });
+  const p = (await getAdminProduct(t.db, code))!;
+  const v = p.variants[0]!;
+  await once('product.update', async () =>
+    updateProduct(t.db, editor, code, { ...(await edits(code)), price: 950 }),
+  );
+  await once('size.set', () => setSizeAvailable(t.db, editor, v.id, '44', true));
+  let second = '';
+  await once('variant.add', async () => {
+    second = (
+      await addVariant(t.db, editor, code, { nameAr: 'أسود', nameEn: null, hex: '#1C1C1C' }, [], ['40'])
+    ).variantId;
+  });
+  await once('variant.delete', () => deleteVariant(t.db, editor, second));
+  await once('image.add', async () => addImages(t.db, editor, v.id, await fakeUploads(t.db, editor, 1)));
+  await once('image.reorder', async () => {
+    const now = (await getAdminProduct(t.db, code))!.variants[0]!.images;
+    await reorderImages(
+      t.db,
+      editor,
+      v.id,
+      [...now].reverse().map((i) => i.id),
+    );
+  });
+  await once('image.delete', () => deleteImage(t.db, editor, v.images[0]!.id));
+  await once('product.translation', () =>
+    saveTranslation(t.db, editor, code, { nameEn: 'Shirt', descriptionEn: '', materialEn: '', colours: [] }),
+  );
+  await once('product.flags', () => setProductFlags(t.db, editor, code, { isNew: false }));
+  let walkIn = '';
+  await once('walkin.log', async () => {
+    walkIn = (await logWalkIn(t.db, editor)).id;
+  });
+  await once('walkin.undo', () => undoWalkIn(t.db, editor, walkIn));
+  await once('settings.update', () => updateSettings(t.db, owner, { mapsUrl: 'https://maps.example/x' }));
+  let uid = '';
+  await once('user.create', async () => {
+    uid = (
+      await createUser(t.db, owner, { name: 'سجل', username: 'audit-me', passwordHash: 'hashed:secret-1' })
+    ).id;
+  });
+  await once('user.password', () => setPassword(t.db, owner, uid, 'hashed:secret-2'));
+  await once('user.close', () => closeUser(t.db, owner, uid));
+  await once('sizesystem.create', () =>
+    createSizeSystem(t.db, editor, { nameAr: 'تجربة', values: ['1', '2'] }),
+  );
+
+  // Nothing written when nothing changes.
+  const n = await auditCount();
+  await setSizeAvailable(t.db, editor, v.id, '44', true);
+  await setProductFlags(t.db, editor, code, { isNew: false });
+  await updateSettings(t.db, owner, { mapsUrl: 'https://maps.example/x' });
+  expect(await auditCount()).toBe(n);
+
+  const all = JSON.stringify(await t.db.select().from(auditLogs));
+  expect(all).not.toContain('hashed:');
+});

@@ -1,5 +1,6 @@
 /** Server-side helpers for pages and actions under /admin. */
 import 'server-only';
+import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { forbidden, redirect } from 'next/navigation';
 import { getDb } from '@/lib/server/clients';
@@ -9,12 +10,13 @@ import { SESSION_COOKIE } from './cookie';
 
 export { SESSION_COOKIE };
 
-export async function getCurrentUser(): Promise<SessionUser | null> {
+/** Once per request: the admin layout and its page both ask. */
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const s = await validateSession(getDb(), token);
   return s?.user ?? null;
-}
+});
 
 /**
  * For admin pages and actions: no session → login screen; role too low → 403.

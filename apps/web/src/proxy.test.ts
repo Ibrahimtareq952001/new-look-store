@@ -156,4 +156,14 @@ describe('admin', () => {
     expect(location(await visit('/admin/login'))).toBeNull();
     expect(location(await visit('/admin', { nl_session: 'token' }))).toBeNull();
   });
+
+  test('the proxy never sees /admin/api/ route handlers: they answer 401 themselves, and a proxied body is cut at 10 MB', async () => {
+    const { config } = await import('./proxy');
+    const runs = (path: string) => new RegExp(`^${config.matcher[0]}$`).test(path);
+    expect(runs('/admin/api/uploads')).toBe(false);
+    expect(runs('/api/open-status')).toBe(false);
+    expect(runs('/admin/products')).toBe(true);
+    expect(runs('/admin')).toBe(true);
+    expect(runs('/p/NL-0001')).toBe(true);
+  });
 });

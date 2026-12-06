@@ -8,7 +8,8 @@ import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { createDb } from '@newlook/db';
 import { seedDemo } from '@newlook/db/demo';
 import { refuseUnlessDevDatabase } from '@newlook/db/guard';
-import { createS3Client, ensureBuckets, s3ConfigFromEnv } from './ensure-buckets';
+import { createS3Client, s3ConfigFromEnv } from '@newlook/db/s3';
+import { ensureBuckets } from './ensure-buckets';
 
 /** A jacket silhouette in the colour, on a transparent 4:5 canvas (the card shape). */
 export function demoSilhouette(hex: string): string {

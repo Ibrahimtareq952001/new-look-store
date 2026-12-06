@@ -10,6 +10,8 @@
     "./test-utils": "./src/test-utils.ts",
     "./seed": "./src/seed.ts",
     "./catalog": "./src/catalog.ts",
+    "./admin": "./src/admin.ts",
+    "./s3": "./src/s3.ts",
     "./demo": "./src/demo.ts",
     "./guard": "./src/guard.ts"
   },
@@ -23,6 +25,7 @@
     "seed": "tsx --env-file-if-exists=../../.env src/cli/seed.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
     "@newlook/core": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "pg": "^8.23.1"

@@ -3,7 +3,7 @@
  * so a leaked database dump cannot be replayed as logins.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { sessions, users, type Db } from '@newlook/db';
 
 export const SESSION_DAYS = 30;
@@ -14,6 +14,9 @@ const RENEW_BELOW = 15 * DAY;
 export type SessionUser = { id: string; name: string; role: 'OWNER' | 'EDITOR' };
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+/** The sessions.id of a browser's token: what setPassword keeps when the owner changes their own. */
+export const sessionIdOf = hashToken;
 
 export async function createSession(
   db: Db,
@@ -37,7 +40,8 @@ export async function validateSession(
   const [row] = await db
     .select({ expiresAt: sessions.expiresAt, id: users.id, name: users.name, role: users.role })
     .from(sessions)
-    .innerJoin(users, eq(users.id, sessions.userId))
+    // A closed account is like a missing user, even if a session was left behind.
+    .innerJoin(users, and(eq(users.id, sessions.userId), isNull(users.closedAt)))
     .where(eq(sessions.id, id))
     .limit(1);
   if (!row) return null;

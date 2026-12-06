@@ -6,6 +6,7 @@ const PUBLIC_PORT = PORT + 1;
 export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/global-setup.ts',
+  globalTeardown: './e2e/global-teardown.ts',
   fullyParallel: false,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
@@ -17,11 +18,38 @@ export default defineConfig({
     ...(process.env.PW_CHROME_PATH ? { launchOptions: { executablePath: process.env.PW_CHROME_PATH } } : {}),
   },
   projects: [
-    { name: 'mobile', use: { ...devices['Pixel 7'] }, testIgnore: /site-seo-public/ },
+    { name: 'mobile', use: { ...devices['Pixel 7'] }, testIgnore: /site-seo-public|admin-/ },
     {
       name: 'desktop',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
       testMatch: /site-journey|site-touch/,
+    },
+    // The admin, on a phone (P5). It runs after the site specs, which need the demo data
+    // as seeded, and each admin spec puts back what it changes.
+    {
+      name: 'admin',
+      use: { ...devices['Pixel 7'] },
+      testMatch: /admin-/,
+      testIgnore: /admin-(add|edit|numbers|photo-order)/,
+      dependencies: ['mobile', 'desktop'],
+    },
+    // Adding and editing products, after the other admin specs: each publish renders pages and
+    // converts photos, and next to it the "a customer a moment later" checks would measure
+    // that load, not the shop's (a warm visit took 1.2 s instead of 0.3 s).
+    {
+      name: 'admin-publish',
+      use: { ...devices['Pixel 7'] },
+      // The numbers count every walk-in, so they run apart from the walk-in button's spec.
+      testMatch: /admin-(add|edit|numbers)/,
+      dependencies: ['admin'],
+    },
+    // Ordering photos (NLK-70), last and on its own: its uploads and conversions, next to the
+    // publish specs, made their logins and publishes miss the 5 s waits (2 runs of 5, 2026-12-06).
+    {
+      name: 'admin-photos',
+      use: { ...devices['Pixel 7'] },
+      testMatch: /admin-photo-order/,
+      dependencies: ['admin-publish'],
     },
     // The same build, served with SITE_PUBLIC=true: launch-day sitemap and robots.
     {
@@ -32,7 +60,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `pnpm start --port ${PORT}`,
+      command: `pnpm start --hostname localhost --port ${PORT}`,
       url: `http://localhost:${PORT}/admin/login`,
       // A production build on localhost: allow the local SITE_URL / S3_PUBLIC_URL (instrumentation.ts).
       env: { ALLOW_LOCAL_URLS: 'true' },
@@ -40,7 +68,7 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: `pnpm start --port ${PUBLIC_PORT}`,
+      command: `pnpm start --hostname localhost --port ${PUBLIC_PORT}`,
       url: `http://localhost:${PUBLIC_PORT}/admin/login`,
       env: { SITE_PUBLIC: 'true', ALLOW_LOCAL_URLS: 'true' },
       reuseExistingServer: !process.env.CI,

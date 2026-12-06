@@ -1,7 +1,11 @@
 packages:
-  - 'apps/*'
-  - 'packages/*'
-  - 'scripts'
+  - apps/*
+  - packages/*
+  - scripts
+
 onlyBuiltDependencies:
   - sharp
   - unrs-resolver
+
+patchedDependencies:
+  next@16.5.0: patches/next@16.5.0.patch
