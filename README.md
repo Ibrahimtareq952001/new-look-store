@@ -58,9 +58,10 @@ In production the web container is never published directly: Caddy is the only w
 ```bash
 docker compose exec postgres createdb -U newlook newlook_test   # once
 pnpm lint && pnpm typecheck && pnpm test         # unit + integration (real Postgres and Redis)
-pnpm --filter @newlook/web e2e:prepare            # e2e data (demo products) before the build
-pnpm build && pnpm --filter @newlook/web test:e2e  # Playwright: mobile, a desktop journey, and a SITE_PUBLIC=true server on :3101
+pnpm --filter @newlook/web e2e                    # Playwright: mobile, a desktop journey, and a SITE_PUBLIC=true server on :3101
 ```
+
+`e2e` prepares the e2e data and builds first whenever the build is missing, older than the code, not made right after `e2e:prepare` (a plain `pnpm build` holds dev data), or already used by an e2e run (a used build fails a second run with no real bug). Arguments pass through: `pnpm --filter @newlook/web e2e e2e/admin-add.spec.ts --project=admin`. A bare `playwright test` refuses to start on such a build locally (`E2E_ALLOW_STALE_BUILD=1` overrides it). CI builds right before its single run and is unaffected.
 
 Integration tests create a throwaway database per test file and drop it afterwards.
 
