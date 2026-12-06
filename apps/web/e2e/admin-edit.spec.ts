@@ -106,9 +106,8 @@ test('reordering photos changes the site cover', async ({ page }) => {
   const second = page.getByRole('img', { name: 'صورة ٢' });
   const file = (src: string | null) => new URL(src!, 'http://x').pathname.split('/').pop();
   const wanted = file(await second.getAttribute('src'));
-  const tile = second.locator('xpath=ancestor::li[1]');
-  await tile.focus();
-  await saveAndWait(page, () => tile.press('ArrowRight')); // earlier, in a right-to-left grid
+  const tile = page.getByRole('listitem').filter({ has: second });
+  await saveAndWait(page, () => tile.getByRole('button', { name: 'خليها الغلاف' }).click());
   await expect(page.getByRole('img', { name: 'صورة ١' })).toHaveAttribute('src', new RegExp(wanted!));
   const site = await page.context().newPage();
   await site.goto(`/p/${code}`);
@@ -153,7 +152,9 @@ test('a deleted colour leaves the site but its original stays in storage', async
   }
 });
 
-test('deleting one photo takes it off the admin and the site; its original stays in storage', async ({ page }) => {
+test('deleting one photo takes it off the admin and the site; its original stays in storage', async ({
+  page,
+}) => {
   const code = await publishWithOneColour(page, 'بليزر تجربة مسح صورة', 'كحلي');
   const [key] = await originalKeysOf(code, 'كحلي');
   await page.goto(`/admin/products/${code}`);
@@ -167,7 +168,9 @@ test('deleting one photo takes it off the admin and the site; its original stays
   await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(1);
   const site = await page.context().newPage();
   await site.goto(`/p/${code}`);
-  const shown = await site.locator('main img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src') ?? ''));
+  const shown = await site
+    .locator('main img')
+    .evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src') ?? ''));
   expect(shown.length).toBeGreaterThan(0);
   expect(shown.map(file)).not.toContain(gone);
   const cfg = s3ConfigFromEnv();

@@ -220,6 +220,10 @@ export const copy = {
     limit: '٨ صور كفاية للون الواحد',
     uploading: 'بترفع…',
     delete: 'امسح الصورة',
+    // NLK-70, approved by Ibrahim 2026-12-06. ↑ and ↓ show only the arrow; these are their names.
+    makeCover: 'خليها الغلاف',
+    earlier: (n: number) => `قدّم صورة ${num(n)}`,
+    later: (n: number) => `أخّر صورة ${num(n)}`,
   },
 
   colour: {
