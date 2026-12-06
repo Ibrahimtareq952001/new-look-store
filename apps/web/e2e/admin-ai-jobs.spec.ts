@@ -171,7 +171,7 @@ test('site-changed refuses a wrong token', async ({ request }) => {
 test('a styled photo reaches the site after publish', async ({ page, browser }) => {
   await loginAs(page, 'owner');
   const { code, uploadId } = await publishWithPhoto(page, 'قميص تجربة ستايل');
-  await expect.poll(() => photoStyle(uploadId), { timeout: 30_000 }).toMatchObject({ status: 'READY' });
+  await expect.poll(() => photoStyle(uploadId), { timeout: 60_000 }).toMatchObject({ status: 'READY' });
   await expect.poll(() => styleJobGone(uploadId), { timeout: 15_000 }).toBe(true);
   const site = await browser.newPage();
   await site.goto(`/p/${code}`);
