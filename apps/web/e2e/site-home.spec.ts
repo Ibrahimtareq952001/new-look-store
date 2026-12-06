@@ -66,6 +66,26 @@ test.describe('home', () => {
     );
   });
 
+  test('the map button in visit opens the shop on Google Maps (NLK-21)', async ({ page, context }) => {
+    // The seeded link, as Ibrahim sent it. The visit to Google is answered here, not on the internet.
+    const maps = 'https://maps.app.goo.gl/X6q1bvmFgfoCME1Q6';
+    await context.route('https://maps.app.goo.gl/**', (route) => route.fulfill({ body: 'maps' }));
+    await serverSays(page, { open: true, closesAt: '24:00' });
+    for (const [path, name] of [
+      ['/', 'افتح الخريطة'],
+      ['/en', 'Open in Maps'],
+    ] as const) {
+      await page.goto(path);
+      const button = page.locator('#visit').getByRole('link', { name });
+      await expect(button).toHaveAttribute('href', maps);
+      const opened = page.waitForEvent('popup');
+      await button.click();
+      const tab = await opened;
+      expect(tab.url()).toBe(maps);
+      await tab.close();
+    }
+  });
+
   test('when the shop is closed, visit says so and offers a message', async ({ page }) => {
     await serverSays(page, { open: false, opensAt: '12:00' });
     await page.goto('/');
