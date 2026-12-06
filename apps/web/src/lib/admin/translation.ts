@@ -53,7 +53,7 @@ export function applyTranslation(
   t: AiTranslation,
   mode: TranslateMode,
   touched: readonly EnglishKey[],
-  colourIds: readonly string[],
+  colourIds: readonly (string | null)[],
   atTap: EnglishFields = en,
 ): { english: EnglishFields; filled: EnglishKey[] } {
   const english: EnglishFields = { ...en, colours: { ...en.colours } };
@@ -73,6 +73,7 @@ export function applyTranslation(
     }
   }
   colourIds.forEach((id, i) => {
+    if (id === null) return; // sent, but not to be written (colourTargets)
     const now = en.colours[id];
     const v = t.colorNamesEn[i];
     if (now !== undefined && may(`colour:${id}`, now, atTap.colours[id], v)) {
@@ -81,6 +82,19 @@ export function applyTranslation(
     }
   });
   return { english, filled };
+}
+
+/**
+ * The edit screen's colours, in the order their Arabic names are sent, as applyTranslation's
+ * `colourIds`. "ترجم تاني" never replaces a ready colour's English name (a preset with its circle
+ * chosen; controller ruling, Task 10 round 1): that one is null, so its place in the answer is
+ * kept and nothing is written to it. "ترجم الناقص" fills it only while it is empty, as any other.
+ */
+export function colourTargets(
+  colours: readonly { id: string; nameAr: string; hex: string }[],
+  mode: TranslateMode,
+): (string | null)[] {
+  return colours.map((c) => (mode === 'again' && isReadyColour(c) ? null : c.id));
 }
 
 /** The edit screen's English: each field a translation wrote is tagged with how it came. */
@@ -98,7 +112,7 @@ export function translateInto(
   r: EnglishReview,
   t: AiTranslation,
   mode: TranslateMode,
-  colourIds: readonly string[],
+  colourIds: readonly (string | null)[],
   atTap: EnglishFields = r.english,
 ): EnglishReview {
   const { english, filled } = applyTranslation(r.english, t, mode, r.touched, colourIds, atTap);

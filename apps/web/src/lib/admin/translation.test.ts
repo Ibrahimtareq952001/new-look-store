@@ -3,6 +3,7 @@ import type { Review } from './suggestions';
 import {
   applyTranslation,
   asTranslation,
+  colourTargets,
   translateInto,
   formEnglish,
   translationDraft,
@@ -303,5 +304,29 @@ describe('translationDraft: what the add form sends', () => {
     expect(translationDraft(form({ nameAr: 'سماوي', nameEn: '', hex: '#123456' })).colorNamesAr).toEqual([
       'سماوي',
     ]);
+  });
+});
+
+describe("colourTargets: the edit screen never replaces a ready colour's English name", () => {
+  const navy = { id: 'v1', nameAr: 'كحلي', hex: '#1f2a44' };
+  const own = { id: 'v2', nameAr: 'زيتي غامق', hex: '#3B4A2F' };
+  const navyOtherCircle = { id: 'v3', nameAr: 'كحلي', hex: '#000080' };
+
+  test('"ترجم تاني": a ready colour keeps its place in the answer and gets nothing', () => {
+    const targets = colourTargets([navy, own, navyOtherCircle], 'again');
+    expect(targets).toEqual([null, 'v2', 'v3']);
+    const en = { ...empty, colours: { v1: 'Navy', v2: 'Olive', v3: 'Dark blue' } };
+    const r = translateInto(
+      { english: en, tags: {}, touched: [] },
+      { ...t, colorNamesEn: ['Dark navy', 'Dark olive', 'Deep blue'] },
+      'again',
+      targets,
+    );
+    expect(r.english.colours).toEqual({ v1: 'Navy', v2: 'Dark olive', v3: 'Deep blue' });
+    expect(r.tags['colour:v1']).toBeUndefined();
+  });
+
+  test('"ترجم الناقص" fills a ready colour\'s empty name, as any other', () => {
+    expect(colourTargets([navy, own], 'missing')).toEqual(['v1', 'v2']);
   });
 });

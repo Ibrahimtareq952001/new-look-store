@@ -7,6 +7,7 @@ import type { AiTranslation } from '@newlook/core/ai';
 import type { AdminProduct } from '@newlook/db/admin';
 import { copy } from '@/lib/admin/copy';
 import {
+  colourTargets,
   translateInto,
   translationSource,
   typedEnglish,
@@ -142,9 +143,10 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
 
   /**
    * At the tap: the colours whose Arabic names went with the job, in order (their English comes
-   * back to them), and the English as it was then. A field typed after the tap stays as typed.
+   * back to them; a ready colour's is fixed for "ترجم تاني", colourTargets), and the English as
+   * it was then. A field typed after the tap stays as typed.
    */
-  const asked = useRef<{ colourIds: string[]; english: EnglishFields } | null>(null);
+  const asked = useRef<{ colourIds: (string | null)[]; english: EnglishFields } | null>(null);
   const translation = useTranslation(
     useCallback((t: AiTranslation, mode: TranslateMode) => {
       const at = asked.current;
@@ -157,7 +159,7 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
    */
   const translate = (mode: TranslateMode) => {
     if (translation.status === 'waiting') return;
-    asked.current = { colourIds: p.colours.map((c) => c.id), english };
+    asked.current = { colourIds: colourTargets(p.colours, mode), english };
     const saved = { nameAr: p.nameAr, descriptionAr: p.descriptionAr ?? '', materialAr: p.materialAr ?? '' };
     const screen = {
       nameAr: fields.nameAr,

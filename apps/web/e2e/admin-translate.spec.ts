@@ -191,10 +191,12 @@ test('ترجم تاني replaces the English and the product leaves STALE after 
   await expect(f.name).toHaveValue(T.nameEn, AI_WAIT);
   await expect(f.description).toHaveValue(T.descriptionEn);
   await expect(f.material).toHaveValue(T.materialEn);
-  await expect(f.colour).toHaveValue(T.colourEn);
-  for (const field of [f.name, f.description, f.material, f.colour]) {
+  for (const field of [f.name, f.description, f.material]) {
     await expect(field).toHaveAccessibleDescription('ترجمة تلقائية');
   }
+  // كحلي is a ready colour, its circle picked: its English name is not replaced.
+  await expect(f.colour).toHaveValue('Old blue');
+  await expect(f.colour).toHaveAccessibleDescription('');
   // The saved product's Arabic was translated, every colour with it.
   expect(await lastTranslateSubject()).toEqual({
     kind: 'TRANSLATE',
@@ -212,7 +214,7 @@ test('ترجم تاني replaces the English and the product leaves STALE after 
     nameEn: T.nameEn,
     descriptionEn: T.descriptionEn,
     materialEn: T.materialEn,
-    colours: [T.colourEn],
+    colours: ['Old blue'],
     status: 'COMPLETE',
   });
 });
