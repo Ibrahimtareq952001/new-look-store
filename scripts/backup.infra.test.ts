@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runBackup } from './backup';
 import { runCheck, scratchDbExists } from './backup-check';
-import { countRows, countLocalObjects } from './backup';
-import type { Manifest } from './backup-lib';
+import { countRows, localSize, objectPath } from './backup';
+import { checkObjects, indexStats, type Manifest, type ObjectIndex } from './backup-lib';
 
 // Needs the compose stack running. Only reads from the shop; writes into a temp folder.
 describe('backup', () => {
@@ -23,9 +23,11 @@ describe('backup', () => {
     const manifest = JSON.parse(await readFile(path.join(first.dir, 'manifest.json'), 'utf8')) as Manifest;
     expect((await stat(path.join(first.dir, 'newlook.dump'))).size).toBeGreaterThan(0);
     expect(manifest.tables).toEqual(await countRows(process.env.DATABASE_URL!));
-    for (const [bucket, s] of Object.entries(manifest.objects)) {
-      expect((await countLocalObjects(root, bucket)).count).toBe(s.count);
-    }
+    const index = JSON.parse(await readFile(path.join(first.dir, 'objects.json'), 'utf8')) as ObjectIndex;
+    expect(indexStats(index)).toEqual(manifest.objects);
+    expect(
+      await checkObjects(index, async (b, k) => (await localSize(objectPath(root, b, k)))?.size ?? null),
+    ).toEqual([]);
 
     const check = await runCheck({ root });
     expect(check.differences).toEqual([]);

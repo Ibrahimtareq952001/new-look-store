@@ -7,11 +7,20 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
-import { SCRATCH_DB, assertScratchDb, compareManifest, type BucketStats, type Manifest } from './backup-lib';
+import {
+  SCRATCH_DB,
+  assertScratchDb,
+  checkObjects,
+  compareManifest,
+  indexStats,
+  type Manifest,
+  type ObjectIndex,
+} from './backup-lib';
 import {
   assertDockerRunning,
   backupRoot,
-  countLocalObjects,
+  objectPath,
+  localSize,
   countRows,
   listBackupDays,
   parseDbUrl,
@@ -74,6 +83,7 @@ export async function runCheck(opts: CheckOptions = {}): Promise<CheckResult> {
   await createScratchDb(databaseUrl!, SCRATCH_DB);
   let tables: Record<string, number>;
   try {
+    assertScratchDb(SCRATCH_DB); // the -d target below
     const restore = await run(
       'docker',
       [
@@ -98,12 +108,17 @@ export async function runCheck(opts: CheckOptions = {}): Promise<CheckResult> {
     await dropScratchDb(databaseUrl!, SCRATCH_DB);
   }
 
-  const objects: Record<string, BucketStats> = {};
-  for (const bucket of Object.keys(manifest.objects)) objects[bucket] = await countLocalObjects(root, bucket);
+  const index = JSON.parse(await readFile(path.join(dir, 'objects.json'), 'utf8')) as ObjectIndex;
+  const objects = indexStats(index);
+  const photoProblems = await checkObjects(index, async (bucket, key) => {
+    const s = await localSize(objectPath(root, bucket, key));
+    return s ? s.size : null;
+  });
 
-  const differences = compareManifest(manifest, { tables, objects });
+  const differences = [...compareManifest(manifest, { tables, objects }), ...photoProblems];
   const lines = Object.entries(tables).map(([t, n]) => `${t.padEnd(40)} ${n}`);
-  for (const [b, s] of Object.entries(objects)) lines.push(`objects/${b}`.padEnd(40) + ` ${s.count} files`);
+  for (const [b, s] of Object.entries(objects))
+    lines.push(`objects/${b}`.padEnd(40) + ` ${s.count} files, sizes verified`);
   return { day, ok: differences.length === 0, lines, differences };
 }
 

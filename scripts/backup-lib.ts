@@ -15,6 +15,37 @@ export interface Manifest {
   objects: Record<string, BucketStats>;
 }
 
+/** The day's photo index: every key of the post-dump listing with its size, per bucket. */
+export type ObjectIndex = Record<string, Record<string, number>>;
+
+export function indexStats(index: ObjectIndex): Record<string, BucketStats> {
+  const out: Record<string, BucketStats> = {};
+  for (const [bucket, keys] of Object.entries(index)) {
+    const sizes = Object.values(keys);
+    out[bucket] = { count: sizes.length, bytes: sizes.reduce((a, b) => a + b, 0) };
+  }
+  return out;
+}
+
+/**
+ * Every indexed key must exist on disk with exactly the indexed size. Extra files on disk are
+ * fine (the objects folder is shared by all days and never pruned).
+ */
+export async function checkObjects(
+  index: ObjectIndex,
+  sizeOnDisk: (bucket: string, key: string) => Promise<number | null>,
+): Promise<string[]> {
+  const out: string[] = [];
+  for (const [bucket, keys] of Object.entries(index)) {
+    for (const [key, size] of Object.entries(keys)) {
+      const got = await sizeOnDisk(bucket, key);
+      if (got === null) out.push(`photo ${bucket}/${key} is missing on disk (expected ${size} bytes)`);
+      else if (got !== size) out.push(`photo ${bucket}/${key}: expected ${size} bytes, found ${got}`);
+    }
+  }
+  return out;
+}
+
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** Milliseconds for a `YYYY-MM-DD` name, or null when it is not a real calendar date. */

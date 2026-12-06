@@ -14,7 +14,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GetObjectCommand, ListObjectsV2Command, type S3Client } from '@aws-sdk/client-s3';
 import pg from 'pg';
 import { createS3Client, s3ConfigFromEnv, type S3Config } from './ensure-buckets';
-import { cairoDate, daysToDelete, needsDownload, type BucketStats, type Manifest } from './backup-lib';
+import {
+  cairoDate,
+  daysToDelete,
+  indexStats,
+  needsDownload,
+  type Manifest,
+  type ObjectIndex,
+} from './backup-lib';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const MIN_FREE_BYTES = 2 * 1024 ** 3;
@@ -83,6 +90,15 @@ export async function countRows(connectionString: string): Promise<Record<string
   const client = new pg.Client({ connectionString });
   await client.connect();
   try {
+    return await countRowsWith(client);
+  } finally {
+    await client.end();
+  }
+}
+
+/** Counts on an already-open connection (so it can run inside a snapshot transaction). */
+export async function countRowsWith(client: pg.Client): Promise<Record<string, number>> {
+  {
     const { rows } = await client.query<{ table_name: string }>(
       `select table_name from information_schema.tables
        where table_schema = 'public' and table_type = 'BASE TABLE' order by table_name`,
@@ -96,8 +112,6 @@ export async function countRows(connectionString: string): Promise<Record<string
     const mig = await client.query<{ n: string }>('select count(*) as n from drizzle.__drizzle_migrations');
     counts['drizzle.__drizzle_migrations'] = Number(mig.rows[0]!.n);
     return counts;
-  } finally {
-    await client.end();
   }
 }
 
@@ -125,7 +139,7 @@ async function listBucket(s3: S3Client, bucket: string): Promise<RemoteObject[]>
   return out;
 }
 
-async function localSize(file: string): Promise<{ size: number } | null> {
+export async function localSize(file: string): Promise<{ size: number } | null> {
   try {
     const s = await stat(file);
     return s.isFile() ? { size: s.size } : null;
@@ -134,35 +148,11 @@ async function localSize(file: string): Promise<{ size: number } | null> {
   }
 }
 
-function objectPath(root: string, bucket: string, key: string): string {
+export function objectPath(root: string, bucket: string, key: string): string {
   const base = path.join(root, 'objects', bucket);
   const full = path.resolve(base, key);
   if (!full.startsWith(base + path.sep)) throw new Error(`unsafe object key in ${bucket}: ${key}`);
   return full;
-}
-
-/** Counts the finished files under objects/<bucket> (temp .part files are not objects). */
-export async function countLocalObjects(root: string, bucket: string): Promise<BucketStats> {
-  const base = path.join(root, 'objects', bucket);
-  const stats: BucketStats = { count: 0, bytes: 0 };
-  const walk = async (dir: string): Promise<void> => {
-    let entries;
-    try {
-      entries = await readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) await walk(p);
-      else if (e.isFile() && !e.name.includes('.part-')) {
-        stats.count += 1;
-        stats.bytes += (await stat(p)).size;
-      }
-    }
-  };
-  await walk(base);
-  return stats;
 }
 
 async function download(s3: S3Client, root: string, bucket: string, o: RemoteObject): Promise<boolean> {
@@ -226,27 +216,14 @@ export async function runBackup(opts: BackupOptions = {}): Promise<BackupResult>
 
   await assertDockerRunning();
 
-  // Plan the photo mirror first (read-only), so the free-space check knows what it will write.
+  if ((await freeBytes(root)) < MIN_FREE_BYTES) {
+    throw new Error(
+      `not enough free disk space: ${fmtBytes(await freeBytes(root))} free, need at least ${fmtBytes(MIN_FREE_BYTES)}. Nothing was written.`,
+    );
+  }
+
   const s3 = createS3Client(cfg);
   try {
-    const buckets = [cfg.originalsBucket, cfg.publicBucket];
-    const plan: { bucket: string; todo: RemoteObject[]; total: number }[] = [];
-    for (const bucket of buckets) {
-      const remote = await listBucket(s3, bucket);
-      const todo: RemoteObject[] = [];
-      for (const o of remote) {
-        if (needsDownload(await localSize(objectPath(root, bucket, o.key)), o)) todo.push(o);
-      }
-      plan.push({ bucket, todo, total: remote.length });
-    }
-    const pendingBytes = plan.reduce((n, p) => n + p.todo.reduce((m, o) => m + o.size, 0), 0);
-    const free = await freeBytes(root);
-    if (free < MIN_FREE_BYTES + pendingBytes) {
-      throw new Error(
-        `not enough free disk space: ${fmtBytes(free)} free, need at least ${fmtBytes(MIN_FREE_BYTES)} + ${fmtBytes(pendingBytes)} of new photos. Nothing was written.`,
-      );
-    }
-
     await mkdir(root, { recursive: true, mode: 0o700 });
     await chmod(root, 0o700);
     // Leftovers of a crashed run are ours: remove them.
@@ -259,39 +236,74 @@ export async function runBackup(opts: BackupOptions = {}): Promise<BackupResult>
     try {
       const dumpFile = path.join(tmpDir, 'newlook.dump');
       log('dumping database...');
-      const dump = await run(
-        'docker',
-        ['compose', 'exec', '-T', 'postgres', 'pg_dump', '-U', user, '-Fc', db],
-        {
-          stdoutFile: dumpFile,
-        },
-      );
-      if (dump.code !== 0) throw new Error(`pg_dump failed (exit ${dump.code}): ${dump.stderr.trim()}`);
-      const dumpBytes = (await stat(dumpFile)).size;
-      if (dumpBytes === 0) throw new Error('pg_dump wrote an empty file');
+      // One snapshot for both the dump and the row counts, so they always agree. The
+      // transaction is read-only and stays open until the dump and the counts are done.
+      const client = new pg.Client({ connectionString: databaseUrl });
+      await client.connect();
+      let tables: Record<string, number>;
+      let dumpBytes: number;
+      try {
+        await client.query('begin isolation level repeatable read read only');
+        const snap = await client.query<{ id: string }>('select pg_export_snapshot() as id');
+        const snapshotId = snap.rows[0]!.id;
+        const dump = await run(
+          'docker',
+          ['compose', 'exec', '-T', 'postgres', 'pg_dump', '-U', user, '-Fc', `--snapshot=${snapshotId}`, db],
+          { stdoutFile: dumpFile },
+        );
+        if (dump.code !== 0) throw new Error(`pg_dump failed (exit ${dump.code}): ${dump.stderr.trim()}`);
+        dumpBytes = (await stat(dumpFile)).size;
+        if (dumpBytes === 0) throw new Error('pg_dump wrote an empty file');
+        tables = await countRowsWith(client);
+        await client.query('commit');
+      } finally {
+        await client.end();
+      }
       log(`  newlook.dump ${fmtBytes(dumpBytes)}`);
 
-      const tables = await countRows(databaseUrl!);
+      // List the photos AFTER the dump: every photo the dump references is already in the
+      // shop by now, so it ends up in this day's index and mirror.
+      const plan: { bucket: string; remote: RemoteObject[]; todo: RemoteObject[] }[] = [];
+      for (const bucket of [cfg.originalsBucket, cfg.publicBucket]) {
+        const remote = await listBucket(s3, bucket);
+        const todo: RemoteObject[] = [];
+        for (const o of remote) {
+          if (needsDownload(await localSize(objectPath(root, bucket, o.key)), o)) todo.push(o);
+        }
+        plan.push({ bucket, remote, todo });
+      }
+      const pendingBytes = plan.reduce((n, p) => n + p.todo.reduce((m, o) => m + o.size, 0), 0);
+      const free = await freeBytes(root);
+      if (free < MIN_FREE_BYTES + pendingBytes) {
+        throw new Error(
+          `not enough free disk space: ${fmtBytes(free)} free, need at least ${fmtBytes(MIN_FREE_BYTES)} + ${fmtBytes(pendingBytes)} of new photos. Nothing was written.`,
+        );
+      }
 
       let downloaded = 0;
       let skipped = 0;
       let downloadedBytes = 0;
-      const objects: Record<string, BucketStats> = {};
-      for (const { bucket, todo, total } of plan) {
-        log(`photos ${bucket}: ${total} objects, ${todo.length} to download`);
-        skipped += total - todo.length;
+      const index: ObjectIndex = {};
+      for (const { bucket, remote, todo } of plan) {
+        log(`photos ${bucket}: ${remote.length} objects, ${todo.length} to download`);
+        skipped += remote.length - todo.length;
+        const gone = new Set<string>();
         const queue = [...todo];
         const worker = async () => {
           for (let o = queue.shift(); o; o = queue.shift()) {
             if (await download(s3, root, bucket, o)) {
               downloaded += 1;
               downloadedBytes += o.size;
-            }
+            } else gone.add(o.key); // deleted from the shop since the listing
           }
         };
         await Promise.all(Array.from({ length: DOWNLOAD_CONCURRENCY }, worker));
-        objects[bucket] = await countLocalObjects(root, bucket);
+        index[bucket] = Object.fromEntries(
+          remote.filter((o) => !gone.has(o.key)).map((o) => [o.key, o.size]),
+        );
       }
+      await writeFile(path.join(tmpDir, 'objects.json'), JSON.stringify(index) + '\n', { mode: 0o600 });
+      const objects = indexStats(index);
 
       const manifest: Manifest = {
         createdAt: new Date().toISOString(),

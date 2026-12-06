@@ -1,6 +1,7 @@
 import {
   assertScratchDb,
   cairoDate,
+  checkObjects,
   compareManifest,
   daysToDelete,
   needsDownload,
@@ -116,4 +117,34 @@ describe('cairoDate', () => {
   test('22:30Z is already tomorrow in Cairo', () =>
     expect(cairoDate(new Date('2026-12-05T22:30:00Z'))).toBe('2026-12-06'));
   test('midday', () => expect(cairoDate(new Date('2026-12-05T10:00:00Z'))).toBe('2026-12-05'));
+});
+
+describe('checkObjects', () => {
+  const index = { originals: { 'a.jpg': 10, 'b/c.jpg': 20 }, public: { 'p.webp': 5 } };
+  const disk =
+    (files: Record<string, number>) =>
+    async (bucket: string, key: string): Promise<number | null> =>
+      files[`${bucket}/${key}`] ?? null;
+  const all = { 'originals/a.jpg': 10, 'originals/b/c.jpg': 20, 'public/p.webp': 5 };
+
+  test('everything present with the right size', async () => {
+    expect(await checkObjects(index, disk(all))).toEqual([]);
+  });
+  test('a missing key', async () => {
+    const rest: Record<string, number> = { ...all };
+    delete rest['originals/a.jpg'];
+    const d = await checkObjects(index, disk(rest));
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatch(/originals\/a\.jpg/);
+    expect(d[0]).toMatch(/missing/);
+  });
+  test('a size mismatch', async () => {
+    const d = await checkObjects(index, disk({ ...all, 'public/p.webp': 4 }));
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatch(/public\/p\.webp/);
+    expect(d[0]).toMatch(/10|5/);
+  });
+  test('an extra file on disk is fine', async () => {
+    expect(await checkObjects(index, disk({ ...all, 'public/extra.webp': 9 }))).toEqual([]);
+  });
 });
