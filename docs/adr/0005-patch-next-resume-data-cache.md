@@ -1,6 +1,6 @@
 # 0005. Patch Next.js 16.5.0 so resumed pages respect expired cache tags
 
-Date: 2026-12-05 · Status: accepted (NLK-66). Ibrahim approved it on 2026-12-06; the restart check is NLK-73 (P8).
+Date: 2026-12-05 · Status: accepted (NLK-66; extended 2026-12-06 for Next #102637). Ibrahim approved it on 2026-12-06; the restart check is NLK-73 (P8).
 
 ## Context
 
@@ -37,3 +37,19 @@ The first version put the check in `isRevalidatedAfter`, which every render uses
 - It's also in memory, so a restart forgets which tags expired. A server restarted without a new build resumes the fallback shell with the build's data again, until the next save of that kind. A deploy always builds, so this only matters for a crash or a reboot. P8 checks it (NLK-73): change the shop details, restart the server without building, and open a product page that hasn't been visited yet. If it shows the old details, warm the product pages at start-up.
 - The warming after a save stays as it was. It still serves the lists, and is cheap.
 - An upstream bug report is drafted in the NLK-66 comment. Posting it is Ibrahim's call, since it's public.
+
+## Addendum, 2026-12-06: a page stored after a save it didn't see (Next #102637)
+
+A second race showed up as the rare "acceptance path" failure. The site kept a closed size open, even across reloads, until the next save.
+
+- A visit after save 1 starts regenerating `/p/NL-0001`. Save 2 lands while that render is still running. The render stores the page from the data it read before save 2.
+- Next stamps a stored page with the time it was _written_ (`lastModified` in `FileSystemCache.set`). The write comes after save 2, so `areTagsExpired` sees no tag expired after the page and keeps it as fresh. It stays wrong until the next save of a product.
+- A debug build showed it: the render began at …137, `updateTag` ran at …145, and the page was written at …305 and then served as fresh.
+
+The fix adds to the same patch. `ResponseCache.handleRevalidate` notes when the render began and passes it to `incrementalCache.set` as `renderStartedAt`. `FileSystemCache.set` stamps the page with it. A save during the render then makes the page stale, and the next visit renders it again.
+
+- Pages run Next's prebuilt `dist/compiled/next-server/app-page-turbo.runtime.prod.js`, which carries its own minified copy of `ResponseCache`. A first try patched only `dist/server` and `dist/esm` and changed nothing. The patch now changes that runtime too, as one minified line. That line makes the patch file about 200 KB.
+- `dist/server` and `dist/esm` get the same change, so every copy stamps the same way.
+- A change to `'use cache'` cross-request joining (Next #100345) was tried as well. It didn't fix this failure and no test needs it, so it isn't in the patch.
+- Test (RED before, GREEN after): `admin-products.spec.ts`, "a size closed while the page is still being refreshed after another save is closed on the site too". It failed in 3 of 4 runs before the fix (`--repeat-each`) and passed 8 of 8 after.
+- On a Next upgrade, check #102637 as well as the RDC check above.

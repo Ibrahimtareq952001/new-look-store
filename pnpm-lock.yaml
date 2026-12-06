@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   next@16.5.0:
-    hash: 5fc76d732235cf297dcbc5ac85bcedff78f0a996d3f5c8e5bfaf03d9394d75e6
+    hash: 82c8aa2da0d8f16d958022010fce6a83c6a5f8e3c22d492393e0ad102009c3a9
     path: patches/next@16.5.0.patch
 
 importers:
@@ -72,10 +72,10 @@ importers:
         version: 6.1.1
       next:
         specifier: 16.5.0
-        version: 16.5.0(patch_hash=5fc76d732235cf297dcbc5ac85bcedff78f0a996d3f5c8e5bfaf03d9394d75e6)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 16.5.0(patch_hash=82c8aa2da0d8f16d958022010fce6a83c6a5f8e3c22d492393e0ad102009c3a9)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       next-intl:
         specifier: ^4.16.3
-        version: 4.16.3(@swc/helpers@0.5.24)(@types/react@19.3.3)(next@16.5.0(patch_hash=5fc76d732235cf297dcbc5ac85bcedff78f0a996d3f5c8e5bfaf03d9394d75e6)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+        version: 4.16.3(@swc/helpers@0.5.24)(@types/react@19.3.3)(next@16.5.0(patch_hash=82c8aa2da0d8f16d958022010fce6a83c6a5f8e3c22d492393e0ad102009c3a9)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -5970,7 +5970,7 @@ snapshots:
 
   next-intl-swc-plugin-extractor@4.15.1: {}
 
-  next-intl@4.16.3(@swc/helpers@0.5.24)(@types/react@19.3.3)(next@16.5.0(patch_hash=5fc76d732235cf297dcbc5ac85bcedff78f0a996d3f5c8e5bfaf03d9394d75e6)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1):
+  next-intl@4.16.3(@swc/helpers@0.5.24)(@types/react@19.3.3)(next@16.5.0(patch_hash=82c8aa2da0d8f16d958022010fce6a83c6a5f8e3c22d492393e0ad102009c3a9)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1):
     dependencies:
       '@eloqnt/config': 0.1.2
       '@eloqnt/extractor': 0.1.0(@swc/helpers@0.5.24)
@@ -5982,7 +5982,7 @@ snapshots:
       '@swc/core': 1.16.22(@swc/helpers@0.5.24)
       icu-minify: 4.15.3
       negotiator: 1.1.0
-      next: 16.5.0(patch_hash=5fc76d732235cf297dcbc5ac85bcedff78f0a996d3f5c8e5bfaf03d9394d75e6)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      next: 16.5.0(patch_hash=82c8aa2da0d8f16d958022010fce6a83c6a5f8e3c22d492393e0ad102009c3a9)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       next-intl-swc-plugin-extractor: 4.15.1
       react: 19.3.1
       use-intl: 4.15.1(@types/react@19.3.3)(react@19.3.1)
@@ -5991,7 +5991,7 @@ snapshots:
     transitivePeerDependencies:
       - '@swc/helpers'
 
-  next@16.5.0(patch_hash=5fc76d732235cf297dcbc5ac85bcedff78f0a996d3f5c8e5bfaf03d9394d75e6)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  next@16.5.0(patch_hash=82c8aa2da0d8f16d958022010fce6a83c6a5f8e3c22d492393e0ad102009c3a9)(@babel/core@7.29.17)(@playwright/test@1.65.2)(@types/node@20.19.43)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       '@next/env': 16.5.0
       '@next/safe-image-optimization': 0.0.5
