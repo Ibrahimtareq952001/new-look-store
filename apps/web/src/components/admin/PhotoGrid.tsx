@@ -19,6 +19,8 @@ type Props = {
   onRestyle?: (key: string) => void;
   /** The edit screen's photos: "استخدم الأصلية" on a cleaned photo (final review 2, Important 1). */
   onKeepOriginal?: (key: string) => void;
+  /** The edit screen's photos: true while a photo's own button is on its way; that button is off. */
+  busy?: (key: string) => boolean;
   /** The edit screen's photos (P6): StateBadImage for a photo whose colour moved. */
   badImageHref?: (key: string) => string;
 };
@@ -38,6 +40,7 @@ export function PhotoGrid({
   onRestyle,
   onKeepOriginal,
   badImageHref,
+  busy = () => false,
 }: Props) {
   const move = (key: string, to: number, step: Step) => {
     onMove(key, to);
@@ -138,19 +141,34 @@ export function PhotoGrid({
                 ) : null}
                 {/* After ↑ ↓ and "خليها الغلاف", so they stay where they are (NLK-70). One per state. */}
                 {onRestyle && p.styleStatus === 'FAILED' ? (
-                  <button type="button" className={styles.retry} onClick={() => onRestyle(p.key)}>
+                  <button
+                    type="button"
+                    className={styles.retry}
+                    disabled={busy(p.key)}
+                    onClick={() => onRestyle(p.key)}
+                  >
                     {copy.photo.retry}
                   </button>
                 ) : null}
                 {onKeepOriginal && p.styleStatus === 'READY' && !p.useOriginal ? (
-                  <button type="button" className={styles.retry} onClick={() => onKeepOriginal(p.key)}>
+                  <button
+                    type="button"
+                    className={styles.retry}
+                    disabled={busy(p.key)}
+                    onClick={() => onKeepOriginal(p.key)}
+                  >
                     {copy.styled.useOriginal}
                   </button>
                 ) : null}
                 {onRestyle &&
                 p.useOriginal &&
                 (p.styleStatus === 'READY' || p.styleStatus === 'COLOR_CHANGED') ? (
-                  <button type="button" className={styles.retry} onClick={() => onRestyle(p.key)}>
+                  <button
+                    type="button"
+                    className={styles.retry}
+                    disabled={busy(p.key)}
+                    onClick={() => onRestyle(p.key)}
+                  >
                     {copy.styled.restyle}
                   </button>
                 ) : null}

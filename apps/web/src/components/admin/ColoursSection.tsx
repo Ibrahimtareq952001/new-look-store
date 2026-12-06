@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { startTransition, useEffect, useRef, useState, useTransition, type ChangeEvent } from 'react';
 import type { StyleStatus } from '@newlook/core/ai';
 import { copy } from '@/lib/admin/copy';
 import {
@@ -148,20 +148,28 @@ function ColourCard({
   };
 
   /**
+   * A photo's own button (its state under it): off from the tap until the refreshed screen
+   * arrives, as on StateBadImage, so a second tap can't hit the button that swaps in its place.
+   */
+  const [photoPending, startPhoto] = useTransition();
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const photoAction = (key: string, call: () => Promise<EditResult>, saved: boolean) => {
+    setBusyKey(key);
+    startPhoto(async () => {
+      if (!(await answer(call))) return;
+      if (saved) toast(copy.toast.saved);
+      startTransition(() => router.refresh());
+    });
+  };
+
+  /**
    * "جرّب تاني" on a photo whose styling failed, and "جرّب المعالجة تاني" on a kept original: it
    * shows "بتتنضّف…" once the answer is in (retryStyle also lets go of the kept original).
    */
-  const restyle = async (key: string) => {
-    if (await answer(() => restyleAction(key))) router.refresh();
-  };
+  const restyle = (key: string) => photoAction(key, () => restyleAction(key), false);
 
   /** "استخدم الأصلية" on a cleaned photo: the site shows its clean copy, as from StateBadImage. */
-  const keepOriginal = async (key: string) => {
-    if (await answer(() => keepOriginalAction(key))) {
-      toast(copy.toast.saved);
-      router.refresh();
-    }
-  };
+  const keepOriginal = (key: string) => photoAction(key, () => keepOriginalAction(key), true);
 
   const deleteColour = async () => {
     if (!(await confirm(copy.edit.deleteColourConfirm(c.nameAr)))) return;
@@ -188,8 +196,9 @@ function ColourCard({
           onRetry={uploads.retry}
           onRemove={(k) => void remove(k)}
           onMove={move}
-          onRestyle={(k) => void restyle(k)}
-          onKeepOriginal={(k) => void keepOriginal(k)}
+          onRestyle={restyle}
+          onKeepOriginal={keepOriginal}
+          busy={(k) => photoPending && busyKey === k}
           badImageHref={(k) => `/admin/products/${encodeURIComponent(code)}/photos/${k}`}
         />
       ) : null}

@@ -293,6 +293,59 @@ test('a READY photo: استخدم الأصلية under it, then جرّب الم�
   await expect(photo.getByRole('button', { name: 'استخدم الأصلية' })).toBeVisible();
 });
 
+test("a second tap while a photo's button is on its way does nothing", async ({ page }) => {
+  // The button swaps in place ("استخدم الأصلية" → "جرّب المعالجة تاني"), so a second tap must not
+  // restyle a photo the person just turned down (final review 2, re-review).
+  const code = await publish(page, 'قميص تجربة دوستين', ['rotated-gps.jpg']);
+  await styled(code, ['READY']);
+  await page.goto(`/admin/products/${code}`);
+  const photo = tile(page, '١');
+  await expect(photo.getByText('اتنضّفت')).toBeVisible();
+
+  // Each server action from this screen waits until the gate opens.
+  let open = () => {};
+  let actions = 0;
+  await page.route(`**/admin/products/${code}`, async (route) => {
+    const req = route.request();
+    if (req.method() === 'POST' && 'next-action' in req.headers()) {
+      actions++;
+      await new Promise<void>((resolve) => (open = resolve));
+    }
+    await route.continue();
+  });
+  const auditOf = (action: string) =>
+    withDb((db) =>
+      db
+        .select()
+        .from(auditLogs)
+        .where(and(eq(auditLogs.entityId, code), eq(auditLogs.action, action))),
+    );
+
+  const keep = photo.getByRole('button', { name: 'استخدم الأصلية' });
+  await keep.click();
+  await expect(keep).toBeDisabled();
+  await keep.click({ force: true }); // the second tap
+  await expect.poll(() => actions).toBe(1);
+  open();
+  await expect(photo.getByText('صورة أصلية')).toBeVisible();
+  const restyle = photo.getByRole('button', { name: 'جرّب المعالجة تاني' });
+  await expect(restyle).toBeEnabled();
+  expect(actions).toBe(1);
+  expect((await photosOf(code))[0]).toMatchObject({ useOriginal: true, status: 'READY' });
+  expect(await auditOf('image.original')).toHaveLength(1);
+  expect(await auditOf('image.restyle')).toHaveLength(0);
+
+  // The same for "جرّب المعالجة تاني": one tap, one restyle.
+  await restyle.click();
+  await expect(restyle).toBeDisabled();
+  await restyle.click({ force: true });
+  await expect.poll(() => actions).toBe(2);
+  open();
+  await expect(photo.getByRole('button', { name: 'جرّب المعالجة تاني' })).toHaveCount(0);
+  expect(await auditOf('image.restyle')).toHaveLength(1);
+  await page.unroute(`**/admin/products/${code}`);
+});
+
 test('a failed photo shows صورة أصلية and جرّب تاني, which runs it again', async ({ page }) => {
   const code = await publish(page, 'قميص تجربة فشلت', ['rotated-gps.jpg']);
   await styled(code, ['READY']);
