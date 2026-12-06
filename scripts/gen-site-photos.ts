@@ -98,9 +98,13 @@ export async function convertOne(file: string, slot: SitePhoto, outDir = DEFAULT
   return output;
 }
 
-function flag(argv: string[], name: string): string | undefined {
+/** The value after `name`; undefined when the flag is absent; throws when it has no value or the next token is a flag. */
+export function flag(argv: string[], name: string): string | undefined {
   const at = argv.indexOf(name);
-  return at >= 0 ? argv[at + 1] : undefined;
+  if (at < 0) return undefined;
+  const value = argv[at + 1];
+  if (value === undefined || value.startsWith('--')) throw new Error(`${name} needs a value`);
+  return value;
 }
 
 async function main(argv: string[]) {

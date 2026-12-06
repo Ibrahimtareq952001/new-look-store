@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { SITE_PHOTOS, convertOne, makeOgImage, makeSitePhoto, maxChroma } from './gen-site-photos';
+import { SITE_PHOTOS, convertOne, flag, makeOgImage, makeSitePhoto, maxChroma } from './gen-site-photos';
 
 let dir: string;
 
@@ -101,4 +101,11 @@ test('one-photo mode writes <slot>.jpg into the given folder only, og as 1200×6
   expect([og.width, og.height]).toEqual([1200, 630]);
   expect(existsSync(join(out, 'hero-desktop.jpg'))).toBe(false);
   await expect(convertOne(join(dir, 'big.png'), 'nope' as never, out)).rejects.toThrow(/slot/i);
+});
+
+test('flag returns the value, undefined when absent, and throws when the value is missing or another flag', () => {
+  expect(flag(['--out-dir', '/x'], '--out-dir')).toBe('/x');
+  expect(flag(['--file', 'a'], '--out-dir')).toBeUndefined();
+  expect(() => flag(['--file', 'a', '--out-dir'], '--out-dir')).toThrow(/--out-dir/);
+  expect(() => flag(['--out-dir', '--slot', 'story'], '--out-dir')).toThrow(/--out-dir/);
 });

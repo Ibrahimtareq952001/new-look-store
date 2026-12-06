@@ -123,9 +123,14 @@ test.describe('home', () => {
   test('a phone downloads the hero at most 1200 px wide', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile', 'the phone-sized download is only checked on the phone');
     await page.goto('/');
-    const img = page.locator('section picture img').first();
+    // The hero is the one eager, high-priority photo in its <picture> (see Hero.tsx).
+    const img = page.locator('section picture img[fetchpriority="high"]');
+    await expect(img).toHaveCount(1);
     await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.currentSrc)).not.toBe('');
     const src = await img.evaluate((i: HTMLImageElement) => i.currentSrc);
-    expect(Number(new URL(src, page.url()).searchParams.get('w'))).toBeLessThanOrEqual(1200);
+    const w = new URL(src, page.url()).searchParams.get('w');
+    expect(w, `the hero src has no w param: ${src}`).not.toBeNull();
+    expect(Number(w)).toBeGreaterThan(0);
+    expect(Number(w)).toBeLessThanOrEqual(1200);
   });
 });
