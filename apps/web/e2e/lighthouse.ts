@@ -20,7 +20,7 @@ import { refuseMainDataForE2e } from '@newlook/db/guard';
 import { USED_MARKER_PATH } from './build-freshness';
 import { E2E_PORT, applyE2eEnv, e2eOrigin } from './e2e-env';
 import { ensureE2eBuild } from './ensure-build';
-import { type Lhr, type PageRun, markdownTable, medianRun, pageRunFromLhr } from './lighthouse-lib';
+import { type Lhr, type PageRun, markdownTable, medianRun, pageRunFromLhr, stopper } from './lighthouse-lib';
 import { serveSpec } from './serve';
 
 // Prepare, the build and the server, spawned below, inherit the e2e stores (NLK-96).
@@ -85,6 +85,13 @@ function loadAverage(): string {
 }
 
 let server: ChildProcess | null = null;
+/** The server's stop, once it is started; until then there is nothing to stop. */
+let stop: () => Promise<void> = async () => {};
+const stopServer = () => stop();
+/** The exit code of the signal that stopped this run, if one did. */
+let signalExit: number | null = null;
+/** The Lighthouse CLI run in progress, if any. */
+let lighthouseChild: ChildProcess | null = null;
 
 const groupAlive = (pgid: number) => {
   try {
@@ -95,26 +102,42 @@ const groupAlive = (pgid: number) => {
   }
 };
 
-/**
- * Stops the server's whole process group: pnpm does not pass SIGTERM on to `next start`, so
- * killing pnpm alone would leave next listening. SIGKILL after a short grace period.
- */
-async function stopServer(): Promise<void> {
-  const pid = server?.pid;
-  server = null;
-  if (!pid || !groupAlive(pid)) return;
-  process.kill(-pid, 'SIGTERM');
-  const deadline = Date.now() + 5000;
-  while (groupAlive(pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
-  if (groupAlive(pid)) {
-    console.log('lighthouse: the server did not stop on SIGTERM: SIGKILL');
-    process.kill(-pid, 'SIGKILL');
+/** Signals the whole group; one that is already gone (ESRCH) is not an error to report. */
+function killGroup(pgid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pgid, signal);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e;
   }
 }
 
-for (const signal of ['SIGINT', 'SIGTERM'] as const)
+/**
+ * Stops the server's whole process group: pnpm does not pass SIGTERM on to `next start`, so
+ * killing pnpm alone would leave next listening. SIGKILL after a 5 s grace period. Memoised
+ * (stopper): a SIGINT and the run it makes fail both wait for the same SIGKILL.
+ */
+function serverStopper(pgid: number): () => Promise<void> {
+  return stopper(
+    (signal) => {
+      if (signal === 'SIGKILL') console.log('lighthouse: the server did not stop on SIGTERM: SIGKILL');
+      killGroup(pgid, signal);
+    },
+    async () => {
+      const deadline = Date.now() + 5000;
+      while (groupAlive(pgid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+      return !groupAlive(pgid);
+    },
+  );
+}
+
+const SIGNAL_EXIT = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 } as const;
+for (const signal of Object.keys(SIGNAL_EXIT) as (keyof typeof SIGNAL_EXIT)[])
   process.on(signal, () => {
-    void stopServer().finally(() => process.exit(130));
+    signalExit = SIGNAL_EXIT[signal];
+    // The Lighthouse run in progress closes its Chrome on SIGINT; a signal sent to this process
+    // alone (not the terminal's whole group) would otherwise leave both running.
+    lighthouseChild?.kill('SIGINT');
+    void stopServer().finally(() => process.exit(SIGNAL_EXIT[signal]));
   });
 
 async function waitForServer(url: string, timeoutMs = 120_000): Promise<void> {
@@ -141,10 +164,13 @@ function lighthouseRun(url: string, jsonPath: string): Promise<void> {
       [url, '--output=json', `--output-path=${jsonPath}`, '--chrome-flags=--headless=new', '--quiet'],
       { stdio: 'inherit', env: { ...process.env, CHROME_PATH: chromePath } },
     );
+    lighthouseChild = child;
     child.on('error', fail);
-    child.on('exit', (code) =>
-      code === 0 ? done() : fail(new Error(`lighthouse exited with ${code} on ${url}`)),
-    );
+    child.on('exit', (code) => {
+      lighthouseChild = null;
+      if (code === 0) done();
+      else fail(new Error(`lighthouse exited with ${code} on ${url}`));
+    });
   });
 }
 
@@ -169,6 +195,7 @@ async function main(): Promise<void> {
     // Its own process group, so stopServer reaches next start too.
     detached: true,
   });
+  if (server.pid) stop = serverStopper(server.pid);
   await waitForServer(`${ORIGIN}/admin/login`);
 
   for (const path of pages) {
@@ -237,6 +264,6 @@ main().then(
   async (e: unknown) => {
     await stopServer();
     console.error(e instanceof Error ? e.message : e);
-    process.exit(1);
+    process.exit(signalExit ?? 1);
   },
 );

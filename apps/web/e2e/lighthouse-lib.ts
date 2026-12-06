@@ -112,3 +112,21 @@ export function pageRunFromLhr(path: string, lhr: Lhr): PageRun {
     transferKb: value('total-byte-weight') / 1024,
   };
 }
+
+/**
+ * One stop for the server, however many paths ask for it (SIGINT, then the run that fails because
+ * of it): SIGTERM, wait for the exit, SIGKILL if it did not come. Every caller gets the same
+ * promise, so none goes on (and exits) before the wait and the SIGKILL are over.
+ */
+export function stopper(
+  kill: (signal: 'SIGTERM' | 'SIGKILL') => void,
+  /** Resolves true when the server exited within the grace period. */
+  waitForExit: () => Promise<boolean>,
+): () => Promise<void> {
+  let stopping: Promise<void> | null = null;
+  return () =>
+    (stopping ??= (async () => {
+      kill('SIGTERM');
+      if (!(await waitForExit())) kill('SIGKILL');
+    })());
+}

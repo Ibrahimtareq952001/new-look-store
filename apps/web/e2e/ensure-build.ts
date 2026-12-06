@@ -10,7 +10,12 @@
  */
 import { spawnSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
-import { type BuildState, USED_MARKER_PATH, currentBuildState } from './build-freshness';
+import {
+  type BuildState,
+  PREPARED_MARKER_PATH,
+  USED_MARKER_PATH,
+  currentBuildState,
+} from './build-freshness';
 
 const WHY = {
   missing: 'there is no build: building',
@@ -19,7 +24,8 @@ const WHY = {
   used: 'build was already used by an e2e or Lighthouse run: rebuilding',
 } as const;
 
-export type BuildStep = { args: string[]; env?: Record<string, string> };
+/** A pnpm command, or a file to delete. */
+export type BuildStep = { args: string[]; env?: Record<string, string> } | { removeFile: string };
 
 export type BuildOptions = {
   /**
@@ -38,10 +44,14 @@ export function e2eBuildPlan(
   const prepare = { args: ['run', 'e2e:prepare'] };
   // Always built: no e2e build is a launch-day one. The prepare guard refuses SITE_PUBLIC=true, so
   // only the build gets it; and the build is never fit for an e2e run (site-seo expects noindex).
+  // next build deletes .next/e2e-used when it starts and writes BUILD_ID before it prerenders: a
+  // launch-day build that fails or is cut off there would look fresh. Without the prepared marker
+  // it is `unprepared`, complete or not.
   if (opts.launchDay)
     return {
       steps: [
         prepare,
+        { removeFile: PREPARED_MARKER_PATH },
         { args: ['run', 'build'], env: { SITE_PUBLIC: 'true', SITE_URL: opts.launchDay.siteUrl } },
       ],
       usedMarker: 'write',
@@ -51,6 +61,7 @@ export function e2eBuildPlan(
 }
 
 function run(step: BuildStep) {
+  if ('removeFile' in step) return rmSync(step.removeFile, { force: true });
   const r = spawnSync('pnpm', step.args, { stdio: 'inherit', env: { ...process.env, ...step.env } });
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
