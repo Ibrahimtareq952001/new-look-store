@@ -28,3 +28,26 @@ test('only the AI stub, which holds no data, may be reused', () => {
   const reused = servers.filter((s) => s.reuseExistingServer);
   expect(reused.map((s) => s.command)).toEqual(['pnpm exec tsx e2e/ai-stub.ts']);
 });
+
+test("each web server's SITE_URL is its own origin: after-save warming hits that server, not the dev one", () => {
+  const web = servers.filter((s) => /localhost:310[01]\//.test(String(s.url)));
+  expect(web).toHaveLength(2);
+  for (const s of web) expect(s.env?.SITE_URL, String(s.url)).toBe(new URL(String(s.url)).origin);
+});
+
+const project = (name: string) => config.projects?.find((p) => p.name === name);
+
+test('the photo specs run after upload-window, which runs after the publish specs', () => {
+  expect(project('upload-window')).toMatchObject({
+    testMatch: /upload-window\.setup\.ts/,
+    dependencies: ['admin-publish'],
+  });
+  expect(project('admin-photos')?.dependencies).toEqual(['upload-window']);
+});
+
+test('the phone-only touch specs run on the phone, never on the desktop', () => {
+  const desktop = project('desktop')?.testMatch as RegExp;
+  expect(desktop.test('site-touch.spec.ts')).toBe(true);
+  expect(desktop.test('site-journey.spec.ts')).toBe(true);
+  expect(desktop.test('site-touch-phone.spec.ts')).toBe(false);
+});

@@ -8,6 +8,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { aiJobs, products, users, variants } from '@newlook/db';
+import { E2E_AI_WAIT_MS } from './ai-env';
 import { withDb } from './db';
 import { E2E_USER } from './global-setup';
 import { aiOff, loginAs, saveAndWait, smallTargets, TOUCH_ADMIN_MIN } from './helpers';
@@ -28,10 +29,11 @@ const FAILED_2 = 'مفيش مشكلة: الصور اتحفظت، واملا ال
 const TRANSLATION_FAILED = 'الترجمة ماشتغلتش المرة دي. اكتبها بإيدك، أو جرّب تاني.';
 const AGAIN_HELP = 'مش لازم تعدّل حاجة هنا. لو العربي اتغيّر، دوس "ترجم تاني".';
 /** The worker may be busy with photos from the specs beside this one. */
-const AI_WAIT = { timeout: 30_000 };
+const AI_WAIT = { timeout: E2E_AI_WAIT_MS };
 const JOBS = '**/admin/api/ai/jobs/*';
 
-test.describe.configure({ timeout: 120_000 });
+// Some tests wait on two jobs: 180 s covers two AI_WAITs and the rest.
+test.describe.configure({ timeout: 180_000 });
 
 type English = {
   nameEn: string | null;

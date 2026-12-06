@@ -1,5 +1,4 @@
 import { existsSync, writeFileSync } from 'node:fs';
-import { Redis } from 'ioredis';
 import { hashPassword } from '@newlook/core';
 import { like } from 'drizzle-orm';
 import { createDb, products, runMigrations, sizeSystems, users } from '@newlook/db';
@@ -8,6 +7,7 @@ import { seedDemo } from '@newlook/db/demo';
 import { refuseMainDataForE2e, refuseUnlessDevDatabase } from '@newlook/db/guard';
 import { BUILD_ID_PATH, USED_MARKER_PATH } from './build-freshness';
 import { ensureE2eStores } from './e2e-env';
+import { deleteMatching, withE2eRedis } from './redis';
 
 export const E2E_USER = { username: 'e2e-owner', password: 'e2e-pass-123' };
 /** An account that adds and edits, like Abdelrahman's (P5). */
@@ -55,8 +55,8 @@ export async function prepareData() {
     .onConflictDoUpdate({ target: users.username, set: { passwordHash: editorHash, closedAt: null } });
   await pool.end();
   // Start every run with no login lockouts and no upload limits (Redis database 1 locally).
-  const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:16379');
-  const keys = [...(await redis.keys('login-fail:*')), ...(await redis.keys('upload-rate:*'))];
-  if (keys.length) await redis.del(...keys);
-  redis.disconnect();
+  await withE2eRedis(async (r) => {
+    await deleteMatching(r, 'login-fail:*');
+    await deleteMatching(r, 'upload-rate:*');
+  });
 }

@@ -13,6 +13,11 @@ import { ensureBuckets, s3ConfigFromEnv } from '@newlook/db/s3';
 
 type Env = Record<string, string | undefined>;
 
+/** The e2e web server's port (the public one is the next); E2E_PORT moves both. */
+export const E2E_PORT = Number(process.env.E2E_PORT ?? 3100);
+/** An e2e web server's own origin: its SITE_URL, and the Origin a spec's upload sends. */
+export const e2eOrigin = (port: number = E2E_PORT) => `http://localhost:${port}`;
+
 /** The e2e values of the variables that name a store; `{}` in CI. */
 export function e2eEnv(env: Env): Record<string, string> {
   if (isCi(env)) return {};

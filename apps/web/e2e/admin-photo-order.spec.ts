@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
+import { E2E_USER } from './global-setup';
 import { loginAs, smallTargets, TOUCH_ADMIN_MIN } from './helpers';
+import { uploadsInWindow } from './redis';
 
 // NLK-70 (Ibrahim, 2026-12-06): photos are ordered with "خليها الغلاف" and ↑ ↓, not by dragging,
 // two photos to a row. The screen is the same for both accounts; these specs upload as the owner,
@@ -8,9 +10,16 @@ import { loginAs, smallTargets, TOUCH_ADMIN_MIN } from './helpers';
 const fixture = (name: string) => new URL(`../src/lib/admin/fixtures/${name}`, import.meta.url).pathname;
 const N = ['١', '٢', '٣'];
 
-test.beforeEach(async ({ page }) => {
+const FRESH_WINDOW = 'the photo specs start with a fresh upload window';
+
+test.beforeEach(async ({ page }, testInfo) => {
+  // No login for the window check: it reads Redis before the photos-ai spec beside it uploads.
+  if (testInfo.title === FRESH_WINDOW) return;
   await loginAs(page, 'owner');
 });
+
+// The publish specs upload as the owner too; the upload-window project clears the count first.
+test(FRESH_WINDOW, async () => expect(await uploadsInWindow(E2E_USER.username)).toBe(0));
 
 /** Three photos on the add screen: the third starts the second row. (Few uploads: 60 per 10 min.) */
 async function threePhotos(page: Page) {

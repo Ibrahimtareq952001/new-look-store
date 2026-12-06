@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 import { E2E_AI_PORT, E2E_AI_TOKEN, E2E_AI_URL, E2E_INTERNAL_TOKEN, E2E_QUEUE_PREFIX } from './e2e/ai-env';
 import { currentBuildState } from './e2e/build-freshness';
-import { applyE2eEnv } from './e2e/e2e-env';
+import { applyE2eEnv, E2E_PORT, e2eOrigin } from './e2e/e2e-env';
 import { isCi, refuseMainDataForE2e } from '@newlook/db/guard';
 
 // NLK-96: a local e2e runs on newlook_e2e, the newlook-e2e-* buckets and Redis database 1, never the
@@ -12,7 +12,7 @@ refuseMainDataForE2e(process.env);
 /** CI=false or CI=0 is a local run, as in the guard. */
 const CI = isCi(process.env);
 
-const PORT = Number(process.env.E2E_PORT ?? 3100);
+const PORT = E2E_PORT;
 const PUBLIC_PORT = PORT + 1;
 /** The e2e web servers queue AI jobs under their own prefix and take the worker's site-changed call. */
 const AI_ENV = { INTERNAL_TOKEN: E2E_INTERNAL_TOKEN, AI_QUEUE_PREFIX: E2E_QUEUE_PREFIX };
@@ -52,7 +52,8 @@ export default defineConfig({
     {
       name: 'desktop',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
-      testMatch: /site-journey|site-touch/,
+      // site-touch-phone.spec.ts (the menu, "other sizes") is phone-only: mobile runs it, this does not.
+      testMatch: /site-journey|site-touch\.spec/,
     },
     // The admin, on a phone (P5). It runs after the site specs, which need the demo data
     // as seeded, and each admin spec puts back what it changes.
@@ -74,13 +75,20 @@ export default defineConfig({
       testMatch: /admin-(add|edit|numbers|ai-jobs|translate)/,
       dependencies: ['admin'],
     },
+    // The publish specs upload as the owner too: the photo specs below start with a fresh upload
+    // window (e2e/upload-window.setup.ts clears the e2e Redis's upload-rate:* keys, nothing else).
+    {
+      name: 'upload-window',
+      testMatch: /upload-window\.setup\.ts/,
+      dependencies: ['admin-publish'],
+    },
     // Ordering photos (NLK-70), last and on its own: its uploads and conversions, next to the
     // publish specs, made their logins and publishes miss the 5 s waits (2 runs of 5, 2026-12-06).
     {
       name: 'admin-photos',
       use: { ...devices['Pixel 7'] },
       testMatch: /admin-(photo-order|photos-ai)/,
-      dependencies: ['admin-publish'],
+      dependencies: ['upload-window'],
     },
     // The same build, served with SITE_PUBLIC=true: launch-day sitemap and robots.
     {
@@ -94,7 +102,8 @@ export default defineConfig({
       command: `pnpm start --hostname localhost --port ${PORT}`,
       url: `http://localhost:${PORT}/admin/login`,
       // A production build on localhost: allow the local SITE_URL / S3_PUBLIC_URL (instrumentation.ts).
-      env: { ALLOW_LOCAL_URLS: 'true', ...AI_ENV },
+      // SITE_URL is this server, so after-save warming visits it, not .env's dev server (NLK-96).
+      env: { SITE_URL: e2eOrigin(PORT), ALLOW_LOCAL_URLS: 'true', ...AI_ENV },
       // Never reused, locally too: a server already on this port (from main, the other checkout or
       // a crashed older run) may serve newlook, and the specs would write to it (NLK-96).
       reuseExistingServer: false,
@@ -103,7 +112,7 @@ export default defineConfig({
     {
       command: `pnpm start --hostname localhost --port ${PUBLIC_PORT}`,
       url: `http://localhost:${PUBLIC_PORT}/admin/login`,
-      env: { SITE_PUBLIC: 'true', ALLOW_LOCAL_URLS: 'true', ...AI_ENV },
+      env: { SITE_URL: e2eOrigin(PUBLIC_PORT), SITE_PUBLIC: 'true', ALLOW_LOCAL_URLS: 'true', ...AI_ENV },
       reuseExistingServer: false,
       timeout: 120_000,
     },
@@ -125,7 +134,7 @@ export default defineConfig({
       env: {
         AI_SERVICE_URL: E2E_AI_URL,
         AI_TOKEN: E2E_AI_TOKEN,
-        SITE_URL: `http://localhost:${PORT}`,
+        SITE_URL: e2eOrigin(PORT),
         AI_CONCURRENCY: '1',
         ...AI_ENV,
       },

@@ -12,6 +12,7 @@ const PAGES = [
   '/en/p/NL-0007',
 ];
 
+// The phone-only menu and "other sizes" are in site-touch-phone.spec.ts (mobile project only).
 test.describe('tap targets', () => {
   for (const path of PAGES) {
     test(`every tap target on ${path} is at least 48×48`, async ({ page }) => {
@@ -19,19 +20,4 @@ test.describe('tap targets', () => {
       expect(await smallTargets(page)).toEqual([]);
     });
   }
-
-  test('every tap target in the open menu is at least 48×48', async ({ page }) => {
-    test.skip(test.info().project.name === 'desktop', 'the menu and "other sizes" are phone-only');
-    await page.goto('/');
-    await page.getByRole('button', { name: 'القائمة' }).click();
-    await expect(page.getByRole('dialog')).toBeVisible();
-    expect(await smallTargets(page)).toEqual([]);
-  });
-
-  test('every tap target in the open search and the other sizes is at least 48×48', async ({ page }) => {
-    test.skip(test.info().project.name === 'desktop', 'the menu and "other sizes" are phone-only');
-    await page.goto('/collection#search');
-    await page.getByText('مقاسات تانية').click();
-    expect(await smallTargets(page)).toEqual([]);
-  });
 });
