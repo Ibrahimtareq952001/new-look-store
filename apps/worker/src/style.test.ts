@@ -2,7 +2,7 @@ import { COLOR_CHANGE_LIMIT, deltaE2000, rgbToLab, type Lab } from '@newlook/cor
 import sharp from 'sharp';
 import type { AiClient } from './ai-client';
 import { bandPx, solidInterior, styleImage } from './style';
-import { ellipseCutout, photo, softCutout } from './test-support';
+import { ellipseCutout, photo, rectCutout, softCutout } from './test-support';
 
 const aiReturning = (make: (clean: Buffer) => Promise<Buffer>): Pick<AiClient, 'cutout'> => ({
   cutout: make,
@@ -218,6 +218,70 @@ describe('a soft mask (final review 2, Critical 1)', () => {
     expect(kinds.slice(firstEdge, lastEdge + 1).every((k) => k === 'edge')).toBe(true);
     expect(lastEdge - firstEdge + 1).toBeGreaterThanOrEqual(3);
     expect(kinds.slice(lastEdge + 1).every((k) => k === 'bg')).toBe(true);
+  });
+});
+
+describe('a straight soft edge (final review 2, re-review)', () => {
+  /** Pixels from the card's centre out to one side: garment, the soft band, then background. */
+  const kindsTo = (card: Px, dx: number, dy: number) => {
+    const box = garmentBox(card);
+    let x = Math.round((box.left + box.right) / 2);
+    let y = Math.round((box.top + box.bottom) / 2);
+    const navy = labOf(NAVY);
+    const bg = labOf(BG);
+    const kinds: ('garment' | 'edge' | 'bg')[] = [];
+    for (; x >= 0 && x < card.width && y >= 0 && y < card.height; x += dx, y += dy) {
+      const c = labAt(card, x, y);
+      kinds.push(deltaE2000(c, navy) < 2 ? 'garment' : deltaE2000(c, bg) < 2 ? 'bg' : 'edge');
+    }
+    return kinds;
+  };
+
+  it('a hem and straight sides keep their soft fringe, on every side', async () => {
+    const clean = await flat(NAVY);
+    const r = await styleImage({ ai: aiReturning((c) => rectCutout(c, { ramp: 8 })) }, clean);
+    expect(r.status).toBe('READY');
+    const card = await pixels(r.data!);
+    for (const [dx, dy, side] of [
+      [1, 0, 'one side'],
+      [-1, 0, 'the other side'],
+      [0, 1, 'the hem'],
+      [0, -1, 'the shoulders'],
+    ] as const) {
+      const kinds = kindsTo(card, dx, dy);
+      const firstBg = kinds.indexOf('bg');
+      const lastGarment = kinds.slice(0, firstBg).lastIndexOf('garment');
+      expect(kinds[0], side).toBe('garment');
+      // Not from garment to background in one pixel: at least EDGE_PX (3) card px in between,
+      // and no garment beyond them. (A pixel at either end of the band may read either way.)
+      expect(firstBg - lastGarment - 1, side).toBeGreaterThanOrEqual(3);
+      expect(kinds.slice(firstBg).includes('garment'), side).toBe(false);
+    }
+  });
+
+  it('a stray faint speck away from the garment does not move or shrink it on the card', async () => {
+    const clean = await flat(NAVY);
+    const plain = await styleImage({ ai: aiReturning((c) => rectCutout(c, { ramp: 8 })) }, clean);
+    const specked = await styleImage(
+      {
+        ai: aiReturning((c) =>
+          rectCutout(c, {
+            ramp: 8,
+            specks: [
+              [20, 20],
+              [780, 980],
+              [400, 60],
+            ],
+          }),
+        ),
+      },
+      clean,
+    );
+    expect(specked.status).toBe('READY');
+    const a = await pixels(plain.data!);
+    const b = await pixels(specked.data!);
+    expect([b.width, b.height]).toEqual([a.width, a.height]);
+    expect(garmentBox(b)).toEqual(garmentBox(a));
   });
 });
 

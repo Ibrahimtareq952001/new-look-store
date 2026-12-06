@@ -60,6 +60,18 @@ function meanLab(px: Raw, keep: (i: number) => boolean): Lab | null {
   return n === 0 ? null : { l: l / n, a: a / n, b: b / n };
 }
 
+/** How far the trim box may grow into the soft fringe under MASK_ALPHA, in edge bands. */
+const FRINGE_BANDS = 2;
+const INNER = 1 - 2 * MARGIN;
+
+/** The 4:5 card for a trimmed garment of gw × gh cutout px, and the garment's scale into it. */
+function fit(gw: number, gh: number) {
+  const wanted = Math.max(gh / INNER, (gw * 1.25) / INNER); // card height at scale 1
+  const height = Math.min(MAX_SIDE, Math.max(MIN_SIDE, 5 * Math.round(wanted / 5)));
+  const width = (height * 4) / 5;
+  return { width, height, scale: Math.min((width * INNER) / gw, (height * INNER) / gh) };
+}
+
 /** The edge band in px of the cutout, for a cutout resized by `scale` into the card: rounded up, at least 1. */
 export function bandPx(scale: number): number {
   return Math.max(1, Math.ceil(EDGE_PX / scale));
@@ -119,14 +131,26 @@ export async function styleImage(
   const cleanPx = await raw(clean, 3);
   if (cleanPx.width !== cut.width || cleanPx.height !== cut.height) return { status: 'FAILED' };
 
-  // Trim to the garment, then fit it inside the 4:5 card with the margin all round.
+  // Trim to the garment, its soft fringe included, then fit it inside the 4:5 card with the
+  // margin all round. The box of alpha > MASK_ALPHA would cut the fringe under it, and a straight
+  // side (a hem, the shoulders) would lose all of it (final review 2, re-review). So the box grows
+  // over the rows and columns next to it that still hold alpha > 0, at most FRINGE_BANDS edge
+  // bands, so a faint speck farther off can't stretch it.
+  const cap = FRINGE_BANDS * bandPx(fit(right - left + 1, bottom - top + 1).scale);
+  const alphaIn = (x0: number, x1: number, y0: number, y1: number) => {
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) if (cut.data[(y * cut.width + x) * 4 + 3]! > 0) return true;
+    return false;
+  };
+  for (let n = 0; n < cap && left > 0 && alphaIn(left - 1, left - 1, top, bottom); n++) left--;
+  for (let n = 0; n < cap && right < cut.width - 1 && alphaIn(right + 1, right + 1, top, bottom); n++)
+    right++;
+  for (let n = 0; n < cap && top > 0 && alphaIn(left, right, top - 1, top - 1); n++) top--;
+  for (let n = 0; n < cap && bottom < cut.height - 1 && alphaIn(left, right, bottom + 1, bottom + 1); n++)
+    bottom++;
   const gw = right - left + 1;
   const gh = bottom - top + 1;
-  const inner = 1 - 2 * MARGIN;
-  const wanted = Math.max(gh / inner, (gw * 1.25) / inner); // card height at scale 1
-  const height = Math.min(MAX_SIDE, Math.max(MIN_SIDE, 5 * Math.round(wanted / 5)));
-  const width = (height * 4) / 5;
-  const scale = Math.min((width * inner) / gw, (height * inner) / gh);
+  const { width, height, scale } = fit(gw, gh);
   const rw = Math.max(1, Math.round(gw * scale));
   const rh = Math.max(1, Math.round(gh * scale));
   const offset = { left: Math.round((width - rw) / 2), top: Math.round((height - rh) / 2) };

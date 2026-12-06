@@ -121,3 +121,32 @@ export async function softCutout(
     .png()
     .toBuffer();
 }
+
+/**
+ * A garment with straight sides lined up with the axes, as a hem or folded shirt: the input's own
+ * pixels, a rectangle `inset` of the photo in from each side, whose alpha rises linearly from 0 at
+ * its outline to 255 at `ramp` px in. `specks` are single pixels of alpha 50, to stand for noise.
+ */
+export async function rectCutout(
+  input: Buffer,
+  opts: { inset?: number; ramp?: number; specks?: [number, number][] } = {},
+): Promise<Buffer> {
+  const { inset = 0.2, ramp = 8, specks = [] } = opts;
+  const { data, info } = await sharp(input).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { width, height } = info;
+  const [x0, x1] = [Math.round(width * inset), Math.round(width * (1 - inset))];
+  const [y0, y1] = [Math.round(height * inset), Math.round(height * (1 - inset))];
+  const out = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      for (let c = 0; c < 3; c++) out[i * 4 + c] = data[i * 3 + c]!;
+      const d = Math.min(x - x0, x1 - x, y - y0, y1 - y); // px in from the outline
+      out[i * 4 + 3] = d < 0 ? 0 : Math.round(255 * Math.min(1, d / ramp));
+    }
+  }
+  for (const [x, y] of specks) out[(y * width + x) * 4 + 3] = 50;
+  return sharp(out, { raw: { width, height, channels: 4 } })
+    .png()
+    .toBuffer();
+}
