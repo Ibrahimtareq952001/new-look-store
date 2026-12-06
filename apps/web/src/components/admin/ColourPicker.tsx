@@ -1,12 +1,13 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { COLOUR_PRESETS, presetForName } from '@newlook/core/admin';
+import { COLOUR_PRESETS } from '@newlook/core/admin';
+import { colourNamed, englishFor, type Colour } from '@/lib/admin/colour';
 import { copy } from '@/lib/admin/copy';
 import { SuggestedTag } from './SuggestionNotes';
 import styles from './add.module.css';
 
-export type Colour = { nameAr: string; nameEn: string; hex: string };
+export type { Colour };
 
 type Props = {
   value: Colour;
@@ -21,11 +22,6 @@ type Props = {
 };
 
 const TAG_ID = 't-colorNameAr';
-
-const PRESET_EN = new Set(COLOUR_PRESETS.map((c) => c.nameEn));
-/** The English name follows the preset unless someone typed their own. */
-const englishFor = (current: string, next: string) =>
-  current === '' || PRESET_EN.has(current) ? next : current;
 
 /**
  * The colour's name, then its circle on the site (plan Choice 2): typing a known name picks
@@ -53,15 +49,7 @@ export function ColourPicker({ value, onChange, beside, error, label = copy.add.
             aria-describedby={
               [suggested && TAG_ID, error && 'e-colour'].filter(Boolean).join(' ') || undefined
             }
-            onChange={(e) => {
-              const nameAr = e.target.value;
-              const known = presetForName(nameAr);
-              onChange(
-                known
-                  ? { nameAr, hex: known.hex, nameEn: englishFor(value.nameEn, known.nameEn) }
-                  : { ...value, nameAr },
-              );
-            }}
+            onChange={(e) => onChange(colourNamed(value, e.target.value))}
           />
         </label>
       </div>

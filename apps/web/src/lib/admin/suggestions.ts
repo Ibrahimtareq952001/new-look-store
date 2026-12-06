@@ -4,6 +4,7 @@
  * that is empty and untouched, nothing else.
  */
 import { mergeSuggestion, type FormField, type Suggestion, type SuggestibleForm } from '@newlook/core/ai';
+import { colourNamed, type Colour } from './colour';
 
 /** The phone asks about its job this often... */
 export const POLL_MS = 2_000;
@@ -24,6 +25,21 @@ export function settledUploads(photos: readonly PhotoLike[]): string[] | null {
   if (photos.some((p) => p.status === 'uploading')) return null;
   const ids = firstUploads(photos);
   return ids.length > 0 ? ids : null;
+}
+
+/** The form's suggestion job, as kept in the add screen's draft so a reload goes on waiting. */
+export type SuggestJob = { id: string; startedAt: number; status: 'waiting' | 'done' | 'failed' };
+
+/**
+ * What starting a job answered (startSuggestionsAction; null when it never answered): a job to
+ * wait for, or the failed state, and whether the session is gone (a tap then goes to login).
+ */
+export function jobFromStart(
+  res: { ok: true; jobId: string } | { ok: false; reason: 'login' | 'error' } | null,
+  now: number,
+): { job: SuggestJob; login: boolean } {
+  if (res?.ok) return { job: { id: res.jobId, startedAt: now, status: 'waiting' }, login: false };
+  return { job: { id: '', startedAt: now, status: 'failed' }, login: res?.reason === 'login' };
 }
 
 /** GET /admin/api/ai/jobs/[id]. */
@@ -147,9 +163,30 @@ export function typed<F extends SuggestibleForm>(r: Review<F>, patch: Partial<F>
   };
 }
 
+/**
+ * A suggested colour name picks its circle as typing that name does (colourNamed): a ready
+ * colour's name selects its circle and its English name. A circle already chosen stays, and so
+ * does an English name the person touched. An English name that came this way is tagged too.
+ */
+function nameTheColour(
+  before: Colour,
+  merged: Colour,
+  touched: ReadonlySet<FormField>,
+  suggested: Set<FormField>,
+) {
+  if (before.hex !== '') return merged;
+  const named = colourNamed(merged, merged.nameAr);
+  if (touched.has('colorNameEn')) return { ...named, nameEn: merged.nameEn };
+  if (named.nameEn !== merged.nameEn) suggested.add('colorNameEn');
+  return named;
+}
+
 /** A suggestion into the form: only empty, untouched fields (mergeSuggestion), each one tagged. */
 export function withSuggestion<F extends SuggestibleForm>(r: Review<F>, s: Suggestion): Review<F> {
-  const { form, suggested } = mergeSuggestion(r.fields, s, new Set(r.touched));
+  const touched = new Set(r.touched);
+  const { form, suggested } = mergeSuggestion(r.fields, s, touched);
+  if (suggested.has('colorNameAr'))
+    form.colour = nameTheColour(r.fields.colour, form.colour, touched, suggested);
   return { ...r, fields: form, suggested: [...new Set([...r.suggested, ...suggested])] };
 }
 
@@ -169,11 +206,10 @@ const NOTHING: Suggestion = {
   colorNameEn: null,
 };
 
-type Colour = { nameAr: string; nameEn: string; hex: string };
-
 /**
- * "لون جديد": the suggestion's Arabic colour name, under the same rule, and nothing else (the
- * screen has no other field the AI fills; ruling 4).
+ * "لون جديد": the suggestion's colour name, Arabic and English, under the same rule, and nothing
+ * else (the screen has no other field the AI fills; ruling 4). A ready colour picks its circle.
+ * `suggested` is the Arabic name's tag (the screen shows no English field).
  */
 export function suggestColourName(
   colour: Colour,
@@ -191,8 +227,13 @@ export function suggestColourName(
     occasions: [],
     colour,
   };
-  const merged = mergeSuggestion(form, { ...NOTHING, colorNameAr: s.colorNameAr }, new Set(touched));
-  return merged.suggested.has('colorNameAr')
-    ? { colour: merged.form.colour, suggested: true }
+  const done = withSuggestion(
+    { fields: form, suggested: [], touched: [...touched] },
+    { ...NOTHING, colorNameAr: s.colorNameAr, colorNameEn: s.colorNameEn },
+  );
+  // The English name only with the Arabic one: this screen shows no English field, so an English
+  // name beside a name the person typed would go to /en unseen.
+  return done.suggested.includes('colorNameAr')
+    ? { colour: done.fields.colour, suggested: true }
     : { colour, suggested: false };
 }

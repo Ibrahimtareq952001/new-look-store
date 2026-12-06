@@ -3,15 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Suggestion } from '@newlook/core/ai';
 import { startSuggestionsAction } from '@/app/admin/(app)/products/new/actions';
-import { watchJob } from '@/lib/admin/suggestions';
+import { jobFromStart, watchJob, type SuggestJob } from '@/lib/admin/suggestions';
 
-/** The form's suggestion job, as kept in the add screen's draft so a reload goes on waiting. */
-export type SuggestJob = { id: string; startedAt: number; status: 'waiting' | 'done' | 'failed' };
+export type { SuggestJob };
 export type SuggestStatus = 'idle' | SuggestJob['status'];
 
 /**
  * One suggestion job at a time for a form (P6). `start` makes a job, at most one at once however
- * often it is called (a triple tap on "جرّب تاني" is one job); the job is then polled until DONE
+ * often it is called (a triple tap on "جرّب تاني" is one job), and answers 'login' when the session
+ * is gone (a tap then goes to the login screen, as every P5 action does; the automatic start just
+ * shows the failed state). The job is then polled until DONE
  * (`onSuggestion`, once), FAILED, 150 s, or the form unmounts. Nothing here waits for the AI:
  * the form works the same whatever the job does.
  */
@@ -24,21 +25,21 @@ export function useSuggestions(onSuggestion: (s: Suggestion) => void) {
     latest.current = onSuggestion;
   });
 
-  const start = useCallback(async (uploadIds: string[]) => {
-    if (busy.current) return;
+  const start = useCallback(async (uploadIds: string[]): Promise<'login' | undefined> => {
+    if (busy.current) return undefined;
     busy.current = true;
     setStarting(true);
-    let next: SuggestJob = { id: '', startedAt: Date.now(), status: 'failed' };
+    let res: Awaited<ReturnType<typeof startSuggestionsAction>> | null = null;
     try {
-      const res = await startSuggestionsAction(uploadIds);
-      // No session, or photos that aren't stored any more: the failed state, with its retry.
-      if (res.ok) next = { id: res.jobId, startedAt: Date.now(), status: 'waiting' };
+      res = await startSuggestionsAction(uploadIds);
     } catch {
-      // Offline: the same.
+      // Offline: the failed state, with its retry.
     }
+    const { job: next, login } = jobFromStart(res, Date.now());
     busy.current = false;
     setStarting(false);
     setJob(next);
+    return login ? 'login' : undefined;
   }, []);
 
   useEffect(() => {

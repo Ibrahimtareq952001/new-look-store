@@ -257,6 +257,8 @@ export const copy = {
     /** :47, either side of the bold tag: "الحقول اللي عليها **اقتراح** اتملت من الصور. …" */
     filled: ['الحقول اللي عليها', 'اتملت من الصور. راجعها وعدّل اللي مش مظبوط.'],
     tag: 'اقتراح', // :48, and "اسم اللون" on إضافة لون :74
+    /** :54, the English section once a suggestion filled it (P5's title keeps "(اختياري)"). */
+    englishTitle: 'النسخة الإنجليزي',
     autoTranslated: 'ترجمة تلقائية', // :54
     failedTitle: 'الاقتراحات ماشتغلتش المرة دي', // :103
     failedBody: 'مفيش مشكلة: الصور اتحفظت، واملا البيانات بإيدك عادي. أو جرّب الاقتراحات تاني.', // :103

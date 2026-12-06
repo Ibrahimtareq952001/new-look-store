@@ -5,6 +5,7 @@ import {
   POLL_MS,
   asSuggestion,
   firstUploads,
+  jobFromStart,
   settledUploads,
   suggestColourName,
   typed,
@@ -35,6 +36,25 @@ describe('settledUploads: the photos step starts a job once its uploads settle',
 describe('firstUploads: "جرّب تاني" uses the photos as they are now', () => {
   test('the first three stored, even while another uploads', () => {
     expect(firstUploads([uploading, done('a'), done('b'), done('c'), done('d')])).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('jobFromStart: what starting a job answers', () => {
+  test('a job: waiting, from now', () => {
+    expect(jobFromStart({ ok: true, jobId: 'j' }, 5)).toEqual({
+      job: { id: 'j', startedAt: 5, status: 'waiting' },
+      login: false,
+    });
+  });
+  test('no session: failed, and login (a tapped "جرّب تاني" goes to the login screen)', () => {
+    expect(jobFromStart({ ok: false, reason: 'login' }, 5)).toEqual({
+      job: { id: '', startedAt: 5, status: 'failed' },
+      login: true,
+    });
+  });
+  test('an error or no answer (offline): failed, no login', () => {
+    expect(jobFromStart({ ok: false, reason: 'error' }, 5).login).toBe(false);
+    expect(jobFromStart(null, 5)).toEqual({ job: { id: '', startedAt: 5, status: 'failed' }, login: false });
   });
 });
 
@@ -114,7 +134,7 @@ describe('withSuggestion: only empty, untouched fields, each one tagged', () => 
       nameAr: 'قميص أكسفورد',
       typeKey: 'shirt',
       occasions: ['WORK'],
-      colour: { nameAr: 'سماوي', nameEn: 'Sky blue', hex: '' },
+      colour: { nameAr: 'سماوي', nameEn: 'Sky blue', hex: '#BFD4EA' }, // a ready colour: its circle
     });
     expect(new Set(r.suggested)).toEqual(
       new Set([
@@ -136,6 +156,27 @@ describe('withSuggestion: only empty, untouched fields, each one tagged', () => 
     expect(r.fields.nameAr).toBe('قميص بتاعي');
     expect(r.suggested).not.toContain('nameAr');
   });
+  test('a suggested ready colour picks its circle, as typing its name does', () => {
+    expect(withSuggestion(start, { ...suggestion, colorNameEn: null }).fields.colour).toEqual({
+      nameAr: 'سماوي',
+      nameEn: 'Sky blue',
+      hex: '#BFD4EA',
+    });
+    // The English name that came with the circle is the machine's too: tagged.
+    expect(withSuggestion(start, { ...suggestion, colorNameEn: null }).suggested).toContain('colorNameEn');
+  });
+  test('any other suggested colour name picks no circle', () => {
+    const r = withSuggestion(start, { ...suggestion, colorNameAr: 'لبني فاتح غامق' });
+    expect(r.fields.colour).toEqual({ nameAr: 'لبني فاتح غامق', nameEn: 'Sky blue', hex: '' });
+  });
+  test('a circle already chosen, and an English name the person changed, stay theirs', () => {
+    const custom = typed(start, { colour: { nameAr: '', nameEn: '', hex: '#123456' } });
+    expect(withSuggestion(custom, suggestion).fields.colour.hex).toBe('#123456');
+    const english = typed(start, { colour: { nameAr: '', nameEn: 'Sea', hex: '' } });
+    const r = withSuggestion(english, suggestion);
+    expect(r.fields.colour).toEqual({ nameAr: 'سماوي', nameEn: 'Sea', hex: '#BFD4EA' });
+    expect(r.suggested).not.toContain('colorNameEn');
+  });
   test('a description typed before keeps its text and gets no tag', () => {
     const r = withSuggestion(typed(start, { descriptionAr: 'وصفي' }), suggestion);
     expect(r.fields.descriptionAr).toBe('وصفي');
@@ -143,15 +184,25 @@ describe('withSuggestion: only empty, untouched fields, each one tagged', () => 
   });
 });
 
-describe('suggestColourName: "لون جديد" takes only the Arabic colour name', () => {
+describe('suggestColourName: "لون جديد" takes only the colour name, Arabic and English', () => {
   const none = { nameAr: '', nameEn: '', hex: '' };
-  test('an empty, untouched name is filled; nothing else is', () => {
+  test('an empty, untouched name is filled, and a ready colour picks its circle', () => {
     expect(suggestColourName(none, suggestion, [])).toEqual({
-      colour: { nameAr: 'سماوي', nameEn: '', hex: '' },
+      colour: { nameAr: 'سماوي', nameEn: 'Sky blue', hex: '#BFD4EA' },
       suggested: true,
     });
   });
-  test('a typed or touched name is kept', () => {
+  test('another name picks no circle; its English name comes too', () => {
+    expect(suggestColourName(none, { ...suggestion, colorNameAr: 'لبني فاتح غامق' }, [])).toEqual({
+      colour: { nameAr: 'لبني فاتح غامق', nameEn: 'Sky blue', hex: '' },
+      suggested: true,
+    });
+  });
+  test('an English name the person touched is kept', () => {
+    const cleared = suggestColourName(none, suggestion, ['colorNameEn']);
+    expect(cleared.colour).toEqual({ nameAr: 'سماوي', nameEn: '', hex: '#BFD4EA' });
+  });
+  test('a typed or touched name is kept, and then no English name comes either (none is shown here)', () => {
     const typedName = { nameAr: 'بيج', nameEn: '', hex: '' };
     expect(suggestColourName(typedName, suggestion, [])).toEqual({ colour: typedName, suggested: false });
     expect(suggestColourName(none, suggestion, ['colorNameAr'])).toEqual({ colour: none, suggested: false });

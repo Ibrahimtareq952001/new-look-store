@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { and, eq, gte, inArray } from 'drizzle-orm';
-import { aiJobs, products, uploads } from '@newlook/db';
+import { aiJobs, products, uploads, variants } from '@newlook/db';
 import { withDb } from './db';
 import { aiOff, loginAs, smallTargets, TOUCH_ADMIN_MIN } from './helpers';
 
@@ -242,6 +242,16 @@ const type = (page: Page) => page.getByRole('combobox', { name: 'النوع', ex
 const colourName = (page: Page) => page.getByRole('textbox', { name: 'اللون', exact: true });
 const material = (page: Page) => page.getByRole('textbox', { name: 'الخامة', exact: true });
 const status = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
+const english = (page: Page) => page.locator('details').filter({ has: page.locator('summary') });
+
+/** English the AI wrote: the section open, titled as on the board, with "ترجمة تلقائية". */
+async function expectEnglishShown(page: Page) {
+  await expect(english(page)).toHaveAttribute('open', '');
+  const summary = english(page).locator('summary');
+  await expect(summary).toContainText('النسخة الإنجليزي');
+  await expect(summary).toContainText('ترجمة تلقائية');
+  await expect(summary).not.toContainText('(اختياري)');
+}
 
 /** Photos picked on step 1; resolves the upload ids once every one is stored. */
 async function pickPhotos(page: Page, files: string[]): Promise<string[]> {
@@ -328,9 +338,10 @@ test.describe('suggestions from the photos', () => {
     await expect(price).toHaveValue('');
     await expect(price).toHaveAccessibleDescription('');
 
-    const english = page.locator('summary');
-    await expect(english).toContainText('ترجمة تلقائية');
-    await english.click();
+    // A ready colour's name picks its circle, as typing it does.
+    await expect(page.getByRole('radio', { name: S.colourAr })).toBeChecked();
+    // The English it wrote is open to read, without a tap.
+    await expectEnglishShown(page);
     await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(S.nameEn);
     await expect(page.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue(
       S.descriptionEn,
@@ -395,6 +406,9 @@ test.describe('suggestions from the photos', () => {
     await expect(failed).toContainText(FAILED_2);
     await expect(failed.getByRole('button', { name: 'جرّب تاني' })).toBeVisible();
     await expect(page.getByText(ENGLISH_LATER)).toBeVisible();
+    // No English from the AI: P5's folded "النسخة الإنجليزي (اختياري)", no tag.
+    await expect(english(page)).not.toHaveAttribute('open', '');
+    await expect(english(page).locator('summary')).toHaveText('النسخة الإنجليزي (اختياري)');
     await expect(name(page)).toHaveValue('');
     await expect(name(page)).toHaveAccessibleDescription('');
     expect(await smallTargets(page, TOUCH_ADMIN_MIN)).toEqual([]);
@@ -450,6 +464,11 @@ test.describe('suggestions from the photos', () => {
     await expect(name(page)).toHaveValue(S.nameAr, AI_WAIT);
     await expect(name(page)).toHaveAccessibleDescription('اقتراح');
     expect(await jobsFor(keys)).toBe(1);
+    // Reloaded once filled: the tags and the open English section come back.
+    await page.reload();
+    await expect(page.getByText('رجّعنا اللي كنت كاتبه.')).toBeVisible();
+    await expect(name(page)).toHaveAccessibleDescription('اقتراح');
+    await expectEnglishShown(page);
   });
 
   test('nothing is published until انشر على الموقع', async ({ page }) => {
@@ -477,8 +496,7 @@ test.describe('suggestions from the photos', () => {
     await site.goto('/collection');
     await expect(cards()).toHaveCount(before);
 
-    // The suggestion names the colour; its circle is still the person's to pick.
-    await page.getByRole('radio', { name: S.colourAr }).check();
+    // A ready colour: the suggestion picked its circle, so nothing else is needed to publish.
     await page.getByRole('button', { name: 'انشر على الموقع' }).click();
     await expect(page.getByText('اتنشر على الموقع ✓')).toBeVisible({ timeout: 15_000 });
     const code = new URL(page.url()).searchParams.get('published')!;
@@ -490,9 +508,17 @@ test.describe('suggestions from the photos', () => {
   });
 
   test('the add-colour screen suggests only the colour name', async ({ page }) => {
-    await page.goto('/admin');
-    const edit = await page.getByRole('link', { name: 'تعديل' }).first().getAttribute('href');
-    await page.goto(`${edit}/colours/new`);
+    // A hidden product of this spec's own (no photos, so no job of its own), to add a colour to.
+    await page.goto('/admin/products/new?step=2');
+    await name(page).fill('قميص تجربة لون مقترح');
+    await type(page).selectOption({ label: 'قميص' });
+    await page.getByRole('radio', { name: 'كحلي' }).check();
+    await page.getByRole('button', { name: 'الشغل' }).click();
+    await page.getByRole('button', { name: 'احفظه مخفي' }).click();
+    await expect(page.getByText('اتحفظ ✓')).toBeVisible();
+    const code = new URL(page.url()).searchParams.get('saved')!;
+
+    await page.goto(`/admin/products/${code}/colours/new`);
     const sizes = page.getByRole('group', { name: /المتوفر من اللون ده/ }).getByRole('button');
     const pressed = () => sizes.evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-pressed')));
     const sizesBefore = await pressed();
@@ -500,11 +526,42 @@ test.describe('suggestions from the photos', () => {
     const colour = page.getByRole('textbox', { name: 'اسم اللون', exact: true });
     await expect(colour).toHaveValue(S.colourAr, AI_WAIT);
     await expect(colour).toHaveAccessibleDescription('اقتراح');
-    // Only the name: no circle picked, the sizes as they were, no other line.
-    await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+    // The name, Arabic and English, and a ready colour's circle: the sizes as they were, no other line.
+    await expect(page.getByRole('radio', { name: S.colourAr })).toBeChecked();
     expect(await pressed()).toEqual(sizesBefore);
     await expect(page.getByText(BANNER)).toHaveCount(0);
+    await page.getByRole('button', { name: 'ضيف اللون' }).click();
+    await expect(page.getByText('اتحفظ ✓')).toBeVisible();
+    const saved = await withDb((db) =>
+      db
+        .select({ ar: variants.colorNameAr, en: variants.colorNameEn, hex: variants.colorHex })
+        .from(variants)
+        .innerJoin(products, eq(products.id, variants.productId))
+        .where(and(eq(products.code, code), eq(variants.colorNameAr, S.colourAr))),
+    );
+    expect(saved).toEqual([{ ar: S.colourAr, en: S.colourEn, hex: '#BFD4EA' }]);
+  });
+
+  test('a typed name on the add-colour screen loses the tag and keeps its text', async ({ page }) => {
+    await page.goto('/admin');
+    const edit = await page.getByRole('link', { name: 'تعديل' }).first().getAttribute('href');
+    await page.goto(`${edit}/colours/new`);
+    await page.getByLabel('صوّر كمان').setInputFiles(fixture('rotated-gps.jpg'));
+    const colour = page.getByRole('textbox', { name: 'اسم اللون', exact: true });
+    await expect(colour).toHaveValue(S.colourAr, AI_WAIT);
     await colour.fill('بيج');
     await expect(colour).toHaveAccessibleDescription('');
+    await expect(page.getByRole('radio', { name: 'بيج' })).toBeChecked();
+  });
+
+  test('a tapped جرّب تاني with the session gone goes to the login screen', async ({ page, context }) => {
+    await pickPhotos(page, ['ai-dark.jpg']);
+    await toStep2(page);
+    const failed = status(page, FAILED);
+    await expect(failed).toBeVisible(AI_WAIT);
+    // The session ends (logged out elsewhere); the cookie is still there, so the action answers login.
+    await context.addCookies([{ name: 'nl_session', value: 'ended', domain: 'localhost', path: '/admin' }]);
+    await failed.getByRole('button', { name: 'جرّب تاني' }).click();
+    await expect(page).toHaveURL(/\/admin\/login$/);
   });
 });

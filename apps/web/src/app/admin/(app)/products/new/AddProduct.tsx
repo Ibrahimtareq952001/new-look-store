@@ -190,6 +190,12 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
       );
   }, []);
 
+  /** "جرّب تاني": a new job; a tap with the session gone goes to login, as every P5 action does. */
+  const retry = () =>
+    void startSuggestions(firstUploads(photos)).then((why) => {
+      if (why === 'login') router.push('/admin/login');
+    });
+
   const leave = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!dirty) return;
     e.preventDefault();
@@ -285,7 +291,7 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
         top={
           <>
             {aiStatus === 'failed' ? (
-              <SuggestionsFailed onRetry={() => void startSuggestions(firstUploads(photos))} />
+              <SuggestionsFailed onRetry={retry} />
             ) : suggested.length > 0 ? (
               <SuggestionsFilled />
             ) : null}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ErrorKey, ProductField } from '@newlook/core/admin';
 import type { FormField } from '@newlook/core/ai';
 import { copy, digits } from '@/lib/admin/copy';
@@ -159,6 +159,12 @@ export function ProductForm({
   const tag = (f: FormField) => (suggested.includes(f) ? <SuggestedTag id={`t-${f}`} /> : null);
   const mark = (f: FormField) => (suggested.includes(f) ? styles.suggested : undefined);
   const autoTranslated = ENGLISH_FIELDS.some((f) => suggested.includes(f));
+  const englishRef = useRef<HTMLDetailsElement>(null);
+  // English the AI wrote is shown, not left folded away (AdminAddReview): the section opens when a
+  // suggestion fills it, and again after a reload. It never folds itself while someone types.
+  useEffect(() => {
+    if (autoTranslated && englishRef.current) englishRef.current.open = true;
+  }, [autoTranslated]);
 
   useEffect(() => {
     if (focusTick === 0) return;
@@ -299,9 +305,9 @@ export function ProductForm({
         </fieldset>
 
         {english ?? (
-          <details className={styles.english}>
+          <details ref={englishRef} className={styles.english}>
             <summary>
-              {copy.english.title}
+              {autoTranslated ? copy.ai.englishTitle : copy.english.title}
               {autoTranslated ? <span className={styles.tag}>{copy.ai.autoTranslated}</span> : null}
             </summary>
             <div className={styles.englishFields}>

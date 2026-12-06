@@ -51,13 +51,18 @@ export function AddColour({ code, name, existing, sizes }: Props) {
       [],
     ),
   );
-  /** The person's change: a new name is theirs from now on, and loses its tag. */
+  /** The person's change: a name they change is theirs from now on; a new Arabic one loses its tag. */
   const setColour = (next: Colour) =>
-    setState((st) =>
-      next.nameAr === st.colour.nameAr
-        ? { ...st, colour: next }
-        : { colour: next, suggested: false, touched: [...new Set([...st.touched, 'colorNameAr' as const])] },
-    );
+    setState((st) => {
+      const changed: FormField[] = [];
+      if (next.nameAr !== st.colour.nameAr) changed.push('colorNameAr');
+      if (next.nameEn !== st.colour.nameEn) changed.push('colorNameEn');
+      return {
+        colour: next,
+        suggested: st.suggested && !changed.includes('colorNameAr'),
+        touched: [...new Set([...st.touched, ...changed])],
+      };
+    });
   const [closed, setClosed] = useState<string[]>([]);
   const [error, setError] = useState(false);
   const [pending, start] = useTransition();
