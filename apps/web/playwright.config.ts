@@ -1,7 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
+import { E2E_AI_PORT, E2E_AI_TOKEN, E2E_AI_URL, E2E_INTERNAL_TOKEN, E2E_QUEUE_PREFIX } from './e2e/ai-env';
 
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 const PUBLIC_PORT = PORT + 1;
+/** The e2e web servers queue AI jobs under their own prefix and take the worker's site-changed call. */
+const AI_ENV = { INTERNAL_TOKEN: E2E_INTERNAL_TOKEN, AI_QUEUE_PREFIX: E2E_QUEUE_PREFIX };
 
 export default defineConfig({
   testDir: './e2e',
@@ -30,7 +33,7 @@ export default defineConfig({
       name: 'admin',
       use: { ...devices['Pixel 7'] },
       testMatch: /admin-/,
-      testIgnore: /admin-(add|edit|numbers|photo-order)/,
+      testIgnore: /admin-(add|edit|numbers|photo-order|ai-jobs|translate|photos-ai)/,
       dependencies: ['mobile', 'desktop'],
     },
     // Adding and editing products, after the other admin specs: each publish renders pages and
@@ -40,7 +43,8 @@ export default defineConfig({
       name: 'admin-publish',
       use: { ...devices['Pixel 7'] },
       // The numbers count every walk-in, so they run apart from the walk-in button's spec.
-      testMatch: /admin-(add|edit|numbers)/,
+      // The AI specs (P6) publish too, and wait on the worker.
+      testMatch: /admin-(add|edit|numbers|ai-jobs|translate)/,
       dependencies: ['admin'],
     },
     // Ordering photos (NLK-70), last and on its own: its uploads and conversions, next to the
@@ -48,7 +52,7 @@ export default defineConfig({
     {
       name: 'admin-photos',
       use: { ...devices['Pixel 7'] },
-      testMatch: /admin-photo-order/,
+      testMatch: /admin-(photo-order|photos-ai)/,
       dependencies: ['admin-publish'],
     },
     // The same build, served with SITE_PUBLIC=true: launch-day sitemap and robots.
@@ -63,16 +67,41 @@ export default defineConfig({
       command: `pnpm start --hostname localhost --port ${PORT}`,
       url: `http://localhost:${PORT}/admin/login`,
       // A production build on localhost: allow the local SITE_URL / S3_PUBLIC_URL (instrumentation.ts).
-      env: { ALLOW_LOCAL_URLS: 'true' },
+      env: { ALLOW_LOCAL_URLS: 'true', ...AI_ENV },
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
     {
       command: `pnpm start --hostname localhost --port ${PUBLIC_PORT}`,
       url: `http://localhost:${PUBLIC_PORT}/admin/login`,
-      env: { SITE_PUBLIC: 'true', ALLOW_LOCAL_URLS: 'true' },
+      env: { SITE_PUBLIC: 'true', ALLOW_LOCAL_URLS: 'true', ...AI_ENV },
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
+    },
+    // The AI service, faked (e2e/ai-stub.ts): no model runs in a test (P6).
+    {
+      command: 'pnpm exec tsx e2e/ai-stub.ts',
+      url: `${E2E_AI_URL}/health`,
+      env: { AI_TOKEN: E2E_AI_TOKEN, E2E_AI_PORT: String(E2E_AI_PORT) },
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000,
+    },
+    // The worker (apps/worker), on the same database, Redis and S3 as the web server above, with
+    // the stub as its AI and that server as its site. It has no port: ready when Redis answers.
+    {
+      command: 'pnpm start',
+      cwd: '../worker',
+      wait: { stdout: /worker: queue "ai" ready/ },
+      env: {
+        AI_SERVICE_URL: E2E_AI_URL,
+        AI_TOKEN: E2E_AI_TOKEN,
+        SITE_URL: `http://localhost:${PORT}`,
+        AI_CONCURRENCY: '1',
+        ...AI_ENV,
+      },
+      // Lets a running job finish (index.ts closes the worker on SIGTERM).
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
+      timeout: 60_000,
     },
   ],
 });

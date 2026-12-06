@@ -1,0 +1,15 @@
+/**
+ * The e2e AI setup (P6), shared by playwright.config.ts, the stub and the specs. Test-only values:
+ * never real secrets, and none starts with "change-me", which a production server refuses.
+ */
+export const E2E_AI_PORT = Number(process.env.E2E_AI_PORT ?? 3199);
+export const E2E_AI_URL = `http://127.0.0.1:${E2E_AI_PORT}`;
+/** Worker → stub. */
+export const E2E_AI_TOKEN = 'e2e-ai-token';
+/** Worker → the e2e web server's /api/internal/site-changed. */
+export const E2E_INTERNAL_TOKEN = 'e2e-internal-token';
+/**
+ * The e2e web servers and the e2e worker queue under this BullMQ prefix (AI_QUEUE_PREFIX), so a
+ * dev worker (default prefix `bull`) never takes an e2e job, and the e2e worker never takes a dev one.
+ */
+export const E2E_QUEUE_PREFIX = 'e2e';

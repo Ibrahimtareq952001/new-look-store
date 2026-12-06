@@ -4,6 +4,7 @@ import { updateTag } from 'next/cache';
 import { after } from 'next/server';
 import { parseSizeList, validateProductForm, type ProductFormInput } from '@newlook/core/admin';
 import { createProduct, createSizeSystem, listSizeSystems } from '@newlook/db/admin';
+import { startSuggestions } from '@/lib/admin/ai';
 import { getCurrentUser } from '@/lib/auth/current';
 import { getDb } from '@/lib/server/clients';
 import { TAGS } from '@/lib/site/cache-tags';
@@ -74,6 +75,28 @@ export async function createSizeSystemAction(nameAr: string, valuesText: string)
     return { ok: true, system: { key, nameAr: saved.nameAr, values: saved.values } };
   } catch (error) {
     console.error('createSizeSystemAction', error);
+    return { ok: false, reason: 'error' };
+  }
+}
+
+export type SuggestionsResult = { ok: true; jobId: string } | { ok: false; reason: 'login' | 'error' };
+
+/**
+ * Suggestions from photos (P6): a job from the person's own uploads (the first three, in the
+ * order given). The form then polls /admin/api/ai/jobs/[id]. Starting never waits for the AI: when
+ * the queue is down the job is already FAILED and the form says so at once.
+ */
+export async function startSuggestionsAction(uploadIds: string[]): Promise<SuggestionsResult> {
+  const actor = await asActor();
+  if (!actor) return { ok: false, reason: 'login' };
+  if (!Array.isArray(uploadIds) || !uploadIds.every((id) => typeof id === 'string')) {
+    return { ok: false, reason: 'error' };
+  }
+  try {
+    const started = await startSuggestions(getDb(), actor.id, uploadIds);
+    return started ? { ok: true, jobId: started.jobId } : { ok: false, reason: 'error' };
+  } catch (error) {
+    console.error('startSuggestionsAction', error);
     return { ok: false, reason: 'error' };
   }
 }

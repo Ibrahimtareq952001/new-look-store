@@ -1,0 +1,166 @@
+import { randomUUID } from 'node:crypto';
+import { createServer, type Server, type Socket } from 'node:net';
+import { Queue } from 'bullmq';
+import { eq } from 'drizzle-orm';
+import { Redis } from 'ioredis';
+import { AI_QUEUE, type AiQueueData } from '@newlook/core/ai';
+import { aiJobs, uploads, users } from '@newlook/db';
+import { getJob, setStyleResult } from '@newlook/db/ai';
+import { createTestDb, type TestDb } from '@newlook/db/test-utils';
+import { createEnqueue, queueStyling, startSuggestions } from './ai';
+
+vi.mock('server-only', () => ({}));
+
+const REDIS_URL = process.env.REDIS_URL ?? 'redis://localhost:16379';
+/** The same options as the app's shared connection (lib/server/clients.ts). */
+const redisAt = (url: string) => new Redis(url, { maxRetriesPerRequest: 2 });
+
+let t: TestDb;
+let me: string;
+let someoneElse: string;
+
+beforeAll(async () => {
+  t = await createTestDb();
+  const rows = await t.db
+    .insert(users)
+    .values([
+      { username: 'abdelrahman', name: 'عبدالرحمن', role: 'EDITOR', passwordHash: 'x' },
+      { username: 'other', name: 'تاني', role: 'EDITOR', passwordHash: 'x' },
+    ])
+    .returning({ id: users.id });
+  me = rows[0]!.id;
+  someoneElse = rows[1]!.id;
+});
+afterAll(async () => {
+  await t.close();
+});
+
+async function anUpload(userId = me): Promise<{ id: string; publicKey: string }> {
+  const id = randomUUID();
+  const publicKey = `products/${id}.webp`;
+  await t.db
+    .insert(uploads)
+    .values({ id, userId, originalKey: `2026/12/${id}.jpg`, publicKey, width: 300, height: 400 });
+  return { id, publicKey };
+}
+const styleOf = async (id: string) =>
+  (await t.db.select({ s: uploads.styleStatus }).from(uploads).where(eq(uploads.id, id)))[0]!.s;
+
+describe('enqueue', () => {
+  it('answers false, without throwing, within 3 s when its Redis is unreachable', async () => {
+    const down = redisAt('redis://127.0.0.1:1'); // nothing listens on port 1
+    const q = createEnqueue(down);
+    const started = Date.now();
+    await expect(q.enqueue({ kind: 'STYLE', target: { uploadId: randomUUID() } })).resolves.toBe(false);
+    expect(Date.now() - started).toBeLessThan(3_000);
+    await q.close();
+    down.disconnect();
+  });
+
+  it('answers false within 3 s when Redis accepts the connection but never answers', async () => {
+    // The case an offline queue would wait on forever: connected, but no reply ever comes.
+    const sockets: Socket[] = [];
+    const mute: Server = createServer((s) => void sockets.push(s));
+    await new Promise<void>((r) => mute.listen(0, '127.0.0.1', r));
+    const port = (mute.address() as { port: number }).port;
+    const stuck = redisAt(`redis://127.0.0.1:${port}`);
+    const q = createEnqueue(stuck);
+    const started = Date.now();
+    await expect(q.enqueue({ kind: 'SUGGEST', jobId: randomUUID() })).resolves.toBe(false);
+    expect(Date.now() - started).toBeLessThan(3_000);
+    await q.close();
+    stuck.disconnect();
+    for (const s of sockets) s.destroy();
+    await new Promise((r) => mute.close(r));
+  });
+
+  it('adds the job with the shared options, once per id, under its own prefix', async () => {
+    const prefix = `test-${randomUUID().slice(0, 8)}`;
+    const conn = redisAt(REDIS_URL);
+    const q = createEnqueue(conn, { prefix });
+    const uploadId = randomUUID();
+    const data: AiQueueData = { kind: 'STYLE', target: { uploadId } };
+    expect(await q.enqueue(data)).toBe(true);
+    expect(await q.enqueue(data)).toBe(true); // a double tap: the same id, still one job
+    const look = new Queue(AI_QUEUE, { connection: conn, prefix });
+    expect(await look.getJobCounts('prioritized', 'waiting')).toEqual({ prioritized: 1, waiting: 0 });
+    const job = await look.getJob(`style-${uploadId}`);
+    expect(job?.data).toEqual(data);
+    expect(job?.opts).toMatchObject({ priority: 3, attempts: 2 });
+    // Nothing went to the default prefix a dev worker reads.
+    expect(await new Queue(AI_QUEUE, { connection: conn }).getJob(`style-${uploadId}`)).toBeUndefined();
+    await look.obliterate({ force: true });
+    await look.close();
+    await q.close();
+    conn.disconnect();
+  });
+});
+
+describe('queueStyling (after an upload is stored)', () => {
+  it('marks the upload PENDING before it is queued, so a fast result always lands', async () => {
+    const u = await anUpload();
+    let statusWhenQueued: string | undefined;
+    const add = vi.fn(async () => {
+      statusWhenQueued = await styleOf(u.id);
+      return true;
+    });
+    expect(await queueStyling(t.db, u.id, add)).toBe(true);
+    expect(add).toHaveBeenCalledWith({ kind: 'STYLE', target: { uploadId: u.id } });
+    expect(statusWhenQueued).toBe('PENDING');
+    expect(await styleOf(u.id)).toBe('PENDING');
+  });
+
+  it('puts the upload back to NONE when the queue is down', async () => {
+    const u = await anUpload();
+    expect(await queueStyling(t.db, u.id, async () => false)).toBe(false);
+    expect(await styleOf(u.id)).toBe('NONE');
+  });
+
+  it('never resets a result that already landed', async () => {
+    const u = await anUpload();
+    const add = async () => {
+      // A job queued just before the add timed out, and already done.
+      await setStyleResult(t.db, { uploadId: u.id }, { status: 'READY', styledKey: 'styled/x.webp' });
+      return false;
+    };
+    await queueStyling(t.db, u.id, add);
+    expect(await styleOf(u.id)).toBe('READY');
+  });
+});
+
+describe('startSuggestions', () => {
+  it('uses the first three uploads in the order given, by their public keys, and queues the job', async () => {
+    const [a, b, c, d] = [await anUpload(), await anUpload(), await anUpload(), await anUpload()];
+    const add = vi.fn(async () => true);
+    const r = await startSuggestions(t.db, me, [c!.id, a!.id, d!.id, b!.id], add);
+    expect(r).not.toBeNull();
+    const [row] = await t.db.select().from(aiJobs).where(eq(aiJobs.id, r!.jobId));
+    expect(row).toMatchObject({
+      kind: 'SUGGEST',
+      status: 'QUEUED',
+      createdBy: me,
+      subject: { kind: 'SUGGEST', keys: [c!.publicKey, a!.publicKey, d!.publicKey] },
+    });
+    expect(add).toHaveBeenCalledWith({ kind: 'SUGGEST', jobId: r!.jobId });
+  });
+
+  it("refuses another person's upload, an unknown id and an empty list, and makes no job", async () => {
+    const mine = await anUpload();
+    const theirs = await anUpload(someoneElse);
+    const before = (await t.db.select({ id: aiJobs.id }).from(aiJobs)).length;
+    const add = vi.fn(async () => true);
+    expect(await startSuggestions(t.db, me, [mine.id, theirs.id], add)).toBeNull();
+    expect(await startSuggestions(t.db, me, [mine.id, randomUUID()], add)).toBeNull();
+    expect(await startSuggestions(t.db, me, [mine.id, 'not-a-uuid'], add)).toBeNull();
+    expect(await startSuggestions(t.db, me, [], add)).toBeNull();
+    expect(add).not.toHaveBeenCalled();
+    expect((await t.db.select({ id: aiJobs.id }).from(aiJobs)).length).toBe(before);
+  });
+
+  it('when the queue is down the job fails as unavailable at once, and its id is still returned', async () => {
+    const u = await anUpload();
+    const r = await startSuggestions(t.db, me, [u.id], async () => false);
+    expect(r).not.toBeNull();
+    expect(await getJob(t.db, r!.jobId)).toMatchObject({ status: 'FAILED', error: 'unavailable' });
+  });
+});

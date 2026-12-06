@@ -13,6 +13,8 @@ export type WorkerConfig = {
   concurrency: number;
   /** Timeout of one /cutout call. Suggest and translate use the job's own budget instead. */
   aiTimeoutMs: number;
+  /** BullMQ key prefix (AI_QUEUE_PREFIX); unset is BullMQ's `bull`. The web app reads the same variable. */
+  queuePrefix?: string;
 };
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -40,6 +42,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
     siteUrl: required(env, 'SITE_URL').replace(/\/+$/, ''),
     concurrency: positiveInt(env, 'AI_CONCURRENCY', 1),
     aiTimeoutMs: positiveInt(env, 'AI_TIMEOUT_MS', 120_000),
+    ...(env.AI_QUEUE_PREFIX?.trim() ? { queuePrefix: env.AI_QUEUE_PREFIX.trim() } : {}),
   };
   if (env.NODE_ENV === 'production') {
     for (const name of ['AI_TOKEN', 'INTERNAL_TOKEN'] as const) {

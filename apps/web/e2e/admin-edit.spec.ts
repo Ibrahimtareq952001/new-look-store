@@ -2,7 +2,7 @@ import { HeadObjectCommand } from '@aws-sdk/client-s3';
 import { test, expect, type Page } from '@playwright/test';
 import { createS3Client, s3ConfigFromEnv } from '@newlook/db/s3';
 import { loginAs, saveAndWait } from './helpers';
-import { originalKeysOf } from './db';
+import { originalKeysOf, siteNamesOf } from './db';
 
 const fixture = (name: string) => new URL(`../src/lib/admin/fixtures/${name}`, import.meta.url).pathname;
 
@@ -111,7 +111,8 @@ test('reordering photos changes the site cover', async ({ page }) => {
   await expect(page.getByRole('img', { name: 'صورة ١' })).toHaveAttribute('src', new RegExp(wanted!));
   const site = await page.context().newPage();
   await site.goto(`/p/${code}`);
-  expect(file(await site.locator('main img').first().getAttribute('src'))).toBe(wanted);
+  const cover = file(await site.locator('main img').first().getAttribute('src'));
+  expect(await siteNamesOf(wanted!)).toContain(cover); // the clean copy, or its styled copy (P6)
 });
 
 test('the only colour has no delete; deleting a second colour asks first', async ({ page }) => {
@@ -172,7 +173,7 @@ test('deleting one photo takes it off the admin and the site; its original stays
     .locator('main img')
     .evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src') ?? ''));
   expect(shown.length).toBeGreaterThan(0);
-  expect(shown.map(file)).not.toContain(gone);
+  for (const name of await siteNamesOf(gone)) expect(shown.map(file)).not.toContain(name);
   const cfg = s3ConfigFromEnv();
   const s3 = createS3Client(cfg);
   try {

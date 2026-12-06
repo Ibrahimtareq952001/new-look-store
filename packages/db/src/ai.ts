@@ -55,9 +55,16 @@ export async function getJob(
   status: 'QUEUED' | 'RUNNING' | 'DONE' | 'FAILED';
   result: unknown;
   error: string | null;
+  createdBy: string | null;
 } | null> {
   const [row] = await db
-    .select({ kind: aiJobs.kind, status: aiJobs.status, result: aiJobs.result, error: aiJobs.error })
+    .select({
+      kind: aiJobs.kind,
+      status: aiJobs.status,
+      result: aiJobs.result,
+      error: aiJobs.error,
+      createdBy: aiJobs.createdBy,
+    })
     .from(aiJobs)
     .where(eq(aiJobs.id, id));
   return row ?? null;

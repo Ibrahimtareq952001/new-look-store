@@ -88,6 +88,7 @@ describe('ai jobs', () => {
       status: 'QUEUED',
       result: null,
       error: null,
+      createdBy: editor.id, // the job route answers only the person who started it
     });
     expect(await startJob(t.db, id)).toBe(true);
     await finishJob(t.db, id, { ok: 1 });

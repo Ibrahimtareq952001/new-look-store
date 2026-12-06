@@ -89,6 +89,22 @@ export function originalKeysOf(code: string, colourAr: string) {
   });
 }
 
+/**
+ * The file names a photo (known by its clean copy's file name, as the admin shows it) can have on
+ * the site: the clean copy, and the styled copy once the worker made one (P6). Read it after the
+ * site visit: a styled key appears at most once and never goes back.
+ */
+export function siteNamesOf(cleanFile: string) {
+  return withDb(async (db) => {
+    const [row] = await db
+      .select({ styledKey: productImages.styledKey })
+      .from(productImages)
+      .where(eq(productImages.processedKey, `products/${cleanFile}`));
+    if (!row) throw new Error(`no photo products/${cleanFile}`);
+    return [cleanFile, ...(row.styledKey ? [row.styledKey.split('/').pop()!] : [])];
+  });
+}
+
 type ShopRow = typeof shopSettings.$inferSelect;
 
 /** The shop settings as they are now, to put back after a spec that changes them. */

@@ -13,6 +13,7 @@ const connection = new Redis(cfg.redisUrl, { maxRetriesPerRequest: null });
 const worker = createAiWorker({
   connection,
   concurrency: cfg.concurrency,
+  ...(cfg.queuePrefix ? { prefix: cfg.queuePrefix } : {}),
   deps: {
     db,
     s3: createS3Client(cfg.s3),
@@ -22,6 +23,8 @@ const worker = createAiWorker({
     internalToken: cfg.internalToken,
   },
 });
+// Only once Redis answers: the e2e run waits for this line before its first test.
+await worker.waitUntilReady();
 console.log(`worker: queue "ai" ready, concurrency ${cfg.concurrency}`);
 
 let stopping = false;

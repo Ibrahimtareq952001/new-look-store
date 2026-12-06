@@ -23,6 +23,11 @@ describe('loadConfig', () => {
     });
   });
 
+  it('takes a queue prefix, so the e2e worker never shares jobs with a dev worker', () => {
+    expect(loadConfig(env).queuePrefix).toBeUndefined();
+    expect(loadConfig({ ...env, AI_QUEUE_PREFIX: ' e2e ' }).queuePrefix).toBe('e2e');
+  });
+
   it('refuses a missing setting and a bad concurrency', () => {
     expect(() => loadConfig({ ...env, AI_TOKEN: '' })).toThrow(/AI_TOKEN/);
     expect(() => loadConfig({ ...env, AI_CONCURRENCY: '0' })).toThrow(/AI_CONCURRENCY/);
