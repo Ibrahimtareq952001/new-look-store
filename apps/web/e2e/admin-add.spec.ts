@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { and, eq, gte, inArray } from 'drizzle-orm';
-import { aiJobs, products, uploads, variants } from '@newlook/db';
+import { aiJobs, products, productTypes, uploads, variants } from '@newlook/db';
 import { withDb } from './db';
 import { aiOff, loginAs, smallTargets, TOUCH_ADMIN_MIN } from './helpers';
 
@@ -432,6 +432,67 @@ test.describe('suggestions from the photos', () => {
     // The colour's pair came from the suggestion, so its English did too.
     await expect(englishField(page, 'Colour')).toHaveValue(S.colourEn);
     await expect(englishField(page, 'Colour')).toHaveClass(SUGGESTED);
+  });
+
+  test('a suggestion that arrives after انشر never changes the published product', async ({ page }) => {
+    const release = await holdAnswers(page);
+    const keys = await keysOf(await pickPhotos(page, ['rotated-gps.jpg']));
+    await toStep2(page);
+    const typedIn = { nameAr: 'جينز تجربة بعد النشر', descriptionAr: 'وصف تجربة كتبته قبل الاقتراح.' };
+    await name(page).fill(typedIn.nameAr);
+    await description(page).fill(typedIn.descriptionAr);
+    await type(page).selectOption({ label: 'جينز' });
+    await page.getByRole('radio', { name: 'كحلي' }).check();
+    await page.getByRole('button', { name: 'كاجوال' }).click();
+    await page.getByRole('button', { name: 'انشر على الموقع' }).click();
+    await expect(page.getByText('اتنشر على الموقع ✓')).toBeVisible({ timeout: 15_000 });
+    const code = new URL(page.url()).searchParams.get('published')!;
+    // The suggestion is ready in the job by now; the phone hears it only after the release.
+    await expect
+      .poll(
+        () =>
+          withDb(async (db) =>
+            (await db.select({ status: aiJobs.status, subject: aiJobs.subject }).from(aiJobs)).filter(
+              (r) => r.subject.kind === 'SUGGEST' && r.subject.keys.some((k) => keys.includes(k)),
+            ),
+          ).then((rows) => rows.map((r) => r.status)),
+        AI_WAIT,
+      )
+      .toEqual(['DONE']);
+    await release();
+    await page.waitForTimeout(5_000); // two polls and more: time for anything late to land
+
+    const [row] = await withDb((db) =>
+      db
+        .select({
+          nameAr: products.nameAr,
+          nameEn: products.nameEn,
+          descriptionAr: products.descriptionAr,
+          descriptionEn: products.descriptionEn,
+          materialAr: products.materialAr,
+          occasions: products.occasions,
+          type: productTypes.key,
+          colourAr: variants.colorNameAr,
+        })
+        .from(products)
+        .innerJoin(productTypes, eq(productTypes.id, products.typeId))
+        .innerJoin(variants, eq(variants.productId, products.id))
+        .where(eq(products.code, code)),
+    );
+    expect(row).toMatchObject({ ...typedIn, occasions: ['CASUAL'], type: 'jeans', colourAr: 'كحلي' });
+    expect(row!.nameEn ?? '').toBe('');
+    expect(row!.descriptionEn ?? '').toBe('');
+    expect(row!.materialAr ?? '').toBe('');
+
+    const site = await page.context().newPage();
+    await site.goto(`/p/${code}`);
+    await expect(site.getByRole('heading', { level: 1 })).toHaveText(typedIn.nameAr);
+    await expect(site.getByText(typedIn.descriptionAr)).toBeVisible();
+    for (const ai of [S.nameAr, S.descriptionAr, S.colourAr]) await expect(site.getByText(ai)).toHaveCount(0);
+    await site.goto('/collection');
+    const card = site.locator(`a[href$="/p/${code}"]`).first();
+    await expect(card).toContainText(typedIn.nameAr);
+    await expect(card).not.toContainText(S.nameAr);
   });
 
   test('a failed suggestion shows the failed state and the product still publishes by hand', async ({
