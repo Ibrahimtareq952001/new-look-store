@@ -1,6 +1,7 @@
 import type { NextConfig } from 'next';
 import { existsSync } from 'node:fs';
 import createNextIntlPlugin from 'next-intl/plugin';
+import { SECURITY_HEADERS } from './src/lib/server/security-headers';
 
 // One .env at the repo root serves every package (see README).
 if (existsSync('../../.env')) process.loadEnvFile('../../.env');
@@ -8,6 +9,10 @@ if (existsSync('../../.env')) process.loadEnvFile('../../.env');
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: '/:path*', headers: [...SECURITY_HEADERS] }];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   // Workspace packages ship TypeScript source.

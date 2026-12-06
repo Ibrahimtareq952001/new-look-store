@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { serverSays } from './helpers';
+import { SECURITY_HEADERS } from '../src/lib/server/security-headers';
 
 test.describe('site shell', () => {
   test('the menu opens, lists the pages and occasions, and closes on Escape', async ({ page }) => {
@@ -105,4 +106,14 @@ test.describe('site shell', () => {
     await page.getByRole('button', { name: 'القائمة' }).click();
     await expect(page.getByRole('dialog', { name: 'القائمة' })).toContainText('مفتوح دلوقتي · لحد ١٢ بالليل');
   });
+});
+
+test('every page answers with the security headers', async ({ request }) => {
+  for (const path of ['/', '/p/NL-0001', '/en', '/admin/login']) {
+    const res = await request.get(path);
+    for (const { key, value } of SECURITY_HEADERS) {
+      expect(res.headers()[key.toLowerCase()], `${path} ${key}`).toBe(value);
+    }
+    expect(res.headers()['x-powered-by'], path).toBeUndefined();
+  }
 });

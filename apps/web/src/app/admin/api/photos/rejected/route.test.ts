@@ -3,7 +3,7 @@
  * StateBadImage's "بعد المعالجة" photo (Task 9b). It lives in the private originals bucket.
  */
 import { randomUUID } from 'node:crypto';
-import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { eq } from 'drizzle-orm';
 import { NextRequest } from 'next/server';
 import sharp from 'sharp';
@@ -19,12 +19,15 @@ vi.mock('server-only', () => ({}));
 const h = vi.hoisted(() => ({
   db: undefined as unknown,
   user: null as { id: string; role: 'EDITOR' } | null,
+  /** The client the mocked getS3 hands the route: a test spies on its `send`. */
+  s3: undefined as undefined | { send: (...a: never[]) => unknown },
 }));
 vi.mock('@/lib/auth/current', () => ({ getCurrentUser: async () => h.user }));
 vi.mock('@/lib/server/clients', async () => {
   const { createS3Client, s3ConfigFromEnv } = await import('@newlook/db/s3');
   const cfg = s3ConfigFromEnv();
   const s3 = createS3Client(cfg);
+  h.s3 = s3;
   return { getDb: () => h.db, getS3: () => ({ s3, cfg }) };
 });
 
@@ -157,5 +160,24 @@ test('a deleted photo’s rejected copy is a 404', async () => {
     expect((await get(photo.rejectedKey)).status).toBe(404);
   } finally {
     await t.db.update(productImages).set({ deletedAt: null }).where(eq(productImages.id, photo.id));
+  }
+});
+
+test('a storage error other than a missing key is a 500 that is still private and not stored', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await get(photo.rejectedKey); // loads the route, so the mocked client exists
+  const send = vi.spyOn(h.s3 as { send: (c: unknown) => Promise<unknown> }, 'send').mockImplementation(async (c) => {
+    if (c instanceof GetObjectCommand) throw Object.assign(new Error('boom'), { name: 'InternalError' });
+    return {};
+  });
+  try {
+    const res = await get(photo.rejectedKey);
+    expect(res.status).toBe(500);
+    expect(res.cache).toBe('private, no-store');
+    expect(JSON.parse(res.body.toString())).toEqual({ error: 'storage' });
+    expect(error).toHaveBeenCalledWith('rejected photo: storage error', 'InternalError');
+  } finally {
+    send.mockRestore();
+    error.mockRestore();
   }
 });
