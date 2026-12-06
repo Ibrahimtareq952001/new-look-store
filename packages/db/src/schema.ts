@@ -6,6 +6,7 @@ import type { AiJobSubject, OpeningHours } from '@newlook/core';
 import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -165,6 +166,11 @@ export const productImages = pgTable(
   (t) => [
     index('product_images_upload_idx').on(t.uploadId),
     index('product_images_style_pending_idx').on(t.styleStatus, t.stylePendingAt),
+    // A READY photo is shown from its styled copy, so it must have one (0010).
+    check(
+      'product_images_ready_needs_styled_key',
+      sql`${t.styleStatus} <> 'READY' OR ${t.styledKey} IS NOT NULL`,
+    ),
   ],
 );
 
@@ -190,6 +196,7 @@ export const uploads = pgTable(
   (t) => [
     index('uploads_user_idx').on(t.userId),
     index('uploads_style_pending_idx').on(t.styleStatus, t.stylePendingAt),
+    check('uploads_ready_needs_styled_key', sql`${t.styleStatus} <> 'READY' OR ${t.styledKey} IS NOT NULL`),
   ],
 );
 

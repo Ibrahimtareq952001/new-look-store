@@ -1,0 +1,2 @@
+ALTER TABLE "product_images" ADD CONSTRAINT "product_images_ready_needs_styled_key" CHECK ("product_images"."style_status" <> 'READY' OR "product_images"."styled_key" IS NOT NULL);--> statement-breakpoint
+ALTER TABLE "uploads" ADD CONSTRAINT "uploads_ready_needs_styled_key" CHECK ("uploads"."style_status" <> 'READY' OR "uploads"."styled_key" IS NOT NULL);

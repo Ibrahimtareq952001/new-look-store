@@ -53,6 +53,8 @@ async function upload(
       width: 800,
       height: 1000,
       styleStatus,
+      // A READY photo has its styled copy (the 0010 CHECK).
+      styledKey: styleStatus === 'READY' ? `styled/${k}.webp` : null,
       stylePendingAt,
     })
     .returning({ id: uploads.id });

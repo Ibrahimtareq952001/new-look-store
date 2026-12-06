@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { NUMBERS, STYLE_PENDING_LIMIT_MS, validateProductForm, type ProductDraft } from '@newlook/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { createTestDb, type TestDb } from './test-utils';
 import { seed } from './seed';
 import { getListedProduct, newArrivals } from './catalog';
@@ -341,11 +341,12 @@ describe('photos stuck on PENDING', () => {
   it('READY, COLOR_CHANGED and NONE photos are not touched', async () => {
     const old = ago(STYLE_PENDING_LIMIT_MS * 2);
     for (const status of ['READY', 'COLOR_CHANGED', 'NONE'] as const) {
+      const styledKey = status === 'READY' ? 's/done.webp' : null; // READY needs its key (0010)
       const u = await upload();
-      await setUp(u.id, { styleStatus: status, stylePendingAt: old });
+      await setUp(u.id, { styleStatus: status, styledKey, stylePendingAt: old });
       const w = await upload();
       await publish([w]);
-      await setImg(w.id, { styleStatus: status, stylePendingAt: old });
+      await setImg(w.id, { styleStatus: status, styledKey, stylePendingAt: old });
       await expireStaleStyling(t.db, now);
       expect((await upOf(u.id)).styleStatus).toBe(status);
       expect((await imageOf(w.id)).styleStatus).toBe(status);
@@ -469,5 +470,59 @@ describe('the rejected styled copy (Task 9b)', () => {
     await t.db.update(variants).set({ deletedAt: null }).where(eq(variants.id, img.variantId));
     await t.db.update(productImages).set({ deletedAt: new Date() }).where(eq(productImages.id, img.id));
     expect(await isRejectedKey(t.db, `rejected/${u.id}.webp`)).toBe(false);
+  });
+});
+
+describe('READY needs a styled key (0010)', () => {
+  /** The Postgres error under drizzle's wrapper. */
+  const pgError = async (p: Promise<unknown>) => {
+    const e = (await p.then(
+      () => null,
+      (err: unknown) => err,
+    )) as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } } | null;
+    const pg = e?.cause ?? e;
+    return pg ? { code: pg.code, constraint: pg.constraint } : null;
+  };
+
+  it('a raw update to READY with a null styled_key is rejected, on uploads and product_images', async () => {
+    const u = await upload();
+    expect(
+      await pgError(
+        t.db.execute(sql`UPDATE uploads SET style_status = 'READY', styled_key = NULL WHERE id = ${u.id}`),
+      ),
+    ).toEqual({ code: '23514', constraint: 'uploads_ready_needs_styled_key' });
+
+    const v = await upload();
+    await publish([v]);
+    const img = await imageOf(v.id);
+    expect(
+      await pgError(
+        t.db.execute(
+          sql`UPDATE product_images SET style_status = 'READY', styled_key = NULL WHERE id = ${img.id}`,
+        ),
+      ),
+    ).toEqual({ code: '23514', constraint: 'product_images_ready_needs_styled_key' });
+    // Clearing the key of a READY photo is the same mistake.
+    await t.db.execute(
+      sql`UPDATE product_images SET style_status = 'READY', styled_key = 's/r.webp' WHERE id = ${img.id}`,
+    );
+    expect(
+      await pgError(t.db.execute(sql`UPDATE product_images SET styled_key = NULL WHERE id = ${img.id}`)),
+    ).toEqual({ code: '23514', constraint: 'product_images_ready_needs_styled_key' });
+  });
+
+  it('READY with a key, and every other status without one, are allowed', async () => {
+    const u = await upload();
+    for (const status of ['NONE', 'PENDING', 'FAILED', 'COLOR_CHANGED'] as const)
+      await t.db.execute(
+        sql`UPDATE uploads SET style_status = ${status}, styled_key = NULL WHERE id = ${u.id}`,
+      );
+    await t.db.execute(
+      sql`UPDATE uploads SET style_status = 'READY', styled_key = 's/ok.webp' WHERE id = ${u.id}`,
+    );
+    expect((await t.db.select().from(uploads).where(eq(uploads.id, u.id)))[0]).toMatchObject({
+      styleStatus: 'READY',
+      styledKey: 's/ok.webp',
+    });
   });
 });
