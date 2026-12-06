@@ -6,6 +6,7 @@ from fastapi import FastAPI
 
 from app.config import get_settings
 from app.cutout import router as cutout_router
+from app.suggest import router as suggest_router
 
 
 @asynccontextmanager
@@ -23,3 +24,4 @@ def health() -> dict[str, bool]:
 
 
 app.include_router(cutout_router)
+app.include_router(suggest_router)

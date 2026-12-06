@@ -6,8 +6,8 @@ from app.auth import require_token
 from app.main import app
 
 PROTECTED = ["/probe"]
-# Real routes on the real app; Task 3 adds /suggest and /translate here.
-REAL_PROTECTED = [("POST", "/cutout")]
+# Real routes on the real app.
+REAL_PROTECTED = [("POST", "/cutout"), ("POST", "/suggest"), ("POST", "/translate")]
 
 
 def _client() -> TestClient:

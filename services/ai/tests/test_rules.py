@@ -1,0 +1,185 @@
+import pytest
+
+from app.rules import FORBIDDEN_WORDS, clean_suggestion, clean_translation
+
+TYPES = ["shirt", "trousers"]
+OCC = ["WORK", "WEDDINGS", "CASUAL", "WINTER"]
+
+GOOD = {
+    "nameAr": "قميص كلاسيك قطن",
+    "descriptionAr": "قميص بقصة مستقيمة. مناسب للشغل.",
+    "typeKey": "shirt",
+    "occasions": ["WORK"],
+    "colorNameAr": "أزرق",
+    "materialAr": "قطن",
+    "nameEn": "Classic cotton shirt",
+    "descriptionEn": "A straight-cut shirt. Good for the office.",
+    "materialEn": "Cotton",
+    "colorNameEn": "Blue",
+}
+
+
+def clean(**over):
+    return clean_suggestion({**GOOD, **over}, TYPES, OCC)
+
+
+def test_good_answer_passes_through() -> None:
+    s = clean()
+    assert s.model_dump() == GOOD
+
+
+def test_english_in_arabic_field_is_dropped() -> None:
+    s = clean(nameAr="Classic shirt")
+    assert s.nameAr is None
+    assert s.descriptionAr == GOOD["descriptionAr"]
+    assert s.nameEn == GOOD["nameEn"]
+
+
+def test_arabic_field_needs_an_arabic_letter() -> None:
+    assert clean(nameAr="123 - 45").nameAr is None
+
+
+def test_arabic_field_with_digits_and_punctuation_is_kept() -> None:
+    assert clean(nameAr="قميص 2 جيب، كلاسيك").nameAr == "قميص 2 جيب، كلاسيك"
+
+
+def test_size_letters_in_arabic_field_are_dropped() -> None:
+    assert clean(descriptionAr="قميص مقاس XL").descriptionAr is None
+
+
+def test_arabic_in_english_field_is_dropped() -> None:
+    s = clean(nameEn="قميص shirt")
+    assert s.nameEn is None
+    assert s.nameAr == GOOD["nameAr"]
+
+
+def test_english_field_needs_a_latin_letter() -> None:
+    assert clean(materialEn="100").materialEn is None
+
+
+def test_english_field_with_digits_is_kept() -> None:
+    assert clean(descriptionEn="Two-pocket shirt, size M.").descriptionEn is not None
+
+
+def test_type_not_in_list_is_dropped() -> None:
+    assert clean(typeKey="spaceship").typeKey is None
+    assert clean(typeKey="trousers").typeKey == "trousers"
+
+
+def test_unknown_occasion_is_dropped() -> None:
+    assert clean(occasions=["WORK", "PARTY"]).occasions == ["WORK"]
+
+
+def test_occasions_are_deduplicated_in_order() -> None:
+    assert clean(occasions=["WINTER", "WORK", "WINTER"]).occasions == ["WINTER", "WORK"]
+
+
+def test_occasions_not_a_list_is_empty() -> None:
+    assert clean(occasions="WORK").occasions == []
+    assert clean(occasions=None).occasions == []
+
+
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("nameAr", "قميص بسعر رخيص"),
+        ("nameEn", "Great gift"),
+        ("descriptionAr", "عرض خاص"),
+        ("descriptionAr", "خصم كبير على القميص"),
+        ("descriptionAr", "العروض مستمرة"),
+        ("descriptionAr", "قميص هدية جميلة"),
+        ("descriptionAr", "قميص هديه جميلة"),
+        ("descriptionAr", "أوكازيون الشتاء"),
+        ("descriptionAr", "اوكازيون الشتاء"),
+        ("descriptionAr", "تخفيضات الصيف"),
+        ("descriptionAr", "بالجنيه المصري"),
+        ("descriptionAr", "هدايا للعيد"),
+        ("descriptionAr", "قميص ـرخـيصـ"),
+        ("descriptionEn", "On SALE now"),
+        ("descriptionEn", "Big Discount today"),
+        ("descriptionEn", "Special offers"),
+        ("descriptionEn", "A good deal."),
+        ("descriptionEn", "Only 500 EGP"),
+        ("descriptionEn", "Best price"),
+        ("descriptionEn", "Not cheap-looking, but cheap"),
+    ],
+)
+def test_forbidden_words_drop_the_field(field: str, text: str) -> None:
+    out = clean(**{field: text})
+    assert getattr(out, field) is None
+
+
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("descriptionEn", "Ideal for work"),
+        ("descriptionEn", "Wholesale-grade, a priceless look? no: a pricey one"),
+        ("descriptionEn", "Resale value, offside, giftedness"),
+        ("descriptionAr", "قميص بعرض 50 سم"),
+        ("descriptionAr", "قميص مريح للشغل"),
+        ("descriptionAr", "سعيد بالخصوصية"),
+    ],
+)
+def test_lookalike_words_are_kept(field: str, text: str) -> None:
+    assert getattr(clean(**{field: text}), field) == text
+
+
+def test_forbidden_word_list_is_the_brief_list() -> None:
+    assert {"خصم", "عرض", "عروض", "تخفيض", "تخفيضات", "أوكازيون", "رخيص", "هدية", "هدايا", "سعر", "جنيه"} <= set(FORBIDDEN_WORDS)
+    assert {"sale", "discount", "offer", "deal", "cheap", "gift", "price", "EGP"} <= set(FORBIDDEN_WORDS)
+
+
+def test_no_brand_detector() -> None:
+    assert clean(nameEn="Nike shirt").nameEn == "Nike shirt"
+
+
+def test_long_name_is_dropped() -> None:
+    assert clean(nameAr="ق" * 61).nameAr is None
+    assert clean(nameAr="ق" * 60).nameAr == "ق" * 60
+    assert clean(nameEn="a" * 61).nameEn is None
+
+
+def test_other_length_limits() -> None:
+    assert clean(descriptionAr="ق" * 401).descriptionAr is None
+    assert clean(descriptionAr="ق" * 400).descriptionAr is not None
+    assert clean(materialAr="ق" * 31).materialAr is None
+    assert clean(colorNameAr="ق" * 31).colorNameAr is None
+    assert clean(materialEn="a" * 31).materialEn is None
+    assert clean(colorNameEn="a" * 31).colorNameEn is None
+
+
+def test_spaces_are_trimmed_and_blank_is_none() -> None:
+    assert clean(nameAr="  قميص  ").nameAr == "قميص"
+    assert clean(nameAr="   ").nameAr is None
+
+
+def test_null_and_non_string_values_are_none() -> None:
+    s = clean(nameAr=None, materialAr=5, typeKey=["shirt"])
+    assert s.nameAr is None and s.materialAr is None and s.typeKey is None
+
+
+def test_missing_keys_are_none() -> None:
+    s = clean_suggestion({}, TYPES, OCC)
+    assert s.nameAr is None and s.occasions == []
+
+
+def test_translation_is_cleaned_with_the_same_rules() -> None:
+    t = clean_translation(
+        {
+            "nameEn": " Cotton shirt ",
+            "descriptionEn": "قميص",
+            "materialEn": "Cotton",
+            "colorNamesEn": ["Blue", "Special offer", "أزرق", 3],
+        },
+        4,
+    )
+    assert t.nameEn == "Cotton shirt"
+    assert t.descriptionEn is None
+    assert t.materialEn == "Cotton"
+    assert t.colorNamesEn == ["Blue", None, None, None]
+
+
+def test_translation_colours_align_with_the_input_count() -> None:
+    assert clean_translation({"colorNamesEn": ["Blue"]}, 3).colorNamesEn == ["Blue", None, None]
+    assert clean_translation({"colorNamesEn": ["A", "B", "C"]}, 1).colorNamesEn == ["A"]
+    assert clean_translation({"colorNamesEn": "Blue"}, 2).colorNamesEn == [None, None]
