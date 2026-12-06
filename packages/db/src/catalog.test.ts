@@ -1,7 +1,7 @@
 import { normalizeArabic, parseCatalogQuery, type Occasion } from '@newlook/core';
 import { sql } from 'drizzle-orm';
 import { createTestDb, type TestDb } from './test-utils';
-import { seed } from './seed';
+import { seed, SHOP_MAPS_URL } from './seed';
 import { DEMO, seedDemo, type DemoProduct } from './demo';
 import {
   completeTheLook,
@@ -226,7 +226,7 @@ test('shop info and listed codes', async () => {
   expect(shop).toMatchObject({
     whatsappNumber: '201000000000',
     addressAr: 'العجمي – الهانوفيل، شارع رضوان',
-    mapsUrl: null,
+    mapsUrl: SHOP_MAPS_URL,
     openingHours: { daily: { open: '12:00', close: '24:00' } },
     timezone: 'Africa/Cairo',
   });
