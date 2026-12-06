@@ -1,6 +1,6 @@
 # 0005. Patch Next.js 16.5.0 so resumed pages respect expired cache tags
 
-Date: 2026-12-05 · Status: accepted (engineering, NLK-66). Needs Ibrahim's look before P8.
+Date: 2026-12-05 · Status: accepted (NLK-66). Ibrahim approved it on 2026-12-06; the restart check is NLK-73 (P8).
 
 ## Context
 
@@ -34,6 +34,6 @@ The first version put the check in `isRevalidatedAfter`, which every render uses
   - `admin-settings.spec.ts`: "a product page's first visit after a settings save shows the new address and number".
 - The patch is tied to `next@16.5.0`. Upgrading Next makes pnpm stop on the patch. When that happens, check whether upstream fixed this. If it did, drop the patch. If not, port it, and rerun both tests either way.
 - The tags manifest is per process. This is correct for our one self-hosted server (P8). With several servers or a remote cache handler it wouldn't be enough.
-- It's also in memory, so a restart forgets which tags expired. A server restarted without a new build resumes the fallback shell with the build's data again, until the next save of that kind. A deploy always builds, so this only matters for a crash or a reboot. P8's checklist should include: change the shop details, restart the server without building, and open a product page that hasn't been visited yet. If it shows the old details, warm the product pages at start-up.
+- It's also in memory, so a restart forgets which tags expired. A server restarted without a new build resumes the fallback shell with the build's data again, until the next save of that kind. A deploy always builds, so this only matters for a crash or a reboot. P8 checks it (NLK-73): change the shop details, restart the server without building, and open a product page that hasn't been visited yet. If it shows the old details, warm the product pages at start-up.
 - The warming after a save stays as it was. It still serves the lists, and is cheap.
 - An upstream bug report is drafted in the NLK-66 comment. Posting it is Ibrahim's call, since it's public.
