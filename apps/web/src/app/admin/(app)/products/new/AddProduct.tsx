@@ -335,6 +335,8 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
           <>
             {aiStatus === 'failed' ? (
               <SuggestionsFailed onRetry={retry} />
+            ) : aiStatus === 'waiting' ? (
+              <SuggestionsPreparing hint={false} />
             ) : suggested.some((f) => !ENGLISH_FIELDS.includes(f)) ? (
               <SuggestionsFilled />
             ) : null}

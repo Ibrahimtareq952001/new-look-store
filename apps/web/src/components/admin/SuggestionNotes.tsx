@@ -19,14 +19,17 @@ export function SuggestedTag({ id }: { id: string }) {
   );
 }
 
-/** Step 1, while the job runs: carry on, the suggestions show on the next step. */
-export function SuggestionsPreparing() {
+/**
+ * While the job runs. Step 1: carry on, the suggestions show on the next step. Step 2 (`hint`
+ * false, Ibrahim 2026-12-06): the title only, since the hint's "the next step" is wrong there.
+ */
+export function SuggestionsPreparing({ hint = true }: { hint?: boolean }) {
   return (
     <section role="status" className={styles.aiNote}>
       <SparkleIcon />
       <span className={styles.aiNoteText}>
         <span className={styles.aiNoteTitle}>{copy.ai.preparing}</span>
-        <span className={styles.aiNoteHint}>{copy.ai.preparingHint}</span>
+        {hint ? <span className={styles.aiNoteHint}>{copy.ai.preparingHint}</span> : null}
       </span>
     </section>
   );

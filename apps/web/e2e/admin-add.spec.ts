@@ -401,40 +401,37 @@ test.describe('suggestions from the photos', () => {
     expect(await jobsFor(keys)).toBe(1);
   });
 
-  test('a name typed before the suggestions arrive is kept', async ({ page }) => {
+  // One upload for what were two tests (a typed name, a typed description): the owner's budget.
+  test('step 2 says بنجهّزلك… while it works; a name and a description typed meanwhile are kept', async ({
+    page,
+  }) => {
     const release = await holdAnswers(page);
     await pickPhotos(page, ['rotated-gps.jpg']);
     await toStep2(page);
+    // The approved title only: its second line ("…في الخطوة الجاية") is wrong on step 2.
+    await expect(status(page, PREPARING)).toBeVisible();
+    await expect(page.getByText(PREPARING_2)).toHaveCount(0);
     await name(page).fill('قميص تجربة اسمي');
-    await colourName(page).fill('زيتي تجربة');
-    await release();
-    await expect(description(page)).toHaveValue(S.descriptionAr, AI_WAIT); // the suggestion is in
-    await expect(name(page)).toHaveValue('قميص تجربة اسمي');
-    await expect(name(page)).toHaveAccessibleDescription('');
-    await expect(colourName(page)).toHaveValue('زيتي تجربة');
-    // The AI's English translates its own Arabic, not the person's: beside typed Arabic it stays
-    // empty, unmarked, for "ترجم تاني من العربي" (final review 2, Important 2).
-    await expect(englishField(page, 'Name')).toHaveValue('');
-    await expect(englishField(page, 'Name')).not.toHaveClass(SUGGESTED);
-    await expect(englishField(page, 'Colour')).toHaveValue('');
-    await expect(englishField(page, 'Colour')).not.toHaveClass(SUGGESTED);
-    // The description's pair came from the suggestion, so its English did too.
-    await expect(englishField(page, 'Description')).toHaveValue(S.descriptionEn);
-    await expect(englishField(page, 'Description')).toHaveClass(SUGGESTED);
-  });
-
-  test('a description typed before the suggestions arrive is kept', async ({ page }) => {
-    const release = await holdAnswers(page);
-    await pickPhotos(page, ['rotated-gps.jpg']);
-    await toStep2(page);
     await description(page).fill('وصف تجربة كتبته بإيدي');
     await release();
-    await expect(name(page)).toHaveValue(S.nameAr, AI_WAIT);
+    await expect(colourName(page)).toHaveValue(S.colourAr, AI_WAIT); // the suggestion is in
+    await expect(status(page, PREPARING)).toHaveCount(0);
+    await expect(status(page, BANNER)).toBeVisible();
+    await expect(colourName(page)).toHaveAccessibleDescription('اقتراح');
+    await expect(type(page)).toHaveAccessibleDescription('اقتراح');
+    await expect(name(page)).toHaveValue('قميص تجربة اسمي');
+    await expect(name(page)).toHaveAccessibleDescription('');
     await expect(description(page)).toHaveValue('وصف تجربة كتبته بإيدي');
     await expect(description(page)).toHaveAccessibleDescription('');
-    await expect(englishField(page, 'Description')).toHaveValue('');
-    await expect(englishField(page, 'Description')).not.toHaveClass(SUGGESTED);
-    await expect(englishField(page, 'Name')).toHaveValue(S.nameEn);
+    // The AI's English translates its own Arabic, not the person's: beside typed Arabic it stays
+    // empty, unmarked, for "ترجم تاني من العربي" (final review 2, Important 2).
+    for (const label of ['Name', 'Description'] as const) {
+      await expect(englishField(page, label)).toHaveValue('');
+      await expect(englishField(page, label)).not.toHaveClass(SUGGESTED);
+    }
+    // The colour's pair came from the suggestion, so its English did too.
+    await expect(englishField(page, 'Colour')).toHaveValue(S.colourEn);
+    await expect(englishField(page, 'Colour')).toHaveClass(SUGGESTED);
   });
 
   test('a failed suggestion shows the failed state and the product still publishes by hand', async ({
