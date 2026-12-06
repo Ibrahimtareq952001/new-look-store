@@ -420,6 +420,38 @@ describe('handleStyle', () => {
       });
     });
 
+    it('a failed private put still records COLOR_CHANGED, with no rejected copy and nothing public', async () => {
+      const u = await pendingUpload(WHITE);
+      ai.handler = greying;
+      const real = s3.send.bind(s3);
+      const tried: { Bucket?: string; Key?: string }[] = [];
+      const spy = vi.spyOn(s3, 'send').mockImplementation(((cmd: unknown) => {
+        if (cmd instanceof PutObjectCommand) {
+          tried.push({ Bucket: cmd.input.Bucket, Key: cmd.input.Key });
+          if (cmd.input.Bucket === s3cfg.originalsBucket) return Promise.reject(new Error('S3 is down'));
+        }
+        return real(cmd as never);
+      }) as typeof s3.send);
+      const logs: string[] = [];
+      try {
+        // The warning must not be lost: no throw, so no retry of the cutout and no FAILED at the end.
+        await expect(
+          handleStyle({ ...deps, log: (m) => logs.push(m) }, { uploadId: u.id }),
+        ).resolves.toBeUndefined();
+      } finally {
+        spy.mockRestore();
+      }
+      expect(tried).toEqual([{ Bucket: s3cfg.originalsBucket, Key: `rejected/${u.id}.webp` }]);
+      expect(await uploadRow(u.id)).toMatchObject({
+        styleStatus: 'COLOR_CHANGED',
+        styledKey: null,
+        rejectedKey: null,
+      });
+      expect(ai.seen).toHaveLength(1);
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toContain(`rejected/${u.id}.webp`);
+    });
+
     it('a READY photo puts nothing in the originals bucket', async () => {
       const u = await pendingUpload();
       ai.handler = cutoutOk;

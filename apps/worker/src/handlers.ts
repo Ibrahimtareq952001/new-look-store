@@ -151,15 +151,23 @@ export async function handleStyle(deps: Deps, target: StyleTarget): Promise<void
   let styledKey: string | undefined;
   let rejectedKey: string | undefined;
   if (r.status === 'COLOR_CHANGED' && r.data) {
-    rejectedKey = rejectedKeyOf(target);
-    await deps.s3.send(
-      new PutObjectCommand({
-        Bucket: deps.originalsBucket,
-        Key: rejectedKey,
-        Body: r.data,
-        ContentType: 'image/webp',
-      }),
-    );
+    // The warning matters more than the copy: a failed put is logged and the result still lands,
+    // with no rejected_key, so the screen shows the original alone. Throwing would make the queue
+    // redo the cutout and end as FAILED, and the family would lose "لون القطعة اتغيّر".
+    const key = rejectedKeyOf(target);
+    try {
+      await deps.s3.send(
+        new PutObjectCommand({
+          Bucket: deps.originalsBucket,
+          Key: key,
+          Body: r.data,
+          ContentType: 'image/webp',
+        }),
+      );
+      rejectedKey = key;
+    } catch (e) {
+      log(deps, `rejected copy not stored at ${key}: ${e instanceof Error ? e.name : 'error'}`);
+    }
   }
   if (r.status === 'READY') {
     styledKey = `styled/${randomUUID()}.webp`;
