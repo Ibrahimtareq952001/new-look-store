@@ -322,17 +322,27 @@ test.describe('suggestions from the photos', () => {
     await page.goto('/admin/products/new');
   });
 
-  test('suggestions fill the empty fields and are tagged اقتراح', async ({ page }) => {
-    await pickPhotos(page, ['rotated-gps.jpg']);
+  // Few uploads per test: the owner has 60 per 10 minutes for this spec and the AI specs after it.
+  test('one photo starts nothing until "التالي"; then suggestions fill the empty fields, tagged اقتراح', async ({
+    page,
+  }) => {
+    const keys = await keysOf(await pickPhotos(page, ['rotated-gps.jpg']));
+    await page.waitForTimeout(3_000); // the old start came as soon as the upload settled
+    expect(await jobsFor(keys)).toBe(0);
+    await expect(status(page, PREPARING)).toHaveCount(0);
     await toStep2(page); // one photo: "التالي" starts the job (2026-12-06)
     await expect(name(page)).toHaveValue(S.nameAr, AI_WAIT);
     await expect(status(page, BANNER)).toBeVisible();
+    expect(await jobKeysFor(keys)).toEqual([keys]);
 
     await expect(description(page)).toHaveValue(S.descriptionAr);
     await expect(type(page)).toHaveValue('shirt');
     await expect(colourName(page)).toHaveValue(S.colourAr);
-    // The material is the person's: never suggested.
+    // The material is the person's: never suggested, though the stub sends one, as an old service
+    // would (e2e/ai-stub.ts).
     await expect(material(page)).toHaveValue('');
+    await expect(material(page)).toHaveAccessibleDescription('');
+    await expect(page.locator('label', { hasText: 'الخامة' }).getByText('اقتراح')).toHaveCount(0);
     const occasions = page.getByRole('group', { name: 'يناسب أنهي مناسبة؟' });
     await expect(occasions.getByRole('button', { name: 'الشغل' })).toHaveAttribute('aria-pressed', 'true');
     for (const field of [name(page), description(page), type(page), colourName(page), occasions]) {
@@ -362,17 +372,7 @@ test.describe('suggestions from the photos', () => {
     await expect(description(page)).toHaveAccessibleDescription('اقتراح');
   });
 
-  test('one photo starts nothing on the photos step; "التالي" starts the job with it', async ({ page }) => {
-    const keys = await keysOf(await pickPhotos(page, ['rotated-gps.jpg']));
-    await page.waitForTimeout(3_000); // the old start came as soon as the upload settled
-    expect(await jobsFor(keys)).toBe(0);
-    await expect(status(page, PREPARING)).toHaveCount(0);
-    await toStep2(page);
-    await expect(name(page)).toHaveValue(S.nameAr, AI_WAIT);
-    expect(await jobKeysFor(keys)).toEqual([keys]);
-  });
-
-  test('three photos taken one at a time start the job once, with all three, without "التالي"', async ({
+  test('three photos taken one at a time start the job once, with all three, without "التالي"; more photos start nothing', async ({
     page,
   }) => {
     const keys: string[] = [];
@@ -389,20 +389,16 @@ test.describe('suggestions from the photos', () => {
     await expect.poll(() => jobsFor(keys)).toBe(1);
     const [job] = await jobKeysFor(keys);
     expect([...job!].sort()).toEqual([...keys].sort());
-    await page.waitForTimeout(3_000); // more than a poll: nothing starts again
-    expect(await jobsFor(keys)).toBe(1);
-  });
-
-  test('a suggestion never fills the material', async ({ page }) => {
-    // The stub suggests a material too, as an old service would (e2e/ai-stub.ts).
-    await pickPhotos(page, ['rotated-gps.jpg']);
+    // A 4th photo restarts nothing; nor do reordering and deleting.
+    keys.push(...(await keysOf(await pickPhotos(page, ['transparent.png']))));
+    await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(4);
+    await page.getByRole('button', { name: 'خليها الغلاف' }).last().click();
+    await page.getByRole('button', { name: 'امسح الصورة' }).last().click();
+    await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(3);
     await toStep2(page);
     await expect(name(page)).toHaveValue(S.nameAr, AI_WAIT);
-    await expect(material(page)).toHaveValue('');
-    await expect(material(page)).toHaveAccessibleDescription('');
-    await expect(page.getByRole('textbox', { name: 'Material', exact: true })).toHaveValue('');
-    await expect(page.getByText('اقتراح')).not.toHaveCount(0); // the others are tagged
-    await expect(page.locator('label', { hasText: 'الخامة' }).getByText('اقتراح')).toHaveCount(0);
+    await page.waitForTimeout(3_000); // more than a poll: anything started late would be in by now
+    expect(await jobsFor(keys)).toBe(1);
   });
 
   test('a name typed before the suggestions arrive is kept', async ({ page }) => {
@@ -439,24 +435,6 @@ test.describe('suggestions from the photos', () => {
     await expect(englishField(page, 'Description')).toHaveValue('');
     await expect(englishField(page, 'Description')).not.toHaveClass(SUGGESTED);
     await expect(englishField(page, 'Name')).toHaveValue(S.nameEn);
-  });
-
-  test('adding photos after the job started starts no new job', async ({ page }) => {
-    const first = await pickPhotos(page, ['rotated-gps.jpg', 'transparent.png', 'rotated-gps.jpg']);
-    await expect(status(page, PREPARING)).toBeVisible();
-    const keys = await keysOf(first);
-    // A 4th photo restarts nothing.
-    const more = await pickPhotos(page, ['transparent.png']);
-    await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(4);
-    keys.push(...(await keysOf(more)));
-    // Reordering and deleting start nothing either.
-    await page.getByRole('button', { name: 'خليها الغلاف' }).last().click();
-    await page.getByRole('button', { name: 'امسح الصورة' }).last().click();
-    await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(3);
-    await toStep2(page);
-    await expect(name(page)).toHaveValue(S.nameAr, AI_WAIT);
-    await page.waitForTimeout(3_000); // more than a poll: anything started late would be in by now
-    expect(await jobsFor(keys)).toBe(1);
   });
 
   test('a failed suggestion shows the failed state and the product still publishes by hand', async ({
@@ -513,19 +491,17 @@ test.describe('suggestions from the photos', () => {
 
   test('a reload mid-wait keeps waiting and then fills', async ({ page }) => {
     const release = await holdAnswers(page);
-    const keys = await keysOf(
-      await pickPhotos(page, ['rotated-gps.jpg', 'transparent.png', 'rotated-gps.jpg']),
-    );
-    await expect(status(page, PREPARING)).toBeVisible();
+    const keys = await keysOf(await pickPhotos(page, ['rotated-gps.jpg']));
     page.on('dialog', (d) => void d.accept()); // "leave?" before the reload
     const polled = () => page.waitForRequest((r) => r.url().includes('/admin/api/ai/jobs/'));
-    await polled();
+    const first = polled();
+    await toStep2(page); // one photo: "التالي" starts the job
+    await first;
     await page.reload();
     await expect(page.getByText('رجّعنا اللي كنت كاتبه.')).toBeVisible();
-    await expect(status(page, PREPARING)).toBeVisible();
     await polled(); // the same job, polled again
+    await expect(name(page)).toHaveValue('');
     await release();
-    await toStep2(page);
     await expect(name(page)).toHaveValue(S.nameAr, AI_WAIT);
     await expect(name(page)).toHaveAccessibleDescription('اقتراح');
     expect(await jobsFor(keys)).toBe(1);
