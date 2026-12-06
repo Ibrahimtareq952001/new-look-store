@@ -4,11 +4,11 @@
  * throws and never hangs.
  */
 import 'server-only';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { AI_QUEUE, jobOptionsFor, type AiQueueData } from '@newlook/core/ai';
-import { uploads, type Db } from '@newlook/db';
+import { AI_QUEUE, jobOptionsFor, type AiJobSubject, type AiQueueData } from '@newlook/core/ai';
+import { products, uploads, variants, type Db } from '@newlook/db';
 import { retryStyle, type Actor } from '@newlook/db/admin';
 import { createJob, failJob, setStyleResult } from '@newlook/db/ai';
 import { getRedis } from '@/lib/server/clients';
@@ -19,6 +19,10 @@ export type Enqueue = (data: AiQueueData) => Promise<boolean>;
 const ENQUEUE_TIMEOUT_MS = 2_000;
 /** The AI service reads at most this many photos for one suggestion. */
 const MAX_SUGGEST_PHOTOS = 3;
+
+/** A translation's Arabic: at most this long a text, and this many colours (a product has a few). */
+const MAX_TEXT = 5_000;
+const MAX_COLOURS = 50;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -144,5 +148,78 @@ export async function startSuggestions(
 
   const { id: jobId } = await createJob(db, userId, 'SUGGEST', { kind: 'SUGGEST', keys });
   if (!(await add({ kind: 'SUGGEST', jobId }))) await failJob(db, jobId, 'unavailable');
+  return { jobId };
+}
+
+type TranslateSubject = Extract<AiJobSubject, { kind: 'TRANSLATE' }>;
+
+/** Trimmed; an empty text is null. Undefined when it isn't a string of a sane length. */
+function arabic(v: unknown): string | null | undefined {
+  if (typeof v !== 'string' || v.length > MAX_TEXT) return undefined;
+  const s = v.trim();
+  return s === '' ? null : s;
+}
+
+/** The Arabic to translate: a saved product's (its live colours in order), or a draft's as typed. */
+async function translateSubject(db: Db, source: unknown): Promise<TranslateSubject | null> {
+  if (!source || typeof source !== 'object') return null;
+  if ('productId' in source) {
+    const id = source.productId;
+    if (typeof id !== 'string' || !UUID.test(id)) return null;
+    const [p] = await db
+      .select({
+        nameAr: products.nameAr,
+        descriptionAr: products.descriptionAr,
+        materialAr: products.materialAr,
+      })
+      .from(products)
+      .where(eq(products.id, id));
+    if (!p) return null;
+    // The edit screen's order (liveVariants): a colour's English comes back to its own field.
+    const colours = await db
+      .select({ nameAr: variants.colorNameAr })
+      .from(variants)
+      .where(and(eq(variants.productId, id), isNull(variants.deletedAt)))
+      .orderBy(asc(variants.position), asc(variants.id));
+    return {
+      kind: 'TRANSLATE',
+      nameAr: p.nameAr,
+      // As saved, however long: the length cap is for what a browser sends.
+      descriptionAr: p.descriptionAr?.trim() || null,
+      materialAr: p.materialAr?.trim() || null,
+      colorNamesAr: colours.map((c) => c.nameAr),
+    };
+  }
+  if (!('draft' in source) || !source.draft || typeof source.draft !== 'object') return null;
+  const d = source.draft as Record<string, unknown>;
+  const [nameAr, descriptionAr, materialAr] = [
+    arabic(d.nameAr),
+    arabic(d.descriptionAr),
+    arabic(d.materialAr),
+  ];
+  const names = d.colorNamesAr;
+  if (!nameAr || descriptionAr === undefined || materialAr === undefined) return null;
+  if (!Array.isArray(names) || names.length > MAX_COLOURS) return null;
+  const colorNamesAr = names.map(arabic);
+  if (!colorNamesAr.every((c): c is string => typeof c === 'string')) return null; // no blank colour
+  return { kind: 'TRANSLATE', nameAr, descriptionAr, materialAr, colorNamesAr };
+}
+
+/**
+ * "ترجم تاني من العربي" and "ترجم الناقص": a TRANSLATE job from a saved product (`productId`) or
+ * the Arabic on screen (`draft`). Null, with nothing created, when the source is not one. It writes
+ * nothing to the product: the English comes back to the form, and only a person's save keeps it.
+ * When the queue is down the job fails at once as `unavailable`, and its id still comes back.
+ */
+export async function startTranslation(
+  db: Db,
+  userId: string,
+  source: unknown,
+  add: Enqueue = enqueue,
+): Promise<{ jobId: string } | null> {
+  const subject = await translateSubject(db, source);
+  if (!subject) return null;
+  const { id: jobId } = await createJob(db, userId, 'TRANSLATE', subject);
+  if (!(await add({ kind: 'TRANSLATE', jobId }))) await failJob(db, jobId, 'unavailable');
   return { jobId };
 }

@@ -108,6 +108,8 @@ type Props = {
   top?: ReactNode;
   /** In place of the English details (the edit screen's translation fields). */
   english?: ReactNode;
+  /** At the end of the add form's English fields: "ترجم تاني من العربي" (P6). */
+  englishEnd?: ReactNode;
   /** The buttons, inside the form. */
   children: ReactNode;
   /** Fields a suggestion filled and nobody changed since (P6): each shows "اقتراح". */
@@ -150,6 +152,7 @@ export function ProductForm({
   onSubmit,
   top,
   english,
+  englishEnd,
   children,
   suggested = [],
 }: Props) {
@@ -356,6 +359,7 @@ export function ProductForm({
                   onChange={(e) => onChange({ colour: { ...v.colour, nameEn: e.target.value } })}
                 />
               </label>
+              {englishEnd}
             </div>
           </details>
         )}

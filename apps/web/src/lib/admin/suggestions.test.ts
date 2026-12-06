@@ -258,6 +258,23 @@ describe('watchJob: every 2 s until DONE or FAILED, and never past 150 s', () =>
     expect(w.onFailed).toHaveBeenCalledOnce();
   });
 
+  test('a translation job is read with its own parser: the bare translation, or failed', async () => {
+    const translation = { nameEn: 'Shirt', descriptionEn: null, materialEn: null, colorNamesEn: ['White'] };
+    const parse = (x: unknown) =>
+      Array.isArray((x as { colorNamesEn?: unknown })?.colorNamesEn) ? (x as typeof translation) : null;
+    const onDone = vi.fn();
+    const onFailed = vi.fn();
+    const read = vi.fn(async () => ({ status: 'DONE' as const, result: translation }));
+    watchJob({ id: 'job', startedAt: Date.now() }, { done: onDone, failed: onFailed }, { read, parse });
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(onDone).toHaveBeenCalledExactlyOnceWith(translation);
+    const bad = vi.fn();
+    const readBad = vi.fn(async () => ({ status: 'DONE' as const, result: suggestion }));
+    watchJob({ id: 'job', startedAt: Date.now() }, { done: vi.fn(), failed: bad }, { read: readBad, parse });
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(bad).toHaveBeenCalledOnce();
+  });
+
   test('a lost answer (offline) keeps waiting', async () => {
     const w = watch([null, null, { status: 'DONE', result: suggestion }]);
     await vi.advanceTimersByTimeAsync(3 * POLL_MS);

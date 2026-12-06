@@ -3,9 +3,17 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, useTransition, type MouseEvent } from 'react';
 import { validateProductForm, type ProductField, type ProductFormInput } from '@newlook/core/admin';
-import type { Suggestion } from '@newlook/core/ai';
+import type { AiTranslation, Suggestion } from '@newlook/core/ai';
 import { copy } from '@/lib/admin/copy';
-import { firstUploads, settledUploads, typed, withSuggestion, type Review } from '@/lib/admin/suggestions';
+import {
+  ENGLISH_FIELDS,
+  firstUploads,
+  settledUploads,
+  typed,
+  withSuggestion,
+  type Review,
+} from '@/lib/admin/suggestions';
+import { withTranslation } from '@/lib/admin/translation';
 import { AdminHeader } from '@/components/admin/AdminHeader';
 import { useConfirm } from '@/components/admin/ConfirmDialog';
 import { PhotoStep } from '@/components/admin/PhotoStep';
@@ -25,10 +33,12 @@ import {
   SuggestionsPreparing,
 } from '@/components/admin/SuggestionNotes';
 import { useToast } from '@/components/admin/Toast';
+import { TranslateAgain } from '@/components/admin/Translate';
 import { clearDraft, loadDraft, saveDraft, type DraftAi } from '@/components/admin/draft';
 import { newSaveKey } from '@/lib/admin/save-key';
 import { usePhotoUploads, type Photo } from '@/components/admin/usePhotoUploads';
 import { useSuggestions } from '@/components/admin/useSuggestions';
+import { useTranslation } from '@/components/admin/useTranslation';
 import styles from '@/components/admin/add.module.css';
 import { createProductAction, type CreateResult } from './actions';
 
@@ -126,6 +136,10 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
     useCallback((s: Suggestion) => setForm((r) => suggestInto(r, s, types, systems)), [types, systems]),
   );
   const { job, status: aiStatus, start: startSuggestions, resume } = suggestions;
+  /** "ترجم تاني من العربي" (P6, Task 10): the English replaced, for the person to review. */
+  const translation = useTranslation(
+    useCallback((t: AiTranslation) => setForm((r) => withTranslation(r, t)), []),
+  );
 
   useEffect(() => {
     const draft = loadDraft();
@@ -195,6 +209,20 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
     void startSuggestions(firstUploads(photos)).then((why) => {
       if (why === 'login') router.push('/admin/login');
     });
+
+  /** The Arabic as typed now; a colour without a name yet has no English name to get. */
+  const translateAgain = () => {
+    const colour = fields.colour.nameAr.trim();
+    const draft = {
+      nameAr: fields.nameAr,
+      descriptionAr: fields.descriptionAr,
+      materialAr: fields.materialAr,
+      colorNamesAr: colour ? [colour] : [],
+    };
+    void translation.translate({ draft }, 'again').then((why) => {
+      if (why === 'login') router.push('/admin/login');
+    });
+  };
 
   const leave = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!dirty) return;
@@ -288,11 +316,21 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
         focusTick={focusTick}
         onSubmit={submit}
         suggested={suggested}
+        englishEnd={
+          <>
+            <TranslateAgain
+              onTranslate={translateAgain}
+              waiting={translation.status === 'waiting'}
+              disabled={fields.nameAr.trim() === ''}
+            />
+            {translation.status === 'failed' ? <SuggestionsFailed onRetry={translateAgain} /> : null}
+          </>
+        }
         top={
           <>
             {aiStatus === 'failed' ? (
               <SuggestionsFailed onRetry={retry} />
-            ) : suggested.length > 0 ? (
+            ) : suggested.some((f) => !ENGLISH_FIELDS.includes(f)) ? (
               <SuggestionsFilled />
             ) : null}
             {errors.photos ? (

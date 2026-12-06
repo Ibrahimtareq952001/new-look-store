@@ -49,6 +49,13 @@ export const SparkleIcon = () => (
   </svg>
 );
 
+/** StateMissingTranslation's "ترجم الناقص" (P6). */
+export const SparklesIcon = () => (
+  <svg width={20} height={20} {...base} strokeWidth={1.5}>
+    <path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2m-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6" />
+  </svg>
+);
+
 /** StateAIFailed's title (P6). */
 export const AlertIcon = () => (
   <svg width={22} height={22} {...base} strokeWidth={1.5} stroke="var(--color-crimson-dark)">

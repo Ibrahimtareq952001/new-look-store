@@ -4,7 +4,8 @@ import { updateTag } from 'next/cache';
 import { after } from 'next/server';
 import { parseSizeList, validateProductForm, type ProductFormInput } from '@newlook/core/admin';
 import { createProduct, createSizeSystem, listSizeSystems } from '@newlook/db/admin';
-import { startSuggestions } from '@/lib/admin/ai';
+import { startSuggestions, startTranslation } from '@/lib/admin/ai';
+import type { TranslationSource } from '@/lib/admin/translation';
 import { getCurrentUser } from '@/lib/auth/current';
 import { getDb } from '@/lib/server/clients';
 import { TAGS } from '@/lib/site/cache-tags';
@@ -97,6 +98,24 @@ export async function startSuggestionsAction(uploadIds: string[]): Promise<Sugge
     return started ? { ok: true, jobId: started.jobId } : { ok: false, reason: 'error' };
   } catch (error) {
     console.error('startSuggestionsAction', error);
+    return { ok: false, reason: 'error' };
+  }
+}
+
+/**
+ * Translation to English on request (P6): "ترجم تاني من العربي" on the add form and the edit
+ * screen, "ترجم الناقص" on the edit screen. A TRANSLATE job from a saved product or the Arabic on
+ * screen (startTranslation, in lib/admin/ai.ts); the screen then polls it as it polls suggestions.
+ * Nothing is written to the product: the English comes back to the form for the person to save.
+ */
+export async function startTranslationAction(source: TranslationSource): Promise<SuggestionsResult> {
+  const actor = await asActor();
+  if (!actor) return { ok: false, reason: 'login' };
+  try {
+    const started = await startTranslation(getDb(), actor.id, source);
+    return started ? { ok: true, jobId: started.jobId } : { ok: false, reason: 'error' };
+  } catch (error) {
+    console.error('startTranslationAction', error);
     return { ok: false, reason: 'error' };
   }
 }

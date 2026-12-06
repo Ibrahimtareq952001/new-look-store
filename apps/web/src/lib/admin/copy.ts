@@ -264,6 +264,10 @@ export const copy = {
     failedBody: 'مفيش مشكلة: الصور اتحفظت، واملا البيانات بإيدك عادي. أو جرّب الاقتراحات تاني.', // :103
     retry: 'جرّب تاني', // :103
     englishLater: 'الترجمة الإنجليزي هتتعمل لما الاقتراحات ترجع تشتغل، أو اكتبها بإيدك من "الترجمة".', // :106
+    translateAgain: 'ترجم تاني من العربي', // :56
+    translateAgainHint: 'مش لازم تعدّل حاجة هنا. لو العربي اتغيّر، دوس "ترجم تاني".', // :57
+    /** :121, on StateMissingTranslation; what it fills is tagged "اقتراح" (`tag`, :123). */
+    translateMissing: 'ترجم الناقص',
   },
 
   /** Cleaned photos (P6): the (AI, P6) lines of p2-admin-copy.md, at the line given. */

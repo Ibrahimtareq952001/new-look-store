@@ -84,17 +84,19 @@ export function asSuggestion(x: unknown): Suggestion | null {
 }
 
 /**
- * Polls a job every 2 s and calls `done` with its suggestion, or `failed` on FAILED, on a job that
- * is gone, on a result that is not a suggestion, or 150 s after `startedAt` without DONE. Exactly
- * one of them, once. A lost answer (offline) just waits for the next poll. Returns stop(), which
- * ends it all and calls nothing (the form unmounts).
+ * Polls a job every 2 s and calls `done` with its result, or `failed` on FAILED, on a job that
+ * is gone, on a result `parse` refuses, or 150 s after `startedAt` without DONE. Exactly one of
+ * them, once. A lost answer (offline) just waits for the next poll. Returns stop(), which ends it
+ * all and calls nothing (the form unmounts). `parse` reads a suggestion unless told otherwise
+ * (a translation job passes asTranslation).
  */
-export function watchJob(
+export function watchJob<T = Suggestion>(
   job: { id: string; startedAt: number },
-  on: { done: (s: Suggestion) => void; failed: () => void },
-  deps: { read?: Read } = {},
+  on: { done: (result: T) => void; failed: () => void },
+  deps: { read?: Read; parse?: (x: unknown) => T | null } = {},
 ): () => void {
   const read = deps.read ?? readJob;
+  const parse = deps.parse ?? (asSuggestion as (x: unknown) => T | null);
   const abort = new AbortController();
   let poll: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
@@ -117,8 +119,8 @@ export function watchJob(
     if (stopped) return;
     if (answer === 'gone' || answer?.status === 'FAILED') return end(on.failed);
     if (answer?.status === 'DONE') {
-      const s = asSuggestion(answer.result);
-      return end(s ? () => on.done(s) : on.failed);
+      const result = parse(answer.result);
+      return end(result !== null ? () => on.done(result) : on.failed);
     }
     poll = setTimeout(tick, POLL_MS);
   };

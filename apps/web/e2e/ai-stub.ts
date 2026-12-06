@@ -8,7 +8,8 @@
  *                    fails. The worker sends the clean copy (WebP), so "white" is ≥ 250 per channel.
  *   POST /suggest    1.5 s, then a fixed suggestion; 502 bad_output when the first photo is mostly
  *                    black (ai-dark.jpg)
- *   POST /translate  fixed English, one colour per Arabic colour
+ *   POST /translate  fixed English, one colour per Arabic colour; 502 bad_output when the Arabic
+ *                    name has "بتفشل" in it (admin-translate's failed translation)
  *
  * For a spec that needs a result to land later than a step of its own:
  *   POST /__e2e/hold     every /cutout waits from now on...
@@ -34,6 +35,9 @@ const SUGGESTION: Omit<Suggestion, 'typeKey' | 'occasions'> = {
   materialEn: 'Cotton',
   colorNameEn: 'Sky blue',
 };
+
+/** An Arabic name with this in it can't be translated (the model's bad answer). */
+const TRANSLATE_FAILS = 'بتفشل';
 
 /** While held, every /cutout waits on this. A second hold keeps the first, so no one is left waiting. */
 let held: { until: Promise<void>; open: () => void } | null = null;
@@ -130,10 +134,12 @@ const server = createServer((req, res) => {
       }
       case '/translate': {
         const q = JSON.parse(input.toString('utf8')) as {
+          nameAr: string;
           descriptionAr: string | null;
           materialAr: string | null;
           colorNamesAr: string[];
         };
+        if (q.nameAr.includes(TRANSLATE_FAILS)) return send(res, 502, { error: 'bad_output' });
         const t: AiTranslation = {
           nameEn: 'Translated test shirt',
           descriptionEn: q.descriptionAr ? 'A translated description.' : null,

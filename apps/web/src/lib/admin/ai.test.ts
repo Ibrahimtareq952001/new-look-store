@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type Server, type Socket } from 'node:net';
 import { Queue } from 'bullmq';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { NUMBERS, validateProductForm } from '@newlook/core';
 import { AI_QUEUE, type AiQueueData } from '@newlook/core/ai';
 import { aiJobs, auditLogs, productImages, uploads, users } from '@newlook/db';
-import { createProduct, getAdminProduct } from '@newlook/db/admin';
+import { addVariant, createProduct, getAdminProduct } from '@newlook/db/admin';
 import { getJob, setStyleResult } from '@newlook/db/ai';
 import { seed } from '@newlook/db/seed';
 import { createTestDb, type TestDb } from '@newlook/db/test-utils';
-import { createEnqueue, queueStyling, restyle, startSuggestions } from './ai';
+import { createEnqueue, queueStyling, restyle, startSuggestions, startTranslation } from './ai';
 
 vi.mock('server-only', () => ({}));
 
@@ -175,48 +175,49 @@ describe('startSuggestions', () => {
   });
 });
 
-describe('restyle ("جرّب المعالجة تاني" and a failed photo\'s "جرّب تاني")', () => {
-  let seeded = false;
-  /** A published product with one photo, styled as given; its image id and code. */
-  async function aPhoto(set: Partial<typeof productImages.$inferInsert>) {
-    if (!seeded) {
-      await seed(t.db, {
-        whatsappNumber: '201000000000',
-        ownerUsername: 'owner',
-        ownerPassword: 'not-a-real-password',
-        hashPassword: async (p) => `hashed:${p}`,
-      });
-      seeded = true;
-    }
-    const u = await anUpload();
-    const form = validateProductForm(
-      {
-        nameAr: 'قميص تجربة',
-        descriptionAr: '',
-        materialAr: '',
-        nameEn: '',
-        descriptionEn: '',
-        materialEn: '',
-        typeKey: 'shirt',
-        occasions: ['WORK'],
-        colour: { nameAr: 'أبيض', nameEn: '', hex: '#F4F2EC' },
-        uploadIds: [u.id],
-        system: { key: NUMBERS.key, values: [...NUMBERS.values] },
-        rangeFrom: '38',
-        rangeTo: '46',
-        available: ['40'],
-        price: '',
-        isNew: true,
-      },
-      'publish',
-    );
-    if (!form.ok) throw new Error(JSON.stringify(form.errors));
-    const actor = { id: me, role: 'EDITOR' as const };
-    const { code } = await createProduct(t.db, actor, form.value, 'publish');
-    const imageId = (await getAdminProduct(t.db, code))!.variants[0]!.images[0]!.id;
-    await t.db.update(productImages).set(set).where(eq(productImages.id, imageId));
-    return { actor, code, imageId };
+let seeded = false;
+
+/** A published product with one photo, styled as given (or as made); its image id and code. */
+async function aPhoto(set: Partial<typeof productImages.$inferInsert>) {
+  if (!seeded) {
+    await seed(t.db, {
+      whatsappNumber: '201000000000',
+      ownerUsername: 'owner',
+      ownerPassword: 'not-a-real-password',
+      hashPassword: async (p) => `hashed:${p}`,
+    });
+    seeded = true;
   }
+  const u = await anUpload();
+  const form = validateProductForm(
+    {
+      nameAr: 'قميص تجربة',
+      descriptionAr: '',
+      materialAr: '',
+      nameEn: '',
+      descriptionEn: '',
+      materialEn: '',
+      typeKey: 'shirt',
+      occasions: ['WORK'],
+      colour: { nameAr: 'أبيض', nameEn: '', hex: '#F4F2EC' },
+      uploadIds: [u.id],
+      system: { key: NUMBERS.key, values: [...NUMBERS.values] },
+      rangeFrom: '38',
+      rangeTo: '46',
+      available: ['40'],
+      price: '',
+      isNew: true,
+    },
+    'publish',
+  );
+  if (!form.ok) throw new Error(JSON.stringify(form.errors));
+  const actor = { id: me, role: 'EDITOR' as const };
+  const { code } = await createProduct(t.db, actor, form.value, 'publish');
+  const imageId = (await getAdminProduct(t.db, code))!.variants[0]!.images[0]!.id;
+  if (Object.keys(set).length) await t.db.update(productImages).set(set).where(eq(productImages.id, imageId));
+  return { actor, code, imageId };
+}
+describe('restyle ("جرّب المعالجة تاني" and a failed photo\'s "جرّب تاني")', () => {
   const imageStyle = async (id: string) =>
     (
       await t.db
@@ -244,5 +245,99 @@ describe('restyle ("جرّب المعالجة تاني" and a failed photo\'s "�
     const { actor, code, imageId } = await aPhoto({ styleStatus: 'FAILED' });
     expect(await restyle(t.db, actor, imageId, async () => false)).toEqual({ code, queued: false });
     expect(await imageStyle(imageId)).toEqual({ s: 'FAILED', at: null });
+  });
+});
+
+describe('startTranslation ("ترجم تاني من العربي", "ترجم الناقص")', () => {
+  const jobRow = async (id: string) => (await t.db.select().from(aiJobs).where(eq(aiJobs.id, id)))[0]!;
+  const jobCount = async () => (await t.db.select({ id: aiJobs.id }).from(aiJobs)).length;
+
+  it("a saved product: its Arabic as stored, every live colour's name in order, and the job queued", async () => {
+    const { actor, code } = await aPhoto({});
+    const p = (await getAdminProduct(t.db, code))!;
+    await t.db.execute(
+      sql`UPDATE products SET description_ar = 'قميص بياقة', material_ar = 'قطن' WHERE id = ${p.id}`,
+    );
+    const u = await anUpload();
+    const { variantId } = await addVariant(
+      t.db,
+      actor,
+      code,
+      { nameAr: 'كحلي', nameEn: null, hex: '#1F2A44' },
+      [u.id],
+      ['40'],
+    );
+    const add = vi.fn(async () => true);
+    const r = await startTranslation(t.db, me, { productId: p.id }, add);
+    expect(r).not.toBeNull();
+    expect(await jobRow(r!.jobId)).toMatchObject({
+      kind: 'TRANSLATE',
+      status: 'QUEUED',
+      createdBy: me,
+      subject: {
+        kind: 'TRANSLATE',
+        nameAr: 'قميص تجربة',
+        descriptionAr: 'قميص بياقة',
+        materialAr: 'قطن',
+        colorNamesAr: ['أبيض', 'كحلي'],
+      },
+    });
+    expect(add).toHaveBeenCalledExactlyOnceWith({ kind: 'TRANSLATE', jobId: r!.jobId });
+    // A deleted colour is not translated.
+    await t.db.execute(sql`UPDATE variants SET deleted_at = now() WHERE id = ${variantId}`);
+    const again = await startTranslation(t.db, me, { productId: p.id }, add);
+    expect((await jobRow(again!.jobId)).subject).toMatchObject({ colorNamesAr: ['أبيض'] });
+  });
+
+  it('a draft: the Arabic as on screen, trimmed; an empty text is null', async () => {
+    const r = await startTranslation(
+      t.db,
+      me,
+      { draft: { nameAr: ' قميص كتان ', descriptionAr: '  ', materialAr: 'كتان', colorNamesAr: ['بيج'] } },
+      async () => true,
+    );
+    expect((await jobRow(r!.jobId)).subject).toEqual({
+      kind: 'TRANSLATE',
+      nameAr: 'قميص كتان',
+      descriptionAr: null,
+      materialAr: 'كتان',
+      colorNamesAr: ['بيج'],
+    });
+  });
+
+  it('refuses an unknown product, a draft without a name, and anything malformed, and makes no job', async () => {
+    const before = await jobCount();
+    const add = vi.fn(async () => true);
+    const draft = { nameAr: 'قميص', descriptionAr: '', materialAr: '', colorNamesAr: ['أبيض'] };
+    for (const bad of [
+      { productId: randomUUID() },
+      { productId: 'not-a-uuid' },
+      { draft: { ...draft, nameAr: '   ' } },
+      { draft: { ...draft, colorNamesAr: 'أبيض' } },
+      { draft: { ...draft, colorNamesAr: [3] } },
+      { draft: { ...draft, descriptionAr: 3 } },
+      { draft: { ...draft, nameAr: 'ق'.repeat(5_001) } },
+      { draft: { ...draft, colorNamesAr: Array(51).fill('أبيض') } },
+      null,
+      'x',
+      {},
+    ]) {
+      expect(await startTranslation(t.db, me, bad, add)).toBeNull();
+    }
+    expect(add).not.toHaveBeenCalled();
+    expect(await jobCount()).toBe(before);
+  });
+
+  it('when the queue is down the job fails as unavailable at once, and its id is still returned', async () => {
+    const draft = { nameAr: 'قميص', descriptionAr: '', materialAr: '', colorNamesAr: [] };
+    const r = await startTranslation(t.db, me, { draft }, async () => false);
+    expect(await getJob(t.db, r!.jobId)).toMatchObject({ status: 'FAILED', error: 'unavailable' });
+  });
+
+  it('writes nothing to the product: the English stays until a person saves it', async () => {
+    const { code } = await aPhoto({});
+    const before = await getAdminProduct(t.db, code);
+    await startTranslation(t.db, me, { productId: before!.id }, async () => true);
+    expect(await getAdminProduct(t.db, code)).toEqual(before);
   });
 });
