@@ -20,11 +20,26 @@ export function firstUploads(photos: readonly PhotoLike[]): string[] {
   return photos.flatMap((p) => (p.status === 'done' && p.id ? [p.id] : [])).slice(0, MAX_PHOTOS);
 }
 
-/** A job starts once the uploads settle: none still uploading and at least one stored. */
+/**
+ * Uploads settled: none still uploading and at least one stored. The add form starts its job so
+ * after "التالي" (suggestionUploads); the add-colour screen, which has no "التالي", as soon as this.
+ */
 export function settledUploads(photos: readonly PhotoLike[]): string[] | null {
   if (photos.some((p) => p.status === 'uploading')) return null;
   const ids = firstUploads(photos);
   return ids.length > 0 ? ids : null;
+}
+
+/**
+ * The add form's start (Ibrahim, 2026-12-06): on the photos step, once its first three photos (a
+ * failed one doesn't count) are all stored, so the job reads three; after "التالي" (`next`), as
+ * soon as the uploads settle with at least one stored. Whichever comes first.
+ */
+export function suggestionUploads(photos: readonly PhotoLike[], next: boolean): string[] | null {
+  if (next) return settledUploads(photos);
+  const first = photos.filter((p) => p.status !== 'failed').slice(0, MAX_PHOTOS);
+  if (first.length < MAX_PHOTOS || first.some((p) => p.status !== 'done' || !p.id)) return null;
+  return firstUploads(first);
 }
 
 /** The form's suggestion job, as kept in the add screen's draft so a reload goes on waiting. */

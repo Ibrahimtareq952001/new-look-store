@@ -290,6 +290,19 @@ const jobsFor = (keys: string[]) =>
       .length;
   });
 
+/** The photo keys each suggestion job touching these keys was made from, in job order. */
+const jobKeysFor = (keys: string[]) =>
+  withDb(async (db) => {
+    const rows = await db
+      .select({ subject: aiJobs.subject })
+      .from(aiJobs)
+      .where(eq(aiJobs.kind, 'SUGGEST'))
+      .orderBy(aiJobs.createdAt);
+    return rows.flatMap((r) =>
+      r.subject.kind === 'SUGGEST' && r.subject.keys.some((k) => keys.includes(k)) ? [r.subject.keys] : [],
+    );
+  });
+
 /** Until release(), the phone hears every job as still RUNNING (the job itself goes on). */
 async function holdAnswers(page: Page): Promise<() => Promise<void>> {
   const pattern = '**/admin/api/ai/jobs/*';
@@ -311,9 +324,7 @@ test.describe('suggestions from the photos', () => {
 
   test('suggestions fill the empty fields and are tagged اقتراح', async ({ page }) => {
     await pickPhotos(page, ['rotated-gps.jpg']);
-    // On the photos step while it works: "كمّل عادي" — the suggestions show on the next step.
-    await expect(status(page, PREPARING)).toContainText(PREPARING_2);
-    await toStep2(page);
+    await toStep2(page); // one photo: "التالي" starts the job (2026-12-06)
     await expect(name(page)).toHaveValue(S.nameAr, AI_WAIT);
     await expect(status(page, BANNER)).toBeVisible();
 
@@ -351,6 +362,37 @@ test.describe('suggestions from the photos', () => {
     await expect(description(page)).toHaveAccessibleDescription('اقتراح');
   });
 
+  test('one photo starts nothing on the photos step; "التالي" starts the job with it', async ({ page }) => {
+    const keys = await keysOf(await pickPhotos(page, ['rotated-gps.jpg']));
+    await page.waitForTimeout(3_000); // the old start came as soon as the upload settled
+    expect(await jobsFor(keys)).toBe(0);
+    await expect(status(page, PREPARING)).toHaveCount(0);
+    await toStep2(page);
+    await expect(name(page)).toHaveValue(S.nameAr, AI_WAIT);
+    expect(await jobKeysFor(keys)).toEqual([keys]);
+  });
+
+  test('three photos taken one at a time start the job once, with all three, without "التالي"', async ({
+    page,
+  }) => {
+    const keys: string[] = [];
+    for (const [n, file] of ['rotated-gps.jpg', 'transparent.png', 'rotated-gps.jpg'].entries()) {
+      keys.push(...(await keysOf(await pickPhotos(page, [file]))));
+      await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(n + 1);
+      if (n < 2) {
+        await page.waitForTimeout(2_000);
+        expect(await jobsFor(keys)).toBe(0);
+      }
+    }
+    // On the photos step while it works: "كمّل عادي" — the suggestions show on the next step.
+    await expect(status(page, PREPARING)).toContainText(PREPARING_2);
+    await expect.poll(() => jobsFor(keys)).toBe(1);
+    const [job] = await jobKeysFor(keys);
+    expect([...job!].sort()).toEqual([...keys].sort());
+    await page.waitForTimeout(3_000); // more than a poll: nothing starts again
+    expect(await jobsFor(keys)).toBe(1);
+  });
+
   test('a suggestion never fills the material', async ({ page }) => {
     // The stub suggests a material too, as an old service would (e2e/ai-stub.ts).
     await pickPhotos(page, ['rotated-gps.jpg']);
@@ -366,7 +408,6 @@ test.describe('suggestions from the photos', () => {
   test('a name typed before the suggestions arrive is kept', async ({ page }) => {
     const release = await holdAnswers(page);
     await pickPhotos(page, ['rotated-gps.jpg']);
-    await expect(status(page, PREPARING)).toBeVisible();
     await toStep2(page);
     await name(page).fill('قميص تجربة اسمي');
     await colourName(page).fill('زيتي تجربة');
@@ -389,7 +430,6 @@ test.describe('suggestions from the photos', () => {
   test('a description typed before the suggestions arrive is kept', async ({ page }) => {
     const release = await holdAnswers(page);
     await pickPhotos(page, ['rotated-gps.jpg']);
-    await expect(status(page, PREPARING)).toBeVisible();
     await toStep2(page);
     await description(page).fill('وصف تجربة كتبته بإيدي');
     await release();
@@ -402,16 +442,17 @@ test.describe('suggestions from the photos', () => {
   });
 
   test('adding photos after the job started starts no new job', async ({ page }) => {
-    const first = await pickPhotos(page, ['rotated-gps.jpg']);
+    const first = await pickPhotos(page, ['rotated-gps.jpg', 'transparent.png', 'rotated-gps.jpg']);
     await expect(status(page, PREPARING)).toBeVisible();
     const keys = await keysOf(first);
-    const more = await pickPhotos(page, ['transparent.png', 'rotated-gps.jpg']);
-    await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(3);
+    // A 4th photo restarts nothing.
+    const more = await pickPhotos(page, ['transparent.png']);
+    await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(4);
     keys.push(...(await keysOf(more)));
     // Reordering and deleting start nothing either.
     await page.getByRole('button', { name: 'خليها الغلاف' }).last().click();
     await page.getByRole('button', { name: 'امسح الصورة' }).last().click();
-    await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(2);
+    await expect(page.getByRole('img', { name: /صورة/ })).toHaveCount(3);
     await toStep2(page);
     await expect(name(page)).toHaveValue(S.nameAr, AI_WAIT);
     await page.waitForTimeout(3_000); // more than a poll: anything started late would be in by now
@@ -472,7 +513,9 @@ test.describe('suggestions from the photos', () => {
 
   test('a reload mid-wait keeps waiting and then fills', async ({ page }) => {
     const release = await holdAnswers(page);
-    const keys = await keysOf(await pickPhotos(page, ['rotated-gps.jpg']));
+    const keys = await keysOf(
+      await pickPhotos(page, ['rotated-gps.jpg', 'transparent.png', 'rotated-gps.jpg']),
+    );
     await expect(status(page, PREPARING)).toBeVisible();
     page.on('dialog', (d) => void d.accept()); // "leave?" before the reload
     const polled = () => page.waitForRequest((r) => r.url().includes('/admin/api/ai/jobs/'));

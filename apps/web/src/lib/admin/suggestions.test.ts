@@ -8,6 +8,7 @@ import {
   jobFromStart,
   settledUploads,
   suggestColourName,
+  suggestionUploads,
   typed,
   watchJob,
   withSuggestion,
@@ -19,7 +20,7 @@ const done = (id: string) => ({ status: 'done' as const, id });
 const uploading = { status: 'uploading' as const };
 const failed = { status: 'failed' as const };
 
-describe('settledUploads: the photos step starts a job once its uploads settle', () => {
+describe('settledUploads: after "التالي", and on the add-colour screen, a job starts once the uploads settle', () => {
   test('nothing while a photo is still uploading', () => {
     expect(settledUploads([done('a'), uploading])).toBeNull();
   });
@@ -30,6 +31,35 @@ describe('settledUploads: the photos step starts a job once its uploads settle',
   test('the first three stored photos, in order; a failed one is not waited for', () => {
     expect(settledUploads([done('a'), failed, done('b')])).toEqual(['a', 'b']);
     expect(settledUploads([done('d'), done('c'), done('b'), done('a')])).toEqual(['d', 'c', 'b']);
+  });
+});
+
+describe('suggestionUploads: the add form starts at 3 stored photos, or on "التالي" (2026-12-06)', () => {
+  test('on the photos step, 1 or 2 stored photos start nothing', () => {
+    expect(suggestionUploads([done('a')], false)).toBeNull();
+    expect(suggestionUploads([done('a'), done('b')], false)).toBeNull();
+    expect(suggestionUploads([done('a'), failed, done('b')], false)).toBeNull();
+  });
+  test('the third stored photo starts it, with the first three in order', () => {
+    expect(suggestionUploads([done('a'), done('b'), done('c')], false)).toEqual(['a', 'b', 'c']);
+    expect(suggestionUploads([done('a'), failed, done('b'), done('c'), uploading], false)).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
+    expect(suggestionUploads([done('d'), done('c'), done('b'), done('a')], false)).toEqual(['d', 'c', 'b']);
+  });
+  test('it waits while one of the first three is still uploading, so they stay the first three', () => {
+    expect(suggestionUploads([done('a'), uploading, done('b'), done('c')], false)).toBeNull();
+  });
+  test('after "التالي", one stored photo is enough, once the uploads settle', () => {
+    expect(suggestionUploads([done('a')], true)).toEqual(['a']);
+    expect(suggestionUploads([done('a'), uploading], true)).toBeNull();
+    expect(suggestionUploads([done('a'), failed], true)).toEqual(['a']);
+  });
+  test('"التالي" with no stored photo starts nothing', () => {
+    expect(suggestionUploads([], true)).toBeNull();
+    expect(suggestionUploads([failed], true)).toBeNull();
   });
 });
 

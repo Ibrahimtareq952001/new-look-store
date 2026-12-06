@@ -71,7 +71,8 @@ export function AddColour({ code, name, existing, sizes }: Props) {
   /** One key for this screen's save: a retry after a lost answer doesn't add the colour twice. */
   const [saveKey] = useState(newSaveKey);
 
-  // The add form's rule: one job, once the uploads settle; later photos start nothing.
+  // One job, once the uploads settle; later photos start nothing. This screen has no "التالي", so
+  // the add form's start at three photos (2026-12-06) is not used here: a colour's name needs one.
   useEffect(() => {
     if (aiStatus !== 'idle') return;
     const ids = settledUploads(uploads.photos);

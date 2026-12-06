@@ -8,7 +8,7 @@ import { copy } from '@/lib/admin/copy';
 import {
   ENGLISH_FIELDS,
   firstUploads,
-  settledUploads,
+  suggestionUploads,
   typed,
   withSuggestion,
   type Review,
@@ -171,13 +171,14 @@ export function AddProduct({ step, types, systems: firstSystems }: Props) {
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [restore, resume, toast]);
 
-  // Suggestions start once the photos step's uploads settle, and only once for this form:
-  // photos added, removed or moved later start nothing (only "جرّب تاني" does).
+  // Suggestions start at three stored photos on the photos step, or on "التالي" (step 2) with at
+  // least one, whichever comes first (2026-12-06), and only once for this form: photos added,
+  // removed or moved later start nothing (only "جرّب تاني" does).
   useEffect(() => {
     if (!ready || finished.current || aiStatus !== 'idle') return;
-    const ids = settledUploads(photos);
+    const ids = suggestionUploads(photos, step === 2);
     if (ids) void startSuggestions(ids);
-  }, [ready, photos, aiStatus, startSuggestions]);
+  }, [ready, photos, step, aiStatus, startSuggestions]);
 
   useEffect(() => {
     if (!ready || finished.current) return;
