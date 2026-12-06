@@ -20,8 +20,10 @@ type Shown = (typeof PERIODS)[number]['key'];
 /**
  * "الأرقام" (frozen AdminDashboard), with the numbers we have now (Choice 13): walk-ins and the
  * products on the site, for this week (from Saturday), this month and since launch. WhatsApp
- * messages, site visits and the most-asked pieces come with P7's analytics; the goal card waits
- * for the baseline (NLK-20) and the launch date. Until launch, "من الإطلاق" counts from the start.
+ * messages, site visits and the most-asked pieces come with P7's analytics. The goal card waits
+ * for the launch date. Its baseline (NLK-20, docs/decisions.md 2026-12-06): 2–3 customers a day
+ * on ordinary days and 10–15 in seasons; "double" compares like with like (4–6 on ordinary days,
+ * 20–30 in seasons). Until launch, "من الإطلاق" counts from the start.
  */
 export default async function AdminNumbers({ searchParams }: PageProps<'/admin/numbers'>) {
   await requireUser();
