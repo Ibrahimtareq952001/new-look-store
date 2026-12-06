@@ -1,0 +1,30 @@
+/**
+ * Cleaned photos (P6, Task 9): which words a photo carries, and which uploads the add form still
+ * asks about. Pure, so the screens and the tests share it.
+ */
+import type { StyleStatus } from '@newlook/core/ai';
+
+/** "بتتنضّف…" / "اتنضّفت" / "صورة أصلية" (AdminAddPhotos, p2-admin-copy.md:36). */
+export type PhotoTag = 'cleaning' | 'cleaned' | 'original';
+
+/**
+ * The tag for a photo, from its status to show (effectiveStyleStatus). "اتنضّفت" only when the site
+ * shows the cleaned photo (imageKeyOf); everything else shows the clean copy, "صورة أصلية".
+ * No tag while the status is not known yet (an upload the form has not asked about).
+ */
+export function photoTag(p: { styleStatus?: StyleStatus; useOriginal?: boolean }): PhotoTag | null {
+  if (!p.styleStatus) return null;
+  if (p.styleStatus === 'PENDING') return 'cleaning';
+  return p.styleStatus === 'READY' && !p.useOriginal ? 'cleaned' : 'original';
+}
+
+/**
+ * The uploads to ask about again: those not heard of yet and those still PENDING. `null` is an
+ * upload the server no longer answers for (a save consumed it): nothing more to ask.
+ */
+export function toPoll(
+  ids: readonly string[],
+  known: Readonly<Record<string, StyleStatus | null>>,
+): string[] {
+  return ids.filter((id) => known[id] === undefined || known[id] === 'PENDING');
+}

@@ -1,8 +1,15 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { parseCatalogQuery, validateProductForm, NUMBERS, type ProductDraft } from '@newlook/core';
+import {
+  parseCatalogQuery,
+  validateProductForm,
+  NUMBERS,
+  STYLE_PENDING_LIMIT_MS,
+  type ProductDraft,
+} from '@newlook/core';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { createTestDb, type TestDb } from './test-utils';
 import { seed } from './seed';
+import { setStyleResult } from './ai';
 import { countCatalog, getListedProduct, isListedCode } from './catalog';
 import {
   addImages,
@@ -29,10 +36,12 @@ import {
   OwnerAccountError,
   PhotoLimitError,
   reorderImages,
+  retryStyle,
   saveTranslation,
   setPassword,
   setProductFlags,
   setSizeAvailable,
+  setUseOriginal,
   undoWalkIn,
   updateProduct,
   updateSettings,
@@ -691,4 +700,133 @@ test('every write that changes something leaves exactly one audit row, and none 
 
   const all = JSON.stringify(await t.db.select().from(auditLogs));
   expect(all).not.toContain('hashed:');
+});
+
+// ── cleaned photos (P6) ──
+
+/** A published product whose colour has `n` photos, and the photos' rows. */
+async function productWithPhotos(n: number) {
+  const { code } = await createProduct(
+    t.db,
+    editor,
+    draft({ uploadIds: await fakeUploads(t.db, editor, n) }),
+    'publish',
+  );
+  const v = (await getAdminProduct(t.db, code))!.variants[0]!;
+  const rows = await Promise.all(v.images.map((i) => imageRow(i.id)));
+  return { code, variantId: v.id, rows };
+}
+const imageRow = async (id: string) =>
+  (await t.db.select().from(productImages).where(eq(productImages.id, id)))[0]!;
+const styleAs = (id: string, set: Partial<typeof productImages.$inferInsert>) =>
+  t.db.update(productImages).set(set).where(eq(productImages.id, id));
+const auditsOf = (code: string, action: string) =>
+  t.db
+    .select()
+    .from(auditLogs)
+    .where(and(eq(auditLogs.entityId, code), eq(auditLogs.action, action)));
+
+test("the edit screen reads each photo's styling, a stale PENDING as FAILED, and shows the site's photo", async () => {
+  const { code, rows } = await productWithPhotos(5);
+  const [ready, moved, waiting, stale, kept] = rows;
+  await styleAs(ready!.id, { styleStatus: 'READY', styledKey: 'styled/ready.webp', colorDelta: 2.5 });
+  await styleAs(moved!.id, { styleStatus: 'COLOR_CHANGED', colorDelta: 14.5 });
+  await styleAs(waiting!.id, { styleStatus: 'PENDING', stylePendingAt: new Date() });
+  await styleAs(stale!.id, {
+    styleStatus: 'PENDING',
+    stylePendingAt: new Date(Date.now() - STYLE_PENDING_LIMIT_MS - 60_000),
+  });
+  await styleAs(kept!.id, { styleStatus: 'READY', styledKey: 'styled/kept.webp', useOriginal: true });
+
+  const imgs = (await getAdminProduct(t.db, code))!.variants[0]!.images;
+  expect(imgs.map((i) => [i.styleStatus, i.useOriginal])).toEqual([
+    ['READY', false],
+    ['COLOR_CHANGED', false],
+    ['PENDING', false],
+    ['FAILED', false],
+    ['READY', true],
+  ]);
+  // publicKey is the photo the site shows (imageKeyOf): styled only when READY and not kept original.
+  expect(imgs.map((i) => i.publicKey)).toEqual([
+    'styled/ready.webp',
+    moved!.processedKey,
+    waiting!.processedKey,
+    stale!.processedKey,
+    kept!.processedKey,
+  ]);
+  expect(imgs[1]!.colorDelta).toBeCloseTo(14.5);
+  expect((await listAdminProducts(t.db, code)).find((r) => r.code === code)!.coverKey).toBe(
+    'styled/ready.webp',
+  );
+});
+
+test('setUseOriginal keeps the clean copy on the site, audited, and touches only that photo', async () => {
+  const { code, rows } = await productWithPhotos(2);
+  const [a, b] = rows;
+  for (const r of rows) await styleAs(r!.id, { styleStatus: 'COLOR_CHANGED', colorDelta: 12 });
+  const before = await imageRow(b!.id);
+
+  expect(await setUseOriginal(t.db, editor, a!.id, true)).toEqual({ code });
+
+  expect(await imageRow(a!.id)).toMatchObject({ useOriginal: true, styleStatus: 'COLOR_CHANGED' });
+  expect(await imageRow(b!.id)).toEqual(before);
+  const audits = await auditsOf(code, 'image.original');
+  expect(audits).toHaveLength(1);
+  expect(audits[0]).toMatchObject({ userId: editor.id, diff: { imageId: a!.id, useOriginal: true } });
+
+  // "For good": a styled result that lands later does not replace the clean copy on the site.
+  await styleAs(a!.id, { styleStatus: 'PENDING', stylePendingAt: new Date() });
+  await setStyleResult(t.db, { imageId: a!.id }, { status: 'READY', styledKey: 'styled/late.webp' });
+  expect((await getListedProduct(t.db, code))!.variants[0]!.imageKeys[0]).toBe(a!.processedKey);
+  expect((await getAdminProduct(t.db, code))!.variants[0]!.images[0]!.publicKey).toBe(a!.processedKey);
+
+  // The same value again changes nothing and writes no second row; false undoes it.
+  await setUseOriginal(t.db, editor, a!.id, true);
+  expect(await auditsOf(code, 'image.original')).toHaveLength(1);
+  await setUseOriginal(t.db, editor, a!.id, false);
+  expect(await imageRow(a!.id)).toMatchObject({ useOriginal: false });
+  expect(await auditsOf(code, 'image.original')).toHaveLength(2);
+});
+
+test('setUseOriginal and retryStyle refuse a deleted, unknown or malformed photo', async () => {
+  const { rows } = await productWithPhotos(2);
+  await deleteImage(t.db, editor, rows[0]!.id);
+  for (const id of [rows[0]!.id, randomUUID(), 'not-a-uuid']) {
+    await expect(setUseOriginal(t.db, editor, id, true)).rejects.toThrow(NotFoundError);
+    await expect(retryStyle(t.db, editor, id)).rejects.toThrow(NotFoundError);
+  }
+  expect(await imageRow(rows[0]!.id)).toMatchObject({ useOriginal: false, styleStatus: 'NONE' });
+});
+
+test('retryStyle marks the photo PENDING with its clock started, audited, and touches only that photo', async () => {
+  const { code, rows } = await productWithPhotos(2);
+  const [a, b] = rows;
+  await styleAs(a!.id, { styleStatus: 'COLOR_CHANGED', colorDelta: 12, useOriginal: true });
+  await styleAs(b!.id, { styleStatus: 'COLOR_CHANGED', colorDelta: 9 });
+  const before = await imageRow(b!.id);
+  const [{ now }] = (await t.db.execute<{ now: string }>(sql`SELECT now()::text AS now`)).rows as [
+    { now: string },
+  ];
+
+  expect(await retryStyle(t.db, editor, a!.id)).toEqual({ code });
+
+  const after = await imageRow(a!.id);
+  // "جرّب المعالجة تاني" asks for the cleaned photo again, so the kept original is let go.
+  expect(after).toMatchObject({
+    styleStatus: 'PENDING',
+    styledKey: null,
+    colorDelta: null,
+    useOriginal: false,
+  });
+  expect(after.stylePendingAt).toBeInstanceOf(Date);
+  expect(Math.abs(after.stylePendingAt!.getTime() - new Date(now).getTime())).toBeLessThan(5_000);
+  expect(await imageRow(b!.id)).toEqual(before);
+  const audits = await auditsOf(code, 'image.restyle');
+  expect(audits).toHaveLength(1);
+  expect(audits[0]).toMatchObject({ userId: editor.id, diff: { imageId: a!.id, from: 'COLOR_CHANGED' } });
+
+  // The edit screen shows it cleaning, and the worker's result lands on it.
+  expect((await getAdminProduct(t.db, code))!.variants[0]!.images[0]!.styleStatus).toBe('PENDING');
+  await setStyleResult(t.db, { imageId: a!.id }, { status: 'READY', styledKey: 'styled/again.webp' });
+  expect((await getListedProduct(t.db, code))!.variants[0]!.imageKeys[0]).toBe('styled/again.webp');
 });

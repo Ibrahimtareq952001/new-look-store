@@ -13,10 +13,12 @@ import {
   PhotoLimitError,
   reorderImages,
   saveTranslation,
+  setUseOriginal,
   updateProduct,
   type Actor,
   type Translation,
 } from '@newlook/db/admin';
+import { restyle } from '@/lib/admin/ai';
 import { getCurrentUser } from '@/lib/auth/current';
 import { getDb } from '@/lib/server/clients';
 import { TAGS } from '@/lib/site/cache-tags';
@@ -146,4 +148,23 @@ export async function reorderImagesAction(variantId: string, imageIds: string[])
 
 export async function deleteImageAction(imageId: string): Promise<EditResult> {
   return write('deleteImageAction', (actor) => deleteImage(getDb(), actor, imageId));
+}
+
+/** "استخدم الأصلية" (StateBadImage, P6): the site keeps this photo's clean copy for good. */
+export async function keepOriginalAction(imageId: string): Promise<EditResult> {
+  return write('keepOriginalAction', (actor) => setUseOriginal(getDb(), actor, String(imageId), true));
+}
+
+/**
+ * "جرّب المعالجة تاني" (StateBadImage), and "جرّب تاني" on a photo whose styling failed (P6): the
+ * photo is cleaned again. With the queue down it is FAILED again, and the answer is "try again".
+ */
+export async function restyleAction(imageId: string): Promise<EditResult> {
+  let queued = true;
+  const res = await write('restyleAction', async (actor) => {
+    const r = await restyle(getDb(), actor, String(imageId));
+    queued = r.queued;
+    return { code: r.code };
+  });
+  return res.ok && !queued ? { ok: false, reason: 'error' } : res;
 }

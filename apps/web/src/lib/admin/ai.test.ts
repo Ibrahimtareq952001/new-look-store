@@ -3,11 +3,14 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { Queue } from 'bullmq';
 import { eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
+import { NUMBERS, validateProductForm } from '@newlook/core';
 import { AI_QUEUE, type AiQueueData } from '@newlook/core/ai';
-import { aiJobs, uploads, users } from '@newlook/db';
+import { aiJobs, auditLogs, productImages, uploads, users } from '@newlook/db';
+import { createProduct, getAdminProduct } from '@newlook/db/admin';
 import { getJob, setStyleResult } from '@newlook/db/ai';
+import { seed } from '@newlook/db/seed';
 import { createTestDb, type TestDb } from '@newlook/db/test-utils';
-import { createEnqueue, queueStyling, startSuggestions } from './ai';
+import { createEnqueue, queueStyling, restyle, startSuggestions } from './ai';
 
 vi.mock('server-only', () => ({}));
 
@@ -169,5 +172,77 @@ describe('startSuggestions', () => {
     const r = await startSuggestions(t.db, me, [u.id], async () => false);
     expect(r).not.toBeNull();
     expect(await getJob(t.db, r!.jobId)).toMatchObject({ status: 'FAILED', error: 'unavailable' });
+  });
+});
+
+describe('restyle ("جرّب المعالجة تاني" and a failed photo\'s "جرّب تاني")', () => {
+  let seeded = false;
+  /** A published product with one photo, styled as given; its image id and code. */
+  async function aPhoto(set: Partial<typeof productImages.$inferInsert>) {
+    if (!seeded) {
+      await seed(t.db, {
+        whatsappNumber: '201000000000',
+        ownerUsername: 'owner',
+        ownerPassword: 'not-a-real-password',
+        hashPassword: async (p) => `hashed:${p}`,
+      });
+      seeded = true;
+    }
+    const u = await anUpload();
+    const form = validateProductForm(
+      {
+        nameAr: 'قميص تجربة',
+        descriptionAr: '',
+        materialAr: '',
+        nameEn: '',
+        descriptionEn: '',
+        materialEn: '',
+        typeKey: 'shirt',
+        occasions: ['WORK'],
+        colour: { nameAr: 'أبيض', nameEn: '', hex: '#F4F2EC' },
+        uploadIds: [u.id],
+        system: { key: NUMBERS.key, values: [...NUMBERS.values] },
+        rangeFrom: '38',
+        rangeTo: '46',
+        available: ['40'],
+        price: '',
+        isNew: true,
+      },
+      'publish',
+    );
+    if (!form.ok) throw new Error(JSON.stringify(form.errors));
+    const actor = { id: me, role: 'EDITOR' as const };
+    const { code } = await createProduct(t.db, actor, form.value, 'publish');
+    const imageId = (await getAdminProduct(t.db, code))!.variants[0]!.images[0]!.id;
+    await t.db.update(productImages).set(set).where(eq(productImages.id, imageId));
+    return { actor, code, imageId };
+  }
+  const imageStyle = async (id: string) =>
+    (
+      await t.db
+        .select({ s: productImages.styleStatus, at: productImages.stylePendingAt })
+        .from(productImages)
+        .where(eq(productImages.id, id))
+    )[0]!;
+
+  it('marks the photo PENDING (audited, clock started) before it queues STYLE for that photo', async () => {
+    const { actor, code, imageId } = await aPhoto({ styleStatus: 'COLOR_CHANGED', colorDelta: 12 });
+    let whenQueued: { s: string; at: Date | null } | undefined;
+    const add = vi.fn(async () => {
+      whenQueued = await imageStyle(imageId);
+      return true;
+    });
+    expect(await restyle(t.db, actor, imageId, add)).toEqual({ code, queued: true });
+    expect(add).toHaveBeenCalledExactlyOnceWith({ kind: 'STYLE', target: { imageId } });
+    expect(whenQueued!.s).toBe('PENDING');
+    expect(whenQueued!.at).toBeInstanceOf(Date);
+    const rows = await t.db.select().from(auditLogs).where(eq(auditLogs.action, 'image.restyle'));
+    expect(rows.filter((r) => r.entityId === code)).toHaveLength(1);
+  });
+
+  it('when the queue is down, the photo goes back to FAILED, so its "جرّب تاني" shows again', async () => {
+    const { actor, code, imageId } = await aPhoto({ styleStatus: 'FAILED' });
+    expect(await restyle(t.db, actor, imageId, async () => false)).toEqual({ code, queued: false });
+    expect(await imageStyle(imageId)).toEqual({ s: 'FAILED', at: null });
   });
 });

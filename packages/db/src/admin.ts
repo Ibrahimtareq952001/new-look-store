@@ -7,7 +7,9 @@ import { randomBytes } from 'node:crypto';
 import {
   cleanSize,
   codeFromSearch,
+  effectiveStyleStatus,
   expandRange,
+  imageKeyOf,
   normalizeArabic,
   reconcileSizes,
   translationStatusOf,
@@ -15,6 +17,7 @@ import {
   type ProductDraft,
   type SizeState,
   type SizeSystemDef,
+  type StyleStatus,
 } from '@newlook/core';
 import { and, asc, eq, gt, gte, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { Db } from './client';
@@ -119,6 +122,10 @@ export type AuditAction =
   | 'image.add'
   | 'image.reorder'
   | 'image.delete'
+  | 'image.original'
+  | 'image.restyle'
+  // A styling result, written by the worker (ai.ts, actor null).
+  | 'image.styled'
   | 'walkin.log'
   | 'walkin.undo'
   | 'settings.update'
@@ -223,7 +230,9 @@ async function insertImages(
   tx: Tx,
   variantId: string,
   ups: (Pick<typeof uploads.$inferSelect, 'id' | 'originalKey' | 'publicKey'> &
-    Partial<Pick<typeof uploads.$inferSelect, 'styledKey' | 'styleStatus' | 'colorDelta' | 'stylePendingAt'>>)[],
+    Partial<
+      Pick<typeof uploads.$inferSelect, 'styledKey' | 'styleStatus' | 'colorDelta' | 'stylePendingAt'>
+    >)[],
   from: number,
 ) {
   if (ups.length === 0) return;
@@ -268,7 +277,44 @@ export type AdminProductRow = {
   variants: { id: string; nameAr: string; hex: string; sizes: SizeState[] }[];
 };
 
-export type AdminImage = { id: string; publicKey: string | null; position: number };
+/**
+ * A photo on the edit screen. `publicKey` is the photo the site shows (imageKeyOf), and
+ * `styleStatus` the one to show (effectiveStyleStatus: a PENDING past its limit is FAILED).
+ */
+export type AdminImage = {
+  id: string;
+  publicKey: string | null;
+  position: number;
+  styleStatus: StyleStatus;
+  useOriginal: boolean;
+  colorDelta: number | null;
+};
+
+/** As liveVariants reads a photo: the stored status and keys, before the two rules above. */
+type ImageRow = {
+  id: string;
+  position: number;
+  processedKey: string | null;
+  styledKey: string | null;
+  styleStatus: StyleStatus;
+  stylePendingAt: string | null;
+  useOriginal: boolean;
+  colorDelta: number | null;
+};
+
+function adminImage(i: ImageRow, now: Date): AdminImage {
+  return {
+    id: i.id,
+    position: i.position,
+    publicKey: imageKeyOf(i),
+    styleStatus: effectiveStyleStatus(
+      { styleStatus: i.styleStatus, stylePendingAt: i.stylePendingAt ? new Date(i.stylePendingAt) : null },
+      now,
+    ),
+    useOriginal: i.useOriginal,
+    colorDelta: i.colorDelta,
+  };
+}
 
 export type AdminProduct = {
   id: string;
@@ -324,18 +370,22 @@ type VariantRow = {
 /** Live colours of these products, in position order, with sizes and photos (one query). */
 async function liveVariants(db: Db, productIds: string[]): Promise<VariantRow[]> {
   if (productIds.length === 0) return [];
-  const { rows } = await db.execute<VariantRow>(sql`
+  const { rows } = await db.execute<Omit<VariantRow, 'images'> & { images: ImageRow[] }>(sql`
     SELECT v.id, v.product_id AS "productId", v.color_name_ar AS "nameAr", v.color_name_en AS "nameEn",
            v.color_hex AS hex,
            coalesce((SELECT json_agg(json_build_object('size', s.size, 'available', s.available))
                      FROM variant_sizes s WHERE s.variant_id = v.id), '[]'::json) AS sizes,
-           coalesce((SELECT json_agg(json_build_object('id', i.id, 'publicKey', i.processed_key, 'position', i.position)
+           coalesce((SELECT json_agg(json_build_object('id', i.id, 'position', i.position,
+                                       'processedKey', i.processed_key, 'styledKey', i.styled_key,
+                                       'styleStatus', i.style_status, 'stylePendingAt', i.style_pending_at,
+                                       'useOriginal', i.use_original, 'colorDelta', i.color_delta)
                                      ORDER BY i.position, i.created_at)
                      FROM product_images i WHERE i.variant_id = v.id AND i.deleted_at IS NULL), '[]'::json) AS images
     FROM variants v
     WHERE v.product_id = ANY(${`{${productIds.join(',')}}`}::uuid[]) AND v.deleted_at IS NULL
     ORDER BY v.product_id, v.position, v.id`);
-  return rows;
+  const now = new Date();
+  return rows.map((v) => ({ ...v, images: v.images.map((i) => adminImage(i, now)) }));
 }
 
 /** The products screen: newest first, searched by name or code. Two queries, whatever the count. */
@@ -819,6 +869,69 @@ export async function deleteImage(db: Db, actor: Actor, imageId: string): Promis
       variantId: img.variantId,
       imageId,
       originalKey: img.originalKey,
+    });
+    return { code };
+  });
+}
+
+/** A live photo with its product's code, the product row locked; NotFoundError otherwise. */
+async function imageForUpdate(tx: Tx, imageId: string) {
+  if (!isUuid(imageId)) throw new NotFoundError('photo', imageId);
+  const [img] = await tx
+    .select()
+    .from(productImages)
+    .where(and(eq(productImages.id, imageId), isNull(productImages.deletedAt)));
+  if (!img) throw new NotFoundError('photo', imageId);
+  const { code } = await variantForUpdate(tx, img.variantId);
+  return { img, code };
+}
+
+/**
+ * "استخدم الأصلية" (StateBadImage, P6): with `true` the site keeps this photo's clean copy, even if
+ * a styled one lands later (imageKeyOf). The caller refreshes the site with the code.
+ */
+export async function setUseOriginal(
+  db: Db,
+  actor: Actor,
+  imageId: string,
+  value: boolean,
+): Promise<{ code: string }> {
+  return db.transaction(async (tx) => {
+    const { img, code } = await imageForUpdate(tx, imageId);
+    if (img.useOriginal === value) return { code };
+    await tx.update(productImages).set({ useOriginal: value }).where(eq(productImages.id, imageId));
+    await audit(tx, actor, 'image.original', 'product', code, {
+      variantId: img.variantId,
+      imageId,
+      useOriginal: value,
+    });
+    return { code };
+  });
+}
+
+/**
+ * "جرّب المعالجة تاني", and "جرّب تاني" on a photo whose styling failed (P6): the photo is PENDING
+ * again, with its clock started as setStyleResult starts it, so the worker's next result lands and
+ * a dead worker still ends as FAILED. Asking for the cleaned photo again lets go of a kept original.
+ * The caller queues STYLE for `{ imageId }` after this (lib/admin/ai.ts, restyle).
+ */
+export async function retryStyle(db: Db, actor: Actor, imageId: string): Promise<{ code: string }> {
+  return db.transaction(async (tx) => {
+    const { img, code } = await imageForUpdate(tx, imageId);
+    await tx
+      .update(productImages)
+      .set({
+        styleStatus: 'PENDING',
+        styledKey: null,
+        colorDelta: null,
+        stylePendingAt: sql`now()`,
+        useOriginal: false,
+      })
+      .where(eq(productImages.id, imageId));
+    await audit(tx, actor, 'image.restyle', 'product', code, {
+      variantId: img.variantId,
+      imageId,
+      from: img.styleStatus,
     });
     return { code };
   });

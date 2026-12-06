@@ -1,6 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { copy } from '@/lib/admin/copy';
+import { photoTag } from '@/lib/admin/styled';
+import { CheckIcon } from './icons';
 import type { Photo } from './usePhotoUploads';
 import styles from './add.module.css';
 
@@ -9,6 +12,10 @@ type Props = {
   onRetry: (key: string) => void;
   onRemove: (key: string) => void;
   onMove: (key: string, to: number) => void;
+  /** The edit screen's photos (P6): "جرّب تاني" on a photo whose styling failed. */
+  onRestyle?: (key: string) => void;
+  /** The edit screen's photos (P6): StateBadImage for a photo whose colour moved. */
+  badImageHref?: (key: string) => string;
 };
 
 type Step = 'earlier' | 'later' | 'cover';
@@ -18,7 +25,7 @@ type Step = 'earlier' | 'later' | 'cover';
  * cover), ↓ (one step away) and, unless it is the cover, "خليها الغلاف" (NLK-70: buttons, not a
  * drag, so a finger can move a photo across rows; Ibrahim, 2026-12-06).
  */
-export function PhotoGrid({ photos, onRetry, onRemove, onMove }: Props) {
+export function PhotoGrid({ photos, onRetry, onRemove, onMove, onRestyle, badImageHref }: Props) {
   const move = (key: string, to: number, step: Step) => {
     onMove(key, to);
     // Keep the focus on the photo that moved: on the same button, or the other arrow once that
@@ -54,6 +61,7 @@ export function PhotoGrid({ photos, onRetry, onRemove, onMove }: Props) {
               {i === 0 && p.status === 'done' ? (
                 <span className={styles.coverBadge}>{copy.add.cover}</span>
               ) : null}
+              {p.status === 'done' ? <StyleTag photo={p} /> : null}
               {p.status !== 'uploading' ? (
                 <button
                   type="button"
@@ -115,11 +123,34 @@ export function PhotoGrid({ photos, onRetry, onRemove, onMove }: Props) {
                     {copy.photo.makeCover}
                   </button>
                 ) : null}
+                {/* After ↑ ↓ and "خليها الغلاف", so they stay where they are (NLK-70). */}
+                {onRestyle && p.styleStatus === 'FAILED' ? (
+                  <button type="button" className={styles.retry} onClick={() => onRestyle(p.key)}>
+                    {copy.photo.retry}
+                  </button>
+                ) : null}
+                {badImageHref && p.styleStatus === 'COLOR_CHANGED' && !p.useOriginal ? (
+                  <Link href={badImageHref(p.key)} className={styles.badLink}>
+                    {copy.styled.badTitle}
+                  </Link>
+                ) : null}
               </>
             ) : null}
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** "اتنضّفت" / "صورة أصلية" / "بتتنضّف…" on the photo itself (AdminAddPhotos, P6). */
+function StyleTag({ photo }: { photo: Photo }) {
+  const tag = photoTag(photo);
+  if (!tag) return null;
+  return (
+    <span className={tag === 'cleaned' ? `${styles.styleTag} ${styles.styleTagCleaned}` : styles.styleTag}>
+      {tag === 'cleaned' ? <CheckIcon /> : null}
+      {copy.styled.tag[tag]}
+    </span>
   );
 }

@@ -9,6 +9,7 @@ import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { AI_QUEUE, jobOptionsFor, type AiQueueData } from '@newlook/core/ai';
 import { uploads, type Db } from '@newlook/db';
+import { retryStyle, type Actor } from '@newlook/db/admin';
 import { createJob, failJob, setStyleResult } from '@newlook/db/ai';
 import { getRedis } from '@/lib/server/clients';
 
@@ -95,6 +96,29 @@ export async function queueStyling(db: Db, uploadId: string, add: Enqueue = enqu
     console.error('queueStyling: could not reset the photo', e);
   }
   return false;
+}
+
+/**
+ * "جرّب المعالجة تاني" on StateBadImage, and "جرّب تاني" on a photo whose styling failed: the same
+ * path as queueStyling, for a product photo. retryStyle marks it PENDING (audited, as the person),
+ * then STYLE is queued for it. If the queue is down the photo goes back to FAILED (unless a result
+ * already landed), so it shows its "جرّب تاني" again instead of waiting for a job that never runs.
+ * Throws what retryStyle throws (an unknown or deleted photo).
+ */
+export async function restyle(
+  db: Db,
+  actor: Actor,
+  imageId: string,
+  add: Enqueue = enqueue,
+): Promise<{ code: string; queued: boolean }> {
+  const { code } = await retryStyle(db, actor, imageId);
+  if (await add({ kind: 'STYLE', target: { imageId } })) return { code, queued: true };
+  try {
+    await setStyleResult(db, { imageId }, { status: 'FAILED' });
+  } catch (e) {
+    console.error('restyle: could not reset the photo', e);
+  }
+  return { code, queued: false };
 }
 
 /**

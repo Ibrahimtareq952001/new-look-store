@@ -2,7 +2,13 @@
  * AI jobs and styled photos (P6). A job is a slow call the phone starts and polls; a style
  * result is written by the worker, possibly after the photo was already published.
  */
-import { STYLE_PENDING_LIMIT_MS, type AiJobKind, type AiJobSubject, type StyleStatus } from '@newlook/core';
+import {
+  effectiveStyleStatus,
+  STYLE_PENDING_LIMIT_MS,
+  type AiJobKind,
+  type AiJobSubject,
+  type StyleStatus,
+} from '@newlook/core';
 import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { Db } from './client';
 import { isListedCode } from './catalog';
@@ -127,6 +133,24 @@ export async function setStyleResult(
   });
 
   return { code: changed && (await isListedCode(db, changed)) ? changed : null };
+}
+
+/**
+ * The add form's photo tags: the styling status to show for each of the person's own uploads among
+ * `ids` (a PENDING past its limit is FAILED). Another person's upload, or one a save consumed, is left out.
+ */
+export async function uploadStyles(
+  db: Db,
+  userId: string,
+  ids: string[],
+  now: Date,
+): Promise<{ id: string; styleStatus: StyleStatus }[]> {
+  if (ids.length === 0) return [];
+  const rows = await db
+    .select({ id: uploads.id, styleStatus: uploads.styleStatus, stylePendingAt: uploads.stylePendingAt })
+    .from(uploads)
+    .where(and(inArray(uploads.id, ids), eq(uploads.userId, userId)));
+  return rows.map((r) => ({ id: r.id, styleStatus: effectiveStyleStatus(r, now) }));
 }
 
 /**

@@ -12,6 +12,7 @@ import { PhotoGrid } from './PhotoGrid';
 import { CameraIcon } from './PhotoStep';
 import { useToast } from './Toast';
 import { PHOTO_ACCEPT, usePhotoUploads } from './usePhotoUploads';
+import { useUploadStyles } from './useUploadStyles';
 import { useSuggestions } from './useSuggestions';
 import styles from './add.module.css';
 import { newSaveKey } from '@/lib/admin/save-key';
@@ -35,6 +36,7 @@ export function AddColour({ code, name, existing, sizes }: Props) {
   const router = useRouter();
   const toast = useToast();
   const uploads = usePhotoUploads();
+  const shownPhotos = useUploadStyles(uploads.photos); // with their cleaning tags (P6)
   const [state, setState] = useState<ColourState>({
     colour: { nameAr: '', nameEn: '', hex: '' },
     suggested: false,
@@ -137,7 +139,7 @@ export function AddColour({ code, name, existing, sizes }: Props) {
           <p className={styles.blockTitle}>{copy.addColour.photos}</p>
           {uploads.photos.length > 0 ? (
             <PhotoGrid
-              photos={uploads.photos}
+              photos={shownPhotos}
               onRetry={uploads.retry}
               onRemove={uploads.remove}
               onMove={uploads.move}

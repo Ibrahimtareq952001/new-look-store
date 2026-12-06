@@ -63,3 +63,22 @@ export const RetryIcon = () => (
     <path d="M20 11a8.1 8.1 0 0 0-15.5-2m-.5-4v4h4M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" />
   </svg>
 );
+
+/** AdminAddPhotos' "اتنضّفت" (P6). */
+export const CheckIcon = () => (
+  <svg width={16} height={16} {...base} strokeWidth={2.4}>
+    <path d="m5 12 5 5L20 7" />
+  </svg>
+);
+
+/** StateBadImage's title (P6): a photo with a warning mark. */
+export const BadImageIcon = () => (
+  <svg width={22} height={22} {...base} strokeWidth={1.5} stroke="var(--color-crimson-dark)">
+    <path d="M15 8h.01" />
+    <path d="M15 21h-9a3 3 0 0 1-3-3v-12a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v6" />
+    <path d="M3 16l5-5c.928-.893 2.072-.893 3 0l4 4" />
+    <path d="M14 14l1-1c.665-.64 1.44-.821 2.167-.545" />
+    <path d="M19 16v3" />
+    <path d="M19 22v.01" />
+  </svg>
+);

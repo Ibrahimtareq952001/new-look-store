@@ -2,13 +2,15 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import type { StyleStatus } from '@newlook/core/ai';
 import { copy } from '@/lib/admin/copy';
 import {
   addImagesAction,
   deleteImageAction,
   deleteVariantAction,
   reorderImagesAction,
+  restyleAction,
   type EditResult,
 } from '@/app/admin/(app)/products/[code]/actions';
 import { useConfirm } from './ConfirmDialog';
@@ -23,11 +25,23 @@ export type EditColour = {
   nameAr: string;
   nameEn: string | null;
   hex: string;
-  images: { id: string; previewUrl: string }[];
+  /** Each photo with its styling (P6): the status to show, and whether the clean copy was kept. */
+  images: { id: string; previewUrl: string; styleStatus: StyleStatus; useOriginal: boolean }[];
 };
+
+/** How often the edit screen reads itself again while a photo is being cleaned (preflight A22). */
+const POLL_MS = 2_000;
 
 /** "الألوان والصور" on the edit screen: each colour with its photos, then "+ لون جديد". */
 export function ColoursSection({ code, colours }: { code: string; colours: EditColour[] }) {
+  const router = useRouter();
+  // While a photo shows "بتتنضّف…", the screen is read again every 2 s, so its tag changes by itself.
+  const cleaning = colours.some((c) => c.images.some((i) => i.styleStatus === 'PENDING'));
+  useEffect(() => {
+    if (!cleaning) return;
+    const timer = setInterval(() => router.refresh(), POLL_MS);
+    return () => clearInterval(timer);
+  }, [cleaning, router]);
   return (
     <section className={styles.colours} aria-labelledby="colours-title">
       <div className={styles.coloursHead}>
@@ -39,7 +53,7 @@ export function ColoursSection({ code, colours }: { code: string; colours: EditC
         </Link>
       </div>
       {colours.map((c) => (
-        <ColourCard key={c.id} colour={c} canDelete={colours.length > 1} />
+        <ColourCard key={c.id} code={code} colour={c} canDelete={colours.length > 1} />
       ))}
     </section>
   );
@@ -64,7 +78,15 @@ function useAnswer() {
   };
 }
 
-function ColourCard({ colour: c, canDelete }: { colour: EditColour; canDelete: boolean }) {
+function ColourCard({
+  code,
+  colour: c,
+  canDelete,
+}: {
+  code: string;
+  colour: EditColour;
+  canDelete: boolean;
+}) {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
@@ -93,6 +115,8 @@ function ColourCard({ colour: c, canDelete }: { colour: EditColour; canDelete: b
       progress: 1,
       id: i.id,
       previewUrl: i.previewUrl,
+      styleStatus: i.styleStatus,
+      useOriginal: i.useOriginal,
     })),
     ...uploads.photos,
   ];
@@ -122,6 +146,11 @@ function ColourCard({ colour: c, canDelete }: { colour: EditColour; canDelete: b
     }
   };
 
+  /** "جرّب تاني" on a photo whose styling failed: it shows "بتتنضّف…" once the answer is in. */
+  const restyle = async (key: string) => {
+    if (await answer(() => restyleAction(key))) router.refresh();
+  };
+
   const deleteColour = async () => {
     if (!(await confirm(copy.edit.deleteColourConfirm(c.nameAr)))) return;
     if (await answer(() => deleteVariantAction(c.id))) {
@@ -142,7 +171,14 @@ function ColourCard({ colour: c, canDelete }: { colour: EditColour; canDelete: b
         {c.nameAr}
       </h3>
       {photos.length > 0 ? (
-        <PhotoGrid photos={photos} onRetry={uploads.retry} onRemove={(k) => void remove(k)} onMove={move} />
+        <PhotoGrid
+          photos={photos}
+          onRetry={uploads.retry}
+          onRemove={(k) => void remove(k)}
+          onMove={move}
+          onRestyle={(k) => void restyle(k)}
+          badImageHref={(k) => `/admin/products/${encodeURIComponent(code)}/photos/${k}`}
+        />
       ) : null}
       {uploads.limitHit ? (
         <p className={styles.fieldError} role="alert">

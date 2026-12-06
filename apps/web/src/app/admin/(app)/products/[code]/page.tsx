@@ -27,7 +27,12 @@ export default async function EditProductPage({ params }: PageProps<'/admin/prod
           nameAr: v.nameAr,
           nameEn: v.nameEn,
           hex: v.hex,
-          images: v.images.map((i) => ({ id: i.id, previewUrl: i.publicKey ? mediaUrl(i.publicKey) : '' })),
+          images: v.images.map((i) => ({
+            id: i.id,
+            previewUrl: i.publicKey ? mediaUrl(i.publicKey) : '',
+            styleStatus: i.styleStatus,
+            useOriginal: i.useOriginal,
+          })),
         })),
       }}
       types={types}

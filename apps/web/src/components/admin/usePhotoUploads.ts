@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { StyleStatus } from '@newlook/core/ai';
 
 /** A photo on the add screen: uploading (with progress), done (stored), or failed (why). */
 export type Photo = {
@@ -10,6 +11,10 @@ export type Photo = {
   id?: string;
   previewUrl?: string;
   error?: 'tooBig' | 'type' | 'failed';
+  /** Its styling, the status to show (P6); unset until known. Shown, never saved in a draft. */
+  styleStatus?: StyleStatus;
+  /** The family kept the clean copy ("استخدم الأصلية"). */
+  useOriginal?: boolean;
 };
 
 /** What the file pickers offer: iPhones send HEIC, sometimes with no type at all. */

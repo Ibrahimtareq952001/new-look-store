@@ -2,7 +2,7 @@
  * Direct database access for the admin specs: each spec puts back what it changes in afterAll,
  * so a test that stops halfway does not leave the demo data changed for the next run.
  */
-import { and, asc, eq, inArray, like } from 'drizzle-orm';
+import { and, asc, eq, inArray, like, or } from 'drizzle-orm';
 import {
   createDb,
   productImages,
@@ -90,18 +90,20 @@ export function originalKeysOf(code: string, colourAr: string) {
 }
 
 /**
- * The file names a photo (known by its clean copy's file name, as the admin shows it) can have on
- * the site: the clean copy, and the styled copy once the worker made one (P6). Read it after the
- * site visit: a styled key appears at most once and never goes back.
+ * The file names a photo can have on the site: its clean copy, and its styled copy once the worker
+ * made one (P6). The photo is known by the file the admin shows, which is the one the site shows
+ * (imageKeyOf): either of the two. Read it after the site visit: a styled key appears at most once.
  */
-export function siteNamesOf(cleanFile: string) {
+export function siteNamesOf(file: string) {
   return withDb(async (db) => {
     const [row] = await db
-      .select({ styledKey: productImages.styledKey })
+      .select({ processedKey: productImages.processedKey, styledKey: productImages.styledKey })
       .from(productImages)
-      .where(eq(productImages.processedKey, `products/${cleanFile}`));
-    if (!row) throw new Error(`no photo products/${cleanFile}`);
-    return [cleanFile, ...(row.styledKey ? [row.styledKey.split('/').pop()!] : [])];
+      .where(
+        or(eq(productImages.processedKey, `products/${file}`), eq(productImages.styledKey, `styled/${file}`)),
+      );
+    if (!row) throw new Error(`no photo with the file ${file}`);
+    return [row.processedKey, row.styledKey].flatMap((k) => (k ? [k.split('/').pop()!] : []));
   });
 }
 

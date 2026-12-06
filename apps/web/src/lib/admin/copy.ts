@@ -266,6 +266,24 @@ export const copy = {
     englishLater: 'الترجمة الإنجليزي هتتعمل لما الاقتراحات ترجع تشتغل، أو اكتبها بإيدك من "الترجمة".', // :106
   },
 
+  /** Cleaned photos (P6): the (AI, P6) lines of p2-admin-copy.md, at the line given. */
+  styled: {
+    /** :36, on each photo (lib/admin/styled.ts, photoTag). */
+    tag: { cleaned: 'اتنضّفت', original: 'صورة أصلية', cleaning: 'بتتنضّف…' },
+    /** StateBadImage's header sub-line, :111: "الصور · اللون أبيض". */
+    badSub: (colour: string) => `الصور · اللون ${colour}`,
+    badTitle: 'لون القطعة اتغيّر بعد المعالجة', // :112
+    // :112 without its example sentence (_القميص الأبيض طلع مايل للرمادي._): which way the colour
+    // moved can't be worked out (preflight B9); a candidate line waits for Ibrahim in the plan's New copy.
+    badBody: 'استخدم الصورة الأصلية، أو جرّب المعالجة تاني.',
+    original: 'الأصلية', // :113
+    originalHint: 'خلفية المحل، بس اللون صح', // :113
+    useOriginal: 'استخدم الأصلية', // :114
+    restyle: 'جرّب المعالجة تاني', // :114
+    delete: 'امسح الصورة دي', // :114
+    note: 'الصورة الأصلية بتتحفظ دايمًا ومابتتمسحش. النظام بيقارن لون القطعة قبل وبعد، ولو الفرق كبير بيظهر التنبيه ده.', // :115
+  },
+
   confirm: {
     yes: 'امسح',
     no: 'لأ',
