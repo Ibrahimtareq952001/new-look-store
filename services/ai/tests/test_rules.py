@@ -311,3 +311,42 @@ def test_inflected_forbidden_forms_drop_the_field(field: str, text: str) -> None
 
 def test_lowercase_le_is_not_currency() -> None:
     assert clean(nameEn="Le Marais shirt").nameEn == "Le Marais shirt"
+
+
+# The Egyptian sale and price words (Ibrahim, 2026-12-06): one case per word, each nulling its field.
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("descriptionAr", "تنزيلات الشتا"),
+        ("descriptionAr", "قميص أوفر"),
+        ("descriptionAr", "قميص اقتصادي"),
+        ("descriptionAr", "تاخده ببلاش"),
+        ("descriptionAr", "شحن مجاني"),
+        ("descriptionAr", "الشحن مجانًا"),
+        ("descriptionAr", "الشحن مجانا"),
+        ("descriptionAr", "القميص ده لقطة"),
+        ("nameAr", "قميص اقتصادي"),
+        ("descriptionEn", "An affordable shirt"),
+        ("descriptionEn", "A budget shirt"),
+        ("descriptionEn", "An inexpensive shirt"),
+        ("descriptionEn", "Clearance shirt"),
+        ("descriptionEn", "Promo shirt"),
+        ("descriptionEn", "On promotion"),
+        ("descriptionEn", "Free shipping"),
+        ("nameEn", "Wrinkle-free shirt"),
+        ("nameEn", "Promos"),
+    ],
+)
+def test_sale_and_price_words_drop_the_field(field: str, text: str) -> None:
+    assert getattr(clean(**{field: text}), field) is None
+
+
+def test_sale_and_price_words_are_in_the_list() -> None:
+    assert {"تنزيلات", "أوفر", "اقتصادي", "ببلاش", "مجاني", "مجانًا", "لقطة"} <= set(FORBIDDEN_WORDS)
+    assert {"affordable", "budget", "inexpensive", "clearance", "promo", "promotion", "free"} <= set(
+        FORBIDDEN_WORDS
+    )
+
+
+def test_oversize_is_a_cut_not_a_price() -> None:
+    assert clean(descriptionAr="تيشيرت أوفر سايز").descriptionAr == "تيشيرت أوفر سايز"

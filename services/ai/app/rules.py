@@ -10,11 +10,15 @@ FORBIDDEN_WORDS_AR = (
     # inflected and sibling forms
     "خصومات", "خصمه", "رخيصة", "أرخص", "أسعار", "سعره", "سعرها", "سعرك", "جنيهات", "جنيها",
     "هديتك", "هديته", "هديتي", "أوكازيونات",
+    # the Egyptian sale and price words (Ibrahim, 2026-12-06), and two sibling forms
+    "تنزيلات", "أوفر", "اقتصادي", "ببلاش", "مجاني", "مجانًا", "لقطة", "مجانية", "اقتصادية",
 )  # fmt: skip
 FORBIDDEN_WORDS_EN = (
     "sale", "discount", "discounted", "discounting", "offer", "offered", "offering", "deal",
     "cheap", "cheaper", "cheapest", "cheaply", "gift", "price", "priced", "pricing", "bargain",
     "EGP",
+    # Ibrahim, 2026-12-06: "free" also catches "wrinkle-free" and "free size"; that is his call.
+    "affordable", "budget", "inexpensive", "clearance", "promo", "promotion", "free",
 )  # fmt: skip
 FORBIDDEN_CURRENCY_EN = ("LE", "L.E")  # upper case only: "le" is an ordinary string
 FORBIDDEN_WORDS = FORBIDDEN_WORDS_AR + FORBIDDEN_WORDS_EN + FORBIDDEN_CURRENCY_EN
@@ -72,15 +76,20 @@ def _normalise(word: str) -> str:
 _AR_FORBIDDEN = {_normalise(w) for w in FORBIDDEN_WORDS_AR}
 # "بعرض" is a width ("50 cm wide"), so the ب prefix does not make "offer" out of it.
 _NO_BA_PREFIX = {"عرض"}
+# "أوفر سايز" is a cut (oversized), not "cheaper": أوفر followed by سايز is kept.
+_KEPT_BEFORE = {"اوفر": "سايز"}
 
 
 def _has_forbidden_arabic(text: str) -> bool:
-    for token in _ARABIC_WORD.findall(_normalise(text)):
+    tokens = _ARABIC_WORD.findall(_normalise(text))
+    for n, token in enumerate(tokens):
         for i in range(len(token)):
             stem, prefix = token[i:], token[:i]
             if stem not in _AR_FORBIDDEN or not _PREFIX.fullmatch(prefix):
                 continue
             if stem in _NO_BA_PREFIX and "ب" in prefix:
+                continue
+            if stem in _KEPT_BEFORE and tokens[n + 1 : n + 2] == [_KEPT_BEFORE[stem]]:
                 continue
             return True
     return False
