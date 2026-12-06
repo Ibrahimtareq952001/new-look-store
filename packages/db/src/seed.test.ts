@@ -1,6 +1,6 @@
 import { eq, count } from 'drizzle-orm';
 import { createTestDb, type TestDb } from './test-utils';
-import { seed, type SeedEnv } from './seed';
+import { seed, SHOP_MAPS_URL, type SeedEnv } from './seed';
 import { productTypes, sizeSystems, shopSettings, users } from './schema';
 
 const env: SeedEnv = {
@@ -59,4 +59,17 @@ test('running it again duplicates nothing and keeps admin edits (Review Focus 3)
   expect(await counts()).toEqual({ systems: 2, types: 10, settings: 1, users: 1 });
   expect((await t.db.query.shopSettings.findFirst())?.whatsappNumber).toBe('201000000000');
   expect((await t.db.query.users.findFirst())?.passwordHash).toBe('changed-in-admin');
+});
+
+test("seeds the shop's maps link (NLK-21)", async () => {
+  expect(SHOP_MAPS_URL).toBe('https://maps.app.goo.gl/X6q1bvmFgfoCME1Q6');
+  await t.db.update(shopSettings).set({ mapsUrl: null });
+  await seed(t.db, env);
+  expect((await t.db.query.shopSettings.findFirst())?.mapsUrl).toBe(SHOP_MAPS_URL);
+});
+
+test('running it again keeps a maps link set in the admin', async () => {
+  await t.db.update(shopSettings).set({ mapsUrl: 'https://maps.app.goo.gl/SetInTheAdmin' });
+  await seed(t.db, env);
+  expect((await t.db.query.shopSettings.findFirst())?.mapsUrl).toBe('https://maps.app.goo.gl/SetInTheAdmin');
 });
