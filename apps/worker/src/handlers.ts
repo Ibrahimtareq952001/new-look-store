@@ -91,17 +91,21 @@ export function handleTranslate(deps: Deps, jobId: string): Promise<void> {
   });
 }
 
-/** The clean copy to style: an upload's public copy, or (after a save deleted the upload) the photo made from it. */
+/**
+ * The clean copy to style: an upload's public copy, or (after a save deleted the upload) the photo
+ * made from it. Null when there is nothing to style: the photo is gone, or its styling is no longer
+ * PENDING (it expired, the person kept the original, or a duplicate job finds the result already in).
+ */
 async function sourceKey(db: Db, target: StyleTarget): Promise<string | null> {
   if ('uploadId' in target) {
     const [u] = await db
-      .select({ key: uploads.publicKey })
+      .select({ key: uploads.publicKey, status: uploads.styleStatus })
       .from(uploads)
       .where(eq(uploads.id, target.uploadId));
-    if (u) return u.key;
+    if (u) return u.status === 'PENDING' ? u.key : null;
   }
   const [img] = await db
-    .select({ key: productImages.processedKey })
+    .select({ key: productImages.processedKey, status: productImages.styleStatus })
     .from(productImages)
     .where(
       and(
@@ -112,7 +116,7 @@ async function sourceKey(db: Db, target: StyleTarget): Promise<string | null> {
       ),
     )
     .limit(1);
-  return img?.key ?? null;
+  return img?.status === 'PENDING' ? img.key : null;
 }
 
 async function tellSite(deps: Deps, code: string): Promise<void> {
@@ -123,7 +127,13 @@ async function tellSite(deps: Deps, code: string): Promise<void> {
       body: JSON.stringify({ code }),
       signal: AbortSignal.timeout(10_000),
     });
-    if (!res.ok) log(deps, `site-changed answered ${res.status} for ${code}`);
+    if (res.status === 503)
+      // The token itself is never logged.
+      log(
+        deps,
+        `site-changed answered 503 for ${code}: the web refuses a placeholder INTERNAL_TOKEN in production; set the same real token in both`,
+      );
+    else if (!res.ok) log(deps, `site-changed answered ${res.status} for ${code}`);
   } catch (e) {
     // The result is saved; the site catches up when its cache expires. Do not redo the styling for this.
     log(deps, `site-changed failed for ${code}: ${e instanceof Error ? e.message : 'error'}`);
@@ -144,7 +154,7 @@ const rejectedKeyOf = (target: StyleTarget) =>
  */
 export async function handleStyle(deps: Deps, target: StyleTarget): Promise<void> {
   const key = await sourceKey(deps.db, target);
-  if (!key) return; // the photo is gone: nothing to do, and nothing to retry
+  if (!key) return; // gone or no longer PENDING: no AI call, no put, no result, nothing to retry
   const clean = await readPublic(deps, key);
   const r = await styleImage(deps, clean);
 

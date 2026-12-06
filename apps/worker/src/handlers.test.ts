@@ -334,6 +334,24 @@ describe('handleStyle', () => {
     expect(JSON.parse(site.seen[0]!.body.toString())).toEqual({ code });
   });
 
+  it('a 503 from site-changed logs one line naming the likely cause, never the token', async () => {
+    const u = await pendingUpload();
+    const { code } = await createProduct(t.db, editor, draft([u.id]), 'publish');
+    ai.handler = cutoutOk;
+    const logs: string[] = [];
+    site.handler = (_req, res) => json(res, 503, { error: 'unavailable' });
+    try {
+      await handleStyle({ ...deps, log: (m) => logs.push(m) }, { uploadId: u.id });
+    } finally {
+      site.handler = (_req, res) => json(res, 200, { ok: true });
+    }
+    putKeys.push((await imageOf(u.id)).styledKey!);
+    expect(logs).toEqual([
+      `site-changed answered 503 for ${code}: the web refuses a placeholder INTERNAL_TOKEN in production; set the same real token in both`,
+    ]);
+    expect(logs.join('\n')).not.toContain(INTERNAL_TOKEN);
+  });
+
   it('works by image id, and a hidden product does not ask the site', async () => {
     const u = await pendingUpload();
     await createProduct(t.db, editor, draft([u.id]), 'hidden');
@@ -491,6 +509,44 @@ describe('handleStyle', () => {
     await handleStyle(deps, { uploadId: u.id });
     await handleStyle(deps, { imageId: img.id });
     expect(ai.seen).toHaveLength(0);
+  });
+
+  it('a target that is no longer PENDING is skipped: no AI call, no put, no result', async () => {
+    // Expired (FAILED), kept as the original after a colour change (COLOR_CHANGED), a duplicate job
+    // after the result landed (READY), or reset (NONE): the styling is no longer wanted.
+    ai.handler = cutoutOk;
+    const spy = vi.spyOn(s3, 'send');
+    try {
+      for (const status of ['FAILED', 'COLOR_CHANGED', 'READY', 'NONE'] as const) {
+        const styledKey = status === 'READY' ? `${run}/styled-before.webp` : null;
+        const up = await pendingUpload();
+        await t.db.update(uploads).set({ styleStatus: status, styledKey }).where(eq(uploads.id, up.id));
+        await handleStyle(deps, { uploadId: up.id });
+        expect(await uploadRow(up.id)).toMatchObject({ styleStatus: status, styledKey });
+
+        const im = await pendingUpload();
+        await createProduct(t.db, editor, draft([im.id]), 'publish');
+        const img = await imageOf(im.id);
+        await t.db
+          .update(productImages)
+          .set({ styleStatus: status, styledKey, useOriginal: status === 'COLOR_CHANGED' })
+          .where(eq(productImages.id, img.id));
+        await handleStyle(deps, { imageId: img.id });
+        await handleStyle(deps, { uploadId: im.id }); // the upload is gone: its photo is the target
+        expect(await imageOf(im.id)).toMatchObject({ styleStatus: status, styledKey });
+      }
+      // The only puts are this test's own clean copies, under `${run}/`.
+      const handlerPuts = spy.mock.calls
+        .map(([c]) => c)
+        .filter((c) => c instanceof PutObjectCommand)
+        .map((c) => (c as PutObjectCommand).input.Key)
+        .filter((k) => !k?.startsWith(`${run}/`));
+      expect(handlerPuts).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(ai.seen).toHaveLength(0);
+    expect(site.seen).toHaveLength(0);
   });
 
   it('the AI being down throws, so the queue retries', async () => {
