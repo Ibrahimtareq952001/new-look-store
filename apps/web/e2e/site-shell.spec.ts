@@ -3,6 +3,12 @@ import { serverSays } from './helpers';
 import { SECURITY_HEADERS } from '../src/lib/server/security-headers';
 
 test.describe('site shell', () => {
+  test('the health check answers ok on the e2e server', async ({ page }) => {
+    const r = await page.request.get('/api/health');
+    expect(r.status()).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, checks: { db: 'ok', redis: 'ok', s3: 'ok' } });
+  });
+
   test('the menu opens, lists the pages and occasions, and closes on Escape', async ({ page }) => {
     await page.goto('/');
     const button = page.getByRole('button', { name: 'القائمة' });
