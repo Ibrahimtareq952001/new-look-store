@@ -95,14 +95,16 @@ export default defineConfig({
       url: `http://localhost:${PORT}/admin/login`,
       // A production build on localhost: allow the local SITE_URL / S3_PUBLIC_URL (instrumentation.ts).
       env: { ALLOW_LOCAL_URLS: 'true', ...AI_ENV },
-      reuseExistingServer: !CI,
+      // Never reused, locally too: a server already on this port (from main, the other checkout or
+      // a crashed older run) may serve newlook, and the specs would write to it (NLK-96).
+      reuseExistingServer: false,
       timeout: 120_000,
     },
     {
       command: `pnpm start --hostname localhost --port ${PUBLIC_PORT}`,
       url: `http://localhost:${PUBLIC_PORT}/admin/login`,
       env: { SITE_PUBLIC: 'true', ALLOW_LOCAL_URLS: 'true', ...AI_ENV },
-      reuseExistingServer: !CI,
+      reuseExistingServer: false,
       timeout: 120_000,
     },
     // The AI service, faked (e2e/ai-stub.ts): no model runs in a test (P6).
@@ -110,6 +112,7 @@ export default defineConfig({
       command: 'pnpm exec tsx e2e/ai-stub.ts',
       url: `${E2E_AI_URL}/health`,
       env: { AI_TOKEN: E2E_AI_TOKEN, E2E_AI_PORT: String(E2E_AI_PORT) },
+      // The stub holds no data, so a running one may be reused.
       reuseExistingServer: !CI,
       timeout: 30_000,
     },
