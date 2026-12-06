@@ -1,5 +1,7 @@
 # Local and server infrastructure for New Look.
-# Dev:   docker compose up -d            (postgres, redis, seaweedfs)
+# Dev:   docker compose up -d            (postgres, redis, seaweedfs, ai, worker)
+#        Ollama runs natively on the Mac (decisions 2026-12-06); `ai` reaches it at host.docker.internal:11434.
+# Server: docker compose --profile server up -d   (adds ollama in Docker; P8)
 # Prod:  the `web` service and its Dockerfile come in P8 (hidden launch); until then
 #        the prod profile only has caddy, which proxies to web:3000.
 name: newlook
@@ -60,6 +62,60 @@ services:
       start_period: 90s
       start_interval: 2s
 
+  # The Python AI service: background removal (rembg) and suggestions/translation through an
+  # OpenAI-compatible provider (Ollama by default). Only the worker calls it.
+  ai:
+    build: services/ai
+    restart: unless-stopped
+    environment:
+      AI_TOKEN: ${AI_TOKEN:-}
+      AI_BASE_URL: ${AI_BASE_URL:-http://host.docker.internal:11434/v1}
+      AI_MODEL: ${AI_MODEL:-qwen2.5vl:7b}
+      AI_API_KEY: ${AI_API_KEY:-}
+      CUTOUT_MODEL: ${CUTOUT_MODEL:-birefnet-general-lite}
+      NODE_ENV: ${NODE_ENV:-}
+    extra_hosts: ['host.docker.internal:host-gateway']
+    ports: ['127.0.0.1:18080:8080']
+    volumes: [aimodels:/models]
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      # The first /cutout downloads the weights into the aimodels volume; /health does not wait for it.
+      start_period: 30s
+
+  # Takes photo-styling and suggestion jobs from the Redis queue and calls `ai`. Nothing in the
+  # shop waits for it: with it stopped, the add form and publishing work as in P5.
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      seaweedfs: { condition: service_healthy }
+      ai: { condition: service_healthy }
+    env_file: .env
+    extra_hosts: ['host.docker.internal:host-gateway']
+    environment:
+      # .env holds host addresses (localhost:15432 ...); inside the network the services have their own names.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-newlook}:${POSTGRES_PASSWORD:-newlook}@postgres:5432/${POSTGRES_DB:-newlook}
+      REDIS_URL: redis://redis:6379
+      S3_ENDPOINT: http://seaweedfs:8333
+      AI_SERVICE_URL: http://ai:8080
+      # The site runs on the host (pnpm dev, port 3000).
+      SITE_URL: http://host.docker.internal:3000
+
+  # Server only (P8): Ollama in Docker. On the Mac it runs natively, so this stays off.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [server]
+    restart: unless-stopped
+    ports: ['127.0.0.1:11434:11434']
+    volumes: [ollamadata:/root/.ollama]
+
   caddy:
     image: caddy:2-alpine
     profiles: [prod]
@@ -76,3 +132,5 @@ volumes:
   redisdata:
   s3data:
   caddydata:
+  aimodels:
+  ollamadata:

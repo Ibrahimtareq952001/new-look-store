@@ -6,5 +6,7 @@ COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY app ./app
 ENV PATH="/srv/.venv/bin:$PATH"
+# rembg keeps its model weights here; compose mounts the aimodels volume on it.
+ENV U2NET_HOME=/models
 EXPOSE 8080
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]
