@@ -12,5 +12,7 @@ RUN pnpm install --frozen-lockfile --filter @newlook/worker...
 COPY packages/core packages/core
 COPY packages/db packages/db
 COPY apps/worker apps/worker
+# style.ts reads the brand's background colour from brand/tokens.json (its only file).
+COPY brand/tokens.json brand/
 WORKDIR /repo/apps/worker
 CMD ["pnpm", "start"]

@@ -1,7 +1,8 @@
 # Local and server infrastructure for New Look.
-# Dev:   docker compose up -d            (postgres, redis, seaweedfs, ai, worker)
+# Dev:   docker compose up -d --wait               (postgres, redis, seaweedfs, as before P6)
+# AI:    docker compose --profile ai up -d --wait  (adds ai and worker; P6)
 #        Ollama runs natively on the Mac (decisions 2026-12-06); `ai` reaches it at host.docker.internal:11434.
-# Server: docker compose --profile server up -d   (adds ollama in Docker; P8)
+# Server: docker compose --profile server --profile ai up -d   (adds ollama in Docker; P8)
 # Prod:  the `web` service and its Dockerfile come in P8 (hidden launch); until then
 #        the prod profile only has caddy, which proxies to web:3000.
 name: newlook
@@ -66,6 +67,7 @@ services:
   # OpenAI-compatible provider (Ollama by default). Only the worker calls it.
   ai:
     build: services/ai
+    profiles: [ai]
     restart: unless-stopped
     environment:
       AI_TOKEN: ${AI_TOKEN:-}
@@ -97,6 +99,7 @@ services:
     build:
       context: .
       dockerfile: apps/worker/Dockerfile
+    profiles: [ai]
     restart: unless-stopped
     depends_on:
       postgres: { condition: service_healthy }
