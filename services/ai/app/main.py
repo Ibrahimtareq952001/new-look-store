@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.config import get_settings
+from app.cutout import router as cutout_router
 
 
 @asynccontextmanager
@@ -19,3 +20,6 @@ app = FastAPI(title="New Look AI", lifespan=lifespan)
 @app.get("/health")
 def health() -> dict[str, bool]:
     return {"ok": True}
+
+
+app.include_router(cutout_router)

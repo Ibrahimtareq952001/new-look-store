@@ -5,8 +5,9 @@ from fastapi.testclient import TestClient
 from app.auth import require_token
 from app.main import app
 
-# Tasks 2 and 3 add their real endpoints here once they exist.
 PROTECTED = ["/probe"]
+# Real routes on the real app; Task 3 adds /suggest and /translate here.
+REAL_PROTECTED = [("POST", "/cutout")]
 
 
 def _client() -> TestClient:
@@ -30,6 +31,15 @@ def test_health_is_open() -> None:
 )
 def test_endpoints_need_the_token(path: str, headers: dict[str, str]) -> None:
     assert _client().get(path, headers=headers).status_code == 401
+
+
+@pytest.mark.parametrize(("method", "path"), REAL_PROTECTED)
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"Authorization": "Bearer wrong"}, {"Authorization": "test-token"}],
+)
+def test_real_endpoints_need_the_token(method: str, path: str, headers: dict[str, str]) -> None:
+    assert TestClient(app).request(method, path, headers=headers).status_code == 401
 
 
 def test_right_token_passes() -> None:
