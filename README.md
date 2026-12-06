@@ -64,6 +64,28 @@ pnpm build && pnpm --filter @newlook/web test:e2e  # Playwright: mobile, a deskt
 
 Integration tests create a throwaway database per test file and drop it afterwards.
 
+## Backups
+
+`pnpm backup` makes one backup of the database and the photos, outside Docker. It only reads from the shop.
+
+- **What:** `pg_dump -Fc` of `newlook` (run inside the compose `postgres` service), row counts of every table, and a mirror of the `originals` and `public` buckets. Photos are downloaded only when missing or a different size, and are never deleted locally.
+- **Where:** `~/Backups/newlook` (override with `BACKUP_DIR`). One folder per day (`YYYY-MM-DD`, Cairo time) holding `newlook.dump` and `manifest.json`; photos live once in `objects/<bucket>/<key>`. A day folder without `manifest.json` is not a backup. The folder is private (mode 0700): the dump holds password hashes and sessions.
+- **Retention:** the last 14 days plus the oldest backup of each month.
+- **Disk:** it refuses to run with less than 2 GB free plus the size of the new photos.
+- **Check:** `pnpm backup:check` restores the newest backup into a scratch database `newlook_restore_check`, compares row and photo counts with the manifest, drops the scratch database, prints `OK` or the differences (non-zero exit).
+- **Daily at 03:00:** `pnpm backup:schedule` fills in the launchd template and prints the two commands to install it (it does not run them). Output goes to `<backup dir>/backup.log`. If Docker is not running, the run fails with "Docker isn't running" and writes nothing.
+
+Restore by hand:
+
+```bash
+docker compose exec -T postgres createdb -U newlook newlook_restored
+docker compose exec -T postgres pg_restore --no-owner --no-privileges -U newlook -d newlook_restored < ~/Backups/newlook/<day>/newlook.dump
+```
+
+Photos: upload each file in `objects/<bucket>/` back to the same bucket and key with the S3 API (for example `aws s3 sync objects/originals s3://originals --endpoint-url http://localhost:8333`).
+
+Copying `~/Backups/newlook` to an external disk or Time Machine is yours to set up: a backup on the same Mac does not survive losing the Mac.
+
 ## Common tasks
 
 | Task                                                    | Command                                     |
