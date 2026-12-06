@@ -403,14 +403,11 @@ export function ProductForm({
           <label className={styles.field}>
             <span className={styles.labelRow}>
               {copy.add.material}
-              {tag('materialAr')}
             </span>
             <input
               type="text"
               value={v.materialAr}
-              className={mark('materialAr')}
               onChange={(e) => onChange({ materialAr: e.target.value })}
-              {...describedBy(tagId('materialAr'))}
             />
           </label>
         </div>

@@ -25,7 +25,8 @@ if (!TOKEN) throw new Error('AI_TOKEN is not set');
 
 const SUGGEST_DELAY_MS = 1_500;
 /** "تجربة" in the name: the e2e teardown deletes any product published with it (global-setup.ts). */
-const SUGGESTION: Omit<Suggestion, 'typeKey' | 'occasions'> = {
+/** It still suggests a material, as an old service would: the app must never put it in the form. */
+const SUGGESTION: Omit<Suggestion, 'typeKey' | 'occasions'> & { materialAr: string; materialEn: string } = {
   nameAr: 'قميص تجربة مقترح',
   descriptionAr: 'قميص بياقة كلاسيك وكم طويل.',
   colorNameAr: 'سماوي',

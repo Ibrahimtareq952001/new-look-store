@@ -64,16 +64,18 @@ const suggestion: Suggestion = {
   typeKey: 'shirt',
   occasions: ['WORK'],
   colorNameAr: 'سماوي',
-  materialAr: 'قطن',
   nameEn: 'Oxford shirt',
   descriptionEn: 'A classic collar.',
-  materialEn: 'Cotton',
   colorNameEn: 'Sky blue',
 };
 
 describe('asSuggestion: only a well-formed result is used', () => {
   test('a stored suggestion passes as it is', () => {
     expect(asSuggestion(suggestion)).toEqual(suggestion);
+  });
+  test('a material in an old stored result is dropped', () => {
+    const old = { ...suggestion, materialAr: 'قطن', materialEn: 'Cotton' };
+    expect(asSuggestion(old)).toEqual(suggestion);
   });
   test('anything else is null', () => {
     expect(asSuggestion(null)).toBeNull();
@@ -143,10 +145,8 @@ describe('withSuggestion: only empty, untouched fields, each one tagged', () => 
         'typeKey',
         'occasions',
         'colorNameAr',
-        'materialAr',
         'nameEn',
         'descriptionEn',
-        'materialEn',
         'colorNameEn',
       ]),
     );

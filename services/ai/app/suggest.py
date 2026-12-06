@@ -28,15 +28,14 @@ Occasion = Literal["WORK", "WEDDINGS", "CASUAL", "WINTER"]
 
 SUGGEST_SYSTEM = """You help a small menswear shop in Egypt fill in a product form from photos.
 Answer only with JSON that matches the schema.
-- Arabic fields (nameAr, descriptionAr, colorNameAr, materialAr) use Arabic script only: no Latin letters.
-- English fields (nameEn, descriptionEn, colorNameEn, materialEn) use English only: no Arabic letters.
+- Arabic fields (nameAr, descriptionAr, colorNameAr) use Arabic script only: no Latin letters.
+- English fields (nameEn, descriptionEn, colorNameEn) use English only: no Arabic letters.
 - nameAr is a short shop-style name, like "قميص كلاسيك قطن".
 - descriptionAr is one or two plain sentences about what you can see.
 - typeKey is one of the keys you are given, or null.
 - occasions holds only the allowed occasions that clearly fit; an empty list if unsure.
 - Use null when you are not sure. Never guess.
-- Do not write brand names, prices, offers, discounts, sales or gift wording.
-- Name a material only if you can clearly see it; otherwise null."""
+- Do not write brand names, prices, offers, discounts, sales or gift wording."""
 
 TRANSLATE_SYSTEM = """You translate menswear product text from Arabic to plain English for a shop website.
 Answer only with JSON that matches the schema.
@@ -51,8 +50,8 @@ SUGGEST_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
     "required": [
-        "nameAr", "descriptionAr", "typeKey", "occasions", "colorNameAr", "materialAr",
-        "nameEn", "descriptionEn", "materialEn", "colorNameEn",
+        "nameAr", "descriptionAr", "typeKey", "occasions", "colorNameAr",
+        "nameEn", "descriptionEn", "colorNameEn",
     ],
     "properties": {
         "nameAr": _NULL_STR,
@@ -60,10 +59,8 @@ SUGGEST_SCHEMA: dict[str, Any] = {
         "typeKey": _NULL_STR,
         "occasions": {"type": "array", "items": {"type": "string"}},
         "colorNameAr": _NULL_STR,
-        "materialAr": _NULL_STR,
         "nameEn": _NULL_STR,
         "descriptionEn": _NULL_STR,
-        "materialEn": _NULL_STR,
         "colorNameEn": _NULL_STR,
     },
 }  # fmt: skip

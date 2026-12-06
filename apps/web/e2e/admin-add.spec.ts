@@ -219,10 +219,8 @@ const S = {
   nameAr: 'قميص تجربة مقترح',
   descriptionAr: 'قميص بياقة كلاسيك وكم طويل.',
   colourAr: 'سماوي',
-  materialAr: 'قطن',
   nameEn: 'Suggested test shirt',
   descriptionEn: 'A shirt with a classic collar and long sleeves.',
-  materialEn: 'Cotton',
   colourEn: 'Sky blue',
 };
 const PREPARING = 'بنجهّزلك الاسم والوصف…';
@@ -318,7 +316,8 @@ test.describe('suggestions from the photos', () => {
     await expect(description(page)).toHaveValue(S.descriptionAr);
     await expect(type(page)).toHaveValue('shirt');
     await expect(colourName(page)).toHaveValue(S.colourAr);
-    await expect(material(page)).toHaveValue(S.materialAr);
+    // The material is the person's: never suggested.
+    await expect(material(page)).toHaveValue('');
     const occasions = page.getByRole('group', { name: 'يناسب أنهي مناسبة؟' });
     await expect(occasions.getByRole('button', { name: 'الشغل' })).toHaveAttribute('aria-pressed', 'true');
     for (const field of [
@@ -326,7 +325,6 @@ test.describe('suggestions from the photos', () => {
       description(page),
       type(page),
       colourName(page),
-      material(page),
       occasions,
     ]) {
       await expect(field).toHaveAccessibleDescription('اقتراح');
@@ -346,13 +344,25 @@ test.describe('suggestions from the photos', () => {
     await expect(page.getByRole('textbox', { name: 'Description', exact: true })).toHaveValue(
       S.descriptionEn,
     );
-    await expect(page.getByRole('textbox', { name: 'Material', exact: true })).toHaveValue(S.materialEn);
+    await expect(page.getByRole('textbox', { name: 'Material', exact: true })).toHaveValue('');
     await expect(page.getByRole('textbox', { name: 'Colour', exact: true })).toHaveValue(S.colourEn);
 
     // Typing in a field takes its tag away; the others keep theirs.
     await name(page).fill('قميص تجربة متعدّل');
     await expect(name(page)).toHaveAccessibleDescription('');
     await expect(description(page)).toHaveAccessibleDescription('اقتراح');
+  });
+
+  test('a suggestion never fills the material', async ({ page }) => {
+    // The stub suggests a material too, as an old service would (e2e/ai-stub.ts).
+    await pickPhotos(page, ['rotated-gps.jpg']);
+    await toStep2(page);
+    await expect(name(page)).toHaveValue(S.nameAr, AI_WAIT);
+    await expect(material(page)).toHaveValue('');
+    await expect(material(page)).toHaveAccessibleDescription('');
+    await expect(page.getByRole('textbox', { name: 'Material', exact: true })).toHaveValue('');
+    await expect(page.getByText('اقتراح')).not.toHaveCount(0); // the others are tagged
+    await expect(page.locator('label', { hasText: 'الخامة' }).getByText('اقتراح')).toHaveCount(0);
   });
 
   test('a name typed before the suggestions arrive is kept', async ({ page }) => {

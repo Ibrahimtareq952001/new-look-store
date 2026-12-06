@@ -67,10 +67,8 @@ const TEXT = [
   'descriptionAr',
   'typeKey',
   'colorNameAr',
-  'materialAr',
   'nameEn',
   'descriptionEn',
-  'materialEn',
   'colorNameEn',
 ] as const;
 
@@ -80,7 +78,17 @@ export function asSuggestion(x: unknown): Suggestion | null {
   const s = x as Record<string, unknown>;
   if (!TEXT.every((k) => isText(s[k]))) return null;
   if (!Array.isArray(s.occasions) || !s.occasions.every((o) => typeof o === 'string')) return null;
-  return x as Suggestion;
+  // Only what the form can take: a material in an older stored result goes no further.
+  return {
+    nameAr: s.nameAr,
+    descriptionAr: s.descriptionAr,
+    typeKey: s.typeKey,
+    occasions: s.occasions,
+    colorNameAr: s.colorNameAr,
+    nameEn: s.nameEn,
+    descriptionEn: s.descriptionEn,
+    colorNameEn: s.colorNameEn,
+  } as Suggestion;
 }
 
 /**
@@ -131,15 +139,7 @@ export function watchJob<T = Suggestion>(
 /** The form as typed, with the fields a suggestion filled (tagged) and the ones the person changed. */
 export type Review<F> = { fields: F; suggested: FormField[]; touched: FormField[] };
 
-const FORM_TEXT = [
-  'nameAr',
-  'descriptionAr',
-  'materialAr',
-  'nameEn',
-  'descriptionEn',
-  'materialEn',
-  'typeKey',
-] as const;
+const FORM_TEXT = ['nameAr', 'descriptionAr', 'nameEn', 'descriptionEn', 'typeKey'] as const;
 
 /** The suggestible fields a change touches: those whose value it changes. */
 function changedFields<F extends SuggestibleForm>(before: F, patch: Partial<F>): FormField[] {
@@ -201,10 +201,8 @@ const NOTHING: Suggestion = {
   typeKey: null,
   occasions: [],
   colorNameAr: null,
-  materialAr: null,
   nameEn: null,
   descriptionEn: null,
-  materialEn: null,
   colorNameEn: null,
 };
 

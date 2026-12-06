@@ -44,10 +44,8 @@ const suggestion: Suggestion = {
   typeKey: 'shirt',
   occasions: ['work'],
   colorNameAr: 'سماوي',
-  materialAr: null,
   nameEn: 'Oxford shirt',
   descriptionEn: null,
-  materialEn: null,
   colorNameEn: 'Sky blue',
 };
 

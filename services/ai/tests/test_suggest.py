@@ -22,10 +22,8 @@ GOOD = {
     "typeKey": "shirt",
     "occasions": ["WORK"],
     "colorNameAr": "أزرق",
-    "materialAr": None,
     "nameEn": "Classic cotton shirt",
     "descriptionEn": None,
-    "materialEn": None,
     "colorNameEn": "Blue",
 }
 
@@ -140,6 +138,23 @@ def test_other_provider_failure_is_503_unavailable(client: TestClient) -> None:
 def test_bad_request_is_422(client: TestClient, patch: dict) -> None:
     use(FakeProvider([GOOD]))
     assert client.post("/suggest", json={**BODY, **patch}, headers=AUTH).status_code == 422
+
+
+def test_suggest_never_answers_with_a_material(client: TestClient) -> None:
+    fake = FakeProvider([{**GOOD, "materialAr": "قطن", "materialEn": "Cotton"}])
+    use(fake)
+    r = client.post("/suggest", json=BODY, headers=AUTH)
+    assert r.status_code == 200
+    s = r.json()["suggestion"]
+    assert not [k for k in s if "material" in k.lower()]
+
+
+def test_the_prompt_and_the_schema_have_no_material() -> None:
+    from app.suggest import SUGGEST_SCHEMA, SUGGEST_SYSTEM
+
+    assert "material" not in SUGGEST_SYSTEM.lower()
+    assert not [k for k in SUGGEST_SCHEMA["properties"] if "material" in k.lower()]
+    assert not [k for k in SUGGEST_SCHEMA["required"] if "material" in k.lower()]
 
 
 TR_BODY = {

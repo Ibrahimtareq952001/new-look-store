@@ -28,10 +28,8 @@ const suggestion = (): Suggestion => ({
   typeKey: 'shirt',
   occasions: ['WORK'],
   colorNameAr: 'أزرق',
-  materialAr: 'قطن',
   nameEn: 'Classic shirt',
   descriptionEn: 'Cotton shirt',
-  materialEn: 'Cotton',
   colorNameEn: 'Blue',
 });
 
@@ -44,20 +42,27 @@ describe('mergeSuggestion', () => {
     expect(out.descriptionAr).toBe('قميص قطن');
     expect(out.typeKey).toBe('shirt');
     expect(out.colour).toEqual({ nameAr: 'أزرق', nameEn: 'Blue', hex: '#112233' });
-    expect(out.materialEn).toBe('Cotton');
+    expect(out.materialEn).toBe('');
     expect([...suggested].sort()).toEqual(
       [
         'descriptionAr',
         'typeKey',
         'occasions',
         'colorNameAr',
-        'materialAr',
         'nameEn',
         'descriptionEn',
-        'materialEn',
         'colorNameEn',
       ].sort(),
     );
+  });
+
+  it('never fills the material, even from a suggestion that carries it', () => {
+    const old = { ...suggestion(), materialAr: 'قطن', materialEn: 'Cotton' } as unknown as Suggestion;
+    const { form, suggested } = mergeSuggestion(emptyForm(), old, new Set());
+    expect(form.materialAr).toBe('');
+    expect(form.materialEn).toBe('');
+    expect(suggested.has('materialAr' as FormField)).toBe(false);
+    expect(suggested.has('materialEn' as FormField)).toBe(false);
   });
 
   it('a field the person cleared is not refilled', () => {

@@ -171,6 +171,24 @@ test('ترجم الناقص fills only the empty fields', async ({ page }) => {
   });
 });
 
+test('ترجم الناقص translates a material the person typed', async ({ page }) => {
+  const code = await publish(page, 'قميص تجربة ترجم خامة'); // typed الخامة: قطن
+  await setEnglish(code, {
+    nameEn: 'My own shirt',
+    descriptionEn: 'My description.',
+    materialEn: null,
+    colours: ['My blue'],
+    status: 'MISSING',
+  });
+  await page.goto(`/admin/products/${code}`);
+  const f = en(page);
+  await expect(f.material).toHaveValue('');
+  await page.getByRole('button', { name: 'ترجم الناقص' }).click();
+  await expect(f.material).toHaveValue(T.materialEn, AI_WAIT);
+  await expect(f.material).toHaveAccessibleDescription('اقتراح');
+  await expect(f.name).toHaveValue('My own shirt');
+});
+
 test('ترجم تاني replaces the English and the product leaves STALE after احفظ', async ({ page }) => {
   const nameAr = 'قميص تجربة ترجم تاني';
   const code = await publish(page, nameAr);
@@ -280,6 +298,8 @@ test.describe('the add form', () => {
 
     const nameAr = 'قميص تجربة مترجم من العربي';
     await name.fill(nameAr);
+    // The material is never suggested: the person types it, and the translation covers it.
+    await page.getByRole('textbox', { name: 'الخامة', exact: true }).fill('قطن');
     const release = await holdAnswers(page);
     await section.getByRole('button', { name: 'ترجم تاني من العربي' }).click();
     // Typed while the translation is on its way: the person's, and the result leaves it.
@@ -293,7 +313,7 @@ test.describe('the add form', () => {
     await expect(colourEn).toHaveValue(S.colourEn);
     await expect(section).toHaveAttribute('open', '');
     await expect(section.locator('summary')).toContainText('ترجمة تلقائية');
-    expect(await lastTranslateSubject()).toMatchObject({ kind: 'TRANSLATE', nameAr, colorNamesAr: [] });
+    expect(await lastTranslateSubject()).toMatchObject({ kind: 'TRANSLATE', nameAr, materialAr: 'قطن', colorNamesAr: [] });
     const saved = () =>
       withDb(async (db) =>
         db.select({ code: products.code }).from(products).where(eq(products.nameAr, nameAr)),

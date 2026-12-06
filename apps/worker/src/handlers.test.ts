@@ -44,10 +44,8 @@ const SUGGESTION = {
   typeKey: 'shirt',
   occasions: ['WORK'],
   colorNameAr: 'أزرق',
-  materialAr: null,
   nameEn: null,
   descriptionEn: null,
-  materialEn: null,
   colorNameEn: null,
 };
 const TRANSLATION = {

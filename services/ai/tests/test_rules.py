@@ -11,16 +11,20 @@ GOOD = {
     "typeKey": "shirt",
     "occasions": ["WORK"],
     "colorNameAr": "أزرق",
-    "materialAr": "قطن",
     "nameEn": "Classic cotton shirt",
     "descriptionEn": "A straight-cut shirt. Good for the office.",
-    "materialEn": "Cotton",
     "colorNameEn": "Blue",
 }
 
 
 def clean(**over):
     return clean_suggestion({**GOOD, **over}, TYPES, OCC)
+
+
+def test_a_material_the_model_sends_is_dropped() -> None:
+    s = clean(materialAr="قطن", materialEn="Cotton")
+    assert s.model_dump() == GOOD
+    assert "materialAr" not in s.model_dump() and "materialEn" not in s.model_dump()
 
 
 def test_good_answer_passes_through() -> None:
@@ -54,8 +58,7 @@ def test_arabic_in_english_field_is_dropped() -> None:
 
 
 def test_english_field_needs_a_latin_letter() -> None:
-    assert clean(materialEn="100").materialEn is None
-
+    assert clean(nameEn="100").nameEn is None
 
 def test_english_field_with_digits_is_kept() -> None:
     assert clean(descriptionEn="Two-pocket shirt, size M.").descriptionEn is not None
@@ -142,9 +145,7 @@ def test_long_name_is_dropped() -> None:
 def test_other_length_limits() -> None:
     assert clean(descriptionAr="ق" * 401).descriptionAr is None
     assert clean(descriptionAr="ق" * 400).descriptionAr is not None
-    assert clean(materialAr="ق" * 31).materialAr is None
     assert clean(colorNameAr="ق" * 31).colorNameAr is None
-    assert clean(materialEn="a" * 31).materialEn is None
     assert clean(colorNameEn="a" * 31).colorNameEn is None
 
 
@@ -154,8 +155,8 @@ def test_spaces_are_trimmed_and_blank_is_none() -> None:
 
 
 def test_null_and_non_string_values_are_none() -> None:
-    s = clean(nameAr=None, materialAr=5, typeKey=["shirt"])
-    assert s.nameAr is None and s.materialAr is None and s.typeKey is None
+    s = clean(nameAr=None, typeKey=["shirt"])
+    assert s.nameAr is None and s.typeKey is None
 
 
 def test_missing_keys_are_none() -> None:

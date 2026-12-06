@@ -92,10 +92,8 @@ class Suggestion(BaseModel):
     typeKey: str | None = None
     occasions: list[str] = []
     colorNameAr: str | None = None
-    materialAr: str | None = None
     nameEn: str | None = None
     descriptionEn: str | None = None
-    materialEn: str | None = None
     colorNameEn: str | None = None
 
 
@@ -107,6 +105,7 @@ class Translation(BaseModel):
 
 
 def clean_suggestion(raw: dict, types: list[str], occasions: list[str]) -> Suggestion:
+    """The material is the person's (decision 2026-12-06): a material key from the model is ignored."""
     def ar(key: str, n: int) -> str | None:
         return _clean(raw.get(key), arabic=True, max_len=n)
 
@@ -125,10 +124,8 @@ def clean_suggestion(raw: dict, types: list[str], occasions: list[str]) -> Sugge
         typeKey=type_key if isinstance(type_key, str) and type_key in types else None,
         occasions=kept,
         colorNameAr=ar("colorNameAr", SHORT_MAX),
-        materialAr=ar("materialAr", SHORT_MAX),
         nameEn=en("nameEn", NAME_MAX),
         descriptionEn=en("descriptionEn", DESCRIPTION_MAX),
-        materialEn=en("materialEn", SHORT_MAX),
         colorNameEn=en("colorNameEn", SHORT_MAX),
     )
 

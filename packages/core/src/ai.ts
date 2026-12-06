@@ -16,16 +16,15 @@ export type AiJobSubject =
       colorNamesAr: string[];
     };
 
+/** What the AI suggests. No material: the person types it, the AI only translates it (decision 2026-12-06). */
 export type Suggestion = {
   nameAr: string | null;
   descriptionAr: string | null;
   typeKey: string | null;
   occasions: string[];
   colorNameAr: string | null;
-  materialAr: string | null;
   nameEn: string | null;
   descriptionEn: string | null;
-  materialEn: string | null;
   colorNameEn: string | null;
 };
 
@@ -43,9 +42,9 @@ export type FormField =
   | 'typeKey'
   | 'occasions'
   | 'colorNameAr'
-  | 'materialAr'
   | 'nameEn'
   | 'descriptionEn'
+  /** Only ever marked by a translation of the typed الخامة (Task 10), never by a suggestion. */
   | 'materialEn'
   | 'colorNameEn';
 
@@ -62,15 +61,7 @@ export type SuggestibleForm = Pick<
   | 'colour'
 >;
 
-const TEXT_FIELDS = [
-  'nameAr',
-  'descriptionAr',
-  'materialAr',
-  'nameEn',
-  'descriptionEn',
-  'materialEn',
-  'typeKey',
-] as const;
+const TEXT_FIELDS = ['nameAr', 'descriptionAr', 'nameEn', 'descriptionEn', 'typeKey'] as const;
 
 const blank = (v: string | null | undefined) => v == null || v.trim() === '';
 
