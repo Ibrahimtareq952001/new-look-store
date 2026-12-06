@@ -2,8 +2,7 @@ import pg from 'pg';
 import { expect, test } from 'vitest';
 import { closablePool, createTestDb } from './test-utils';
 
-const baseUrl =
-  process.env.TEST_DATABASE_URL ?? 'postgresql://newlook:newlook@localhost:15432/newlook_test';
+const baseUrl = process.env.TEST_DATABASE_URL ?? 'postgresql://newlook:newlook@localhost:15432/newlook_test';
 
 // pg's Pool.end() resolves before its clients' sockets have closed. A forced DROP DATABASE right
 // after it terminates a backend that is still closing, and that client's "error" has no listener
