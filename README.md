@@ -70,15 +70,16 @@ Run it locally (after the steps above):
 # Ollama natively on the Mac (not in Docker), reachable from containers as host.docker.internal:11434
 ollama serve &                      # skip if it already runs
 ollama pull qwen2.5vl:7b            # provisional AI_MODEL, until Task 5's report
-docker compose up -d --wait         # now also builds and starts `ai` (127.0.0.1:18080) and `worker`
+docker compose --profile ai up -d --wait   # builds and starts `ai` (127.0.0.1:18080) and `worker` too
 pnpm dev
 ```
 
+- `ai` and `worker` are under the compose profile `ai`, so a plain `docker compose up -d --wait` starts only Postgres, Redis and SeaweedFS, as before P6. The `--profile ai` command has not been run end to end yet: the first build and bring-up are Task 5's.
 - Set `AI_TOKEN` and `INTERNAL_TOKEN` in `.env` (any values in dev; with `NODE_ENV=production` a value starting with `change-me` is refused by the worker, the AI service and the site). The `worker` container overrides the host addresses in `.env` with the compose service names; the site runs on the host, so the worker reaches it at `host.docker.internal:3000`.
 - The first photo downloads the cutout weights into the `aimodels` volume (`U2NET_HOME=/models`), so it is slow once.
 - `AI_QUEUE_PREFIX` must be the same for the site and the worker. Leave it empty; only the e2e sets it (`e2e`).
 - A hosted OpenAI-compatible API works through `AI_BASE_URL` and `AI_API_KEY`. It is off, and turning it on sends photos out of our server, so it is Ibrahim's decision.
-- On the server (P8), `docker compose --profile server up -d` adds an `ollama` container.
+- On the server (P8), `docker compose --profile server --profile ai up -d` adds an `ollama` container.
 - The Python service's tests: `cd services/ai && uv sync --locked && uv run pytest -q`. No model runs in CI.
 
 See [`docs/adr/0006-ai-pipeline.md`](docs/adr/0006-ai-pipeline.md).

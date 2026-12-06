@@ -56,7 +56,7 @@ pnpm --filter @newlook/web e2e   # Playwright; prepares and rebuilds when the bu
 (cd services/ai && uv sync --locked && uv run pytest -q)   # the Python AI service; no model runs in tests
 ```
 
-AI (P6), not yet run end to end: `docker compose up -d --wait` also builds and starts `ai` (127.0.0.1:18080) and `worker`. Ollama runs natively on the Mac (`ollama serve`, 11434); `docker compose --profile server up -d` adds an `ollama` container, for the server only. See the README's "AI" section and `docs/adr/0006-ai-pipeline.md`.
+AI (P6), not yet run end to end: `docker compose --profile ai up -d --wait` also builds and starts `ai` (127.0.0.1:18080) and `worker`; the plain command above starts neither. Ollama runs natively on the Mac (`ollama serve`, 11434); `docker compose --profile server --profile ai up -d` adds an `ollama` container, for the server only. See the README's "AI" section and `docs/adr/0006-ai-pipeline.md`.
 
 The host ports are not the defaults on purpose: Ibrahim's Mac also runs another project (Daleelak) and Homebrew Postgres/Redis.
 
@@ -75,4 +75,4 @@ P6 decisions since the plan (all in `docs/decisions.md`):
 - A photo stuck on "بتتنضّف…" for more than 10 minutes becomes FAILED, keeps the clean copy, and gets "جرّب تاني" (NLK-94).
 - The local e2e command is `pnpm --filter @newlook/web e2e` (NLK-97).
 
-**Not yet done:** the clean-clone bring-up of `ai`, `worker` and Ollama, and the acceptance with Ibrahim (Task 11, steps 2 and 3). Task 11 so far only validated the compose files (`docker compose config -q`, with and without `--profile server`): no image has been built and no model downloaded. These wait for Task 5, which needs Ibrahim's 15 photos and his OK for installing Ollama and downloading the models. Until Task 5's report, `AI_MODEL=qwen2.5vl:7b`, `CUTOUT_MODEL=birefnet-general-lite` and `COLOR_CHANGE_LIMIT=6` are provisional.
+**Not yet done:** the clean-clone bring-up of `ai`, `worker` and Ollama, and the acceptance with Ibrahim (Task 11, steps 2 and 3). Task 11 and the final fix wave so far only validated the compose files (`docker compose config -q`, plain, with `--profile ai` and with `--profile server --profile ai`): no image has been built and no model downloaded. These wait for Task 5, which needs Ibrahim's 15 photos and his OK for installing Ollama and downloading the models. Until Task 5's report, `AI_MODEL=qwen2.5vl:7b`, `CUTOUT_MODEL=birefnet-general-lite` and `COLOR_CHANGE_LIMIT=6` are provisional.

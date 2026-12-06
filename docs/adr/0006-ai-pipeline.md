@@ -16,26 +16,28 @@ P6 adds three things to the admin: a styled photo for each product photo, sugges
 
 **A queue, a worker, and a Python service.**
 
-- The web app adds a job to a BullMQ queue (`ai`, Redis) and returns at once. Saving and publishing never wait for a job. If Redis is down, the add fails softly: the photo stays NONE or PENDING is rolled back, and the person carries on by hand.
+- The web app adds a job to a BullMQ queue (`ai`, Redis) and returns at once. Saving and publishing never wait for a job. With Redis fully down the upload itself fails, as in P5, because the upload's rate limit needs Redis (ruling C1). Suggestions and styling degrade softly only when the queue is down after the upload: the photo stays NONE, and the person carries on by hand.
 - `apps/worker` (Node, TypeScript) takes jobs, reads and writes Postgres and S3 through `@newlook/db` and `@newlook/core`, and calls the Python service over HTTP with `AI_TOKEN`. After a result it tells the site to refresh (`/api/internal/site-changed`, `INTERNAL_TOKEN`). Results are audited as system writes (`actor: null`).
 - `services/ai` (Python 3.12, FastAPI, uv, `uv.lock` committed) does the parts that need Python: `/cutout` (rembg, default `birefnet-general-lite`) and `/suggest` and `/translate` through an **OpenAI-compatible** client. It only calls the model; the worker decides what to do with the answer.
-- The colour check is in `packages/core` (ΔE 2000 between the original and the styled copy's piece). Over `COLOR_CHANGE_LIMIT` the styled copy is rejected: it is kept **privately** in the `originals` bucket under `rejected/` (never public), the photo shows "لون القطعة اتغيّر", and the admin can compare both. The limit is 6 until Task 5's report.
+- The colour check is in `packages/core` (ΔE 2000 between the P5 clean copy and the styled copy, over the piece's mask). Over `COLOR_CHANGE_LIMIT` the styled copy is rejected: it is kept **privately** in the `originals` bucket under `rejected/` (never public), the photo shows "لون القطعة اتغيّر", and the admin can compare both. The limit is 6 until Task 5's report.
 - A photo stuck on PENDING for more than 10 minutes is marked FAILED by a sweep in the worker (NLK-94). It keeps its clean copy and gets the retry button.
 - **The AI never suggests the material.** It can't be told reliably from a photo. The field stays with the person, and only what they wrote there is translated.
-- Suggestions are Arabic first and rule-checked after the model answers: Arabic script only in Arabic fields, Latin only in English ones, no prices, offers or brand names. Unsure is `null`.
+- Suggestions are Arabic first and rule-checked after the model answers: Arabic script only in Arabic fields, Latin only in English ones, no prices or offers. Brand names are kept out by the prompt only; there is no brand rule in the check (ruling B3). Unsure is `null`.
 
 **Provider.** The service speaks the OpenAI chat API to `AI_BASE_URL`. By default that is Ollama (`qwen2.5vl:7b`, provisional until Task 5). A hosted API is the same code with `AI_BASE_URL` and `AI_API_KEY` changed, and stays off because it sends photos out of our server.
 
 **Where it runs.**
 
-- On the Mac while we build: `ai` and `worker` in Docker Compose, Ollama natively (Docker on a Mac has no GPU and little memory), reached from the container as `host.docker.internal:11434`. The `worker` container gets compose-network addresses for Postgres, Redis, S3 and the AI service, since `.env` holds host addresses.
-- On the server (P8): the `ollama` service under the compose profile `server`. Whether the worker runs on the server or on the Mac against the server's Redis is decided in P8.
+- On the Mac while we build: `ai` and `worker` in Docker Compose under the profile `ai` (`docker compose --profile ai up -d --wait`; a plain `docker compose up -d --wait` starts only Postgres, Redis and SeaweedFS), Ollama natively (Docker on a Mac has no GPU and little memory), reached from the container as `host.docker.internal:11434`. The `worker` container gets compose-network addresses for Postgres, Redis, S3 and the AI service, since `.env` holds host addresses.
+- On the server (P8): the `ollama` service under the compose profile `server` (`docker compose --profile server --profile ai up -d`). Whether the worker runs on the server or on the Mac against the server's Redis is decided in P8.
 - The AI service listens on `127.0.0.1:18080` only; nothing binds `0.0.0.0` on the host. rembg weights live in the `aimodels` volume (`U2NET_HOME=/models`).
 - `AI_TOKEN` and `INTERNAL_TOKEN` starting with `change-me` are refused when `NODE_ENV=production`, in the worker, the AI service and the site.
 
-**Why no model in CI.** The weights are gigabytes, CI machines have no GPU, and a model's answer isn't stable enough for a pass/fail test. CI runs the Python service's tests with fake providers, and the worker and e2e tests against a stub AI server. Model quality is measured by hand on 15 real photos (Task 5), and those photos stay outside git; only labels, results and numbers are in the repo. A test fails if an image is tracked under `services/ai/evals`.
+**Why no model in CI.** The weights are gigabytes, CI machines have no GPU, and a model's answer isn't stable enough for a pass/fail test. CI runs the Python service's tests with fake providers, and the worker and e2e tests against a stub AI server. Model quality is measured by hand on 15 real photos (Task 5), and those photos stay outside git; only labels, results and numbers are in the repo. Task 5 will add a test that fails if an image is tracked under `services/ai/evals`; it doesn't exist yet.
 
 ## Options not taken
+
+The reasons below are engineering reasoning for this ADR, not product decisions. Where a bullet names a plan Choice, the choice itself is the approved plan's.
 
 - **Calling the model from Next.js.** A slow model call would live inside a request, and rembg has no good Node equivalent.
 - **Python worker consuming the queue.** One language fewer to share the DB and S3 code with, but it would duplicate `@newlook/db` and the audit rules.

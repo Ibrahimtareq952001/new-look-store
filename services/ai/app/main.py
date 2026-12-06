@@ -1,4 +1,4 @@
-"""AI service: background removal and product suggestions arrive in P6."""
+"""AI service: background removal (/cutout), and suggestions and translation (/suggest, /translate)."""
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
