@@ -10,22 +10,22 @@ The probe branch is not merged and not pushed. Its worktree is `../new-look-nlk7
 
 ## Table
 
-| Row                                                                             | baseline                                                                                                                              | A                                         | B                                                                                 |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------- |
-| 1. Lighthouse mobile, median of 3, `/p/NL-0001`: performance · LCP · TBT        | 100 · 0.9 s · 20 ms                                                                                                                   | 63 · 4.1 s · 44 ms                        | 63 · 4.1 s · 41 ms                                                                |
-| 1. Lighthouse mobile, median of 3, `/en/p/NL-0007`: performance · LCP · TBT     | 100 · 0.9 s · 30 ms                                                                                                                   | 100 · 1.1 s · 26 ms                       | 72 · 3.1 s · 31 ms                                                                |
-| 1. CLS, median (not asked; it explains the drop) `/p/NL-0001` · `/en/p/NL-0007` | 0.007 · 0.001                                                                                                                         | 0.882 · 0.001                             | 0.882 · 0.549                                                                     |
-| 2. DB per product visit: `xact_commit` · `tup_returned` (raw delta ÷ 20)        | 1.15 · 232                                                                                                                            | 3.15 · 1136                               | 3.15 · 1136                                                                       |
-| 2. The same, less the idle window's noise (see below)                           | 1.05 · 225                                                                                                                            | 3.05 · 1130                               | 3.05 · 1130                                                                       |
-| 3. Hidden product, 404 then 200 (4 workers · 1 worker)                          | 4/4 · 4/4                                                                                                                             | 4/4 · 4/4                                 | 4/4 · 4/4                                                                         |
-| 4. "one tap closes a size…" (4 workers · 1 worker)                              | 3/4 · 4/4                                                                                                                             | 2/4 · 4/4                                 | 3/4 · 4/4                                                                         |
-| 4. "a customer who opens the page the moment a size closes…"                    | 4/4 · 4/4                                                                                                                             | 3/4 · 4/4                                 | 4/4 · 4/4                                                                         |
-| 4. "a size closed while the page is still being refreshed…"                     | 0/4 · 4/4                                                                                                                             | 3/4 · 4/4                                 | 3/4 · 4/4                                                                         |
-| 4. "a product page's first visit after a settings save…"                        | 4/4 · 4/4                                                                                                                             | 4/4 · 4/4                                 | **0/4 · 0/4**                                                                     |
-| Rows 3–4 total (4 workers · 1 worker)                                           | 15/20 · 20/20                                                                                                                         | 16/20 · 20/20                             | 14/20 · 16/20                                                                     |
-| 5. `wc -c patches/next@16.5.0.patch`                                            | 216876                                                                                                                                | 216876 (kept)                             | not applied (the file stays on disk, unused)                                      |
-| 5. `git diff --stat` against baseline                                           | —                                                                                                                                     | 2 files, +116 −52 (`page.tsx`, `data.ts`) | 4 files, +129 −73 (A, plus `pnpm-workspace.yaml` −3 and `pnpm-lock.yaml` +13 −21) |
-| 5. On a Next upgrade (ADR 0005, "Consequences")                                 | pnpm stops on the patch. Check upstream for the RDC tag check and for #102637. Drop the patch or port it, then rerun the three tests. | The same as baseline: the patch is kept.  | No patch to port. The RDC failure stays in the cached shell (row 4, settings).    |
+| Row                                                                             | baseline                                                                                                                              | A                                         | B                                                                                                        |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 1. Lighthouse mobile, median of 3, `/p/NL-0001`: performance · LCP · TBT        | 100 · 0.9 s · 20 ms                                                                                                                   | 63 · 4.1 s · 44 ms                        | 63 · 4.1 s · 41 ms                                                                                       |
+| 1. Lighthouse mobile, median of 3, `/en/p/NL-0007`: performance · LCP · TBT     | 100 · 0.9 s · 30 ms                                                                                                                   | 100 · 1.1 s · 26 ms                       | 72 · 3.1 s · 31 ms                                                                                       |
+| 1. CLS, median (not asked; it explains the drop) `/p/NL-0001` · `/en/p/NL-0007` | 0.007 · 0.001                                                                                                                         | 0.882 · 0.001                             | 0.882 · 0.549                                                                                            |
+| 2. DB per product visit: `xact_commit` · `tup_returned` (raw delta ÷ 20)        | 1.15 · 232                                                                                                                            | 3.15 · 1136                               | 3.15 · 1136                                                                                              |
+| 2. The same, less the idle window's noise (see below)                           | 1.05 · 225                                                                                                                            | 3.05 · 1130                               | 3.05 · 1130                                                                                              |
+| 3. Hidden product, 404 then 200 (4 workers · 1 worker)                          | 4/4 · 4/4                                                                                                                             | 4/4 · 4/4                                 | 4/4 · 4/4                                                                                                |
+| 4. "one tap closes a size…" (4 workers · 1 worker)                              | 3/4 · 4/4                                                                                                                             | 2/4 · 4/4                                 | 3/4 · 4/4                                                                                                |
+| 4. "a customer who opens the page the moment a size closes…"                    | 4/4 · 4/4                                                                                                                             | 3/4 · 4/4                                 | 4/4 · 4/4                                                                                                |
+| 4. "a size closed while the page is still being refreshed…"                     | 0/4 · 4/4                                                                                                                             | 3/4 · 4/4                                 | 3/4 · 4/4                                                                                                |
+| 4. "a product page's first visit after a settings save…"                        | 4/4 · 4/4                                                                                                                             | 4/4 · 4/4                                 | **0/4 · 0/4**                                                                                            |
+| Rows 3–4 total (4 workers · 1 worker)                                           | 15/20 · 20/20                                                                                                                         | 16/20 · 20/20                             | 14/20 · 16/20                                                                                            |
+| 5. `wc -c patches/next@16.5.0.patch`                                            | 216876                                                                                                                                | 216876 (kept)                             | not applied (the file stays on disk, unused)                                                             |
+| 5. `git diff --stat` (A: `995f0da 7d369ab`; B: `7d369ab 2efc665`)               | —                                                                                                                                     | 2 files, +116 −52 (`page.tsx`, `data.ts`) | 2 files, +13 −21 on top of A (`pnpm-workspace.yaml` −3, `pnpm-lock.yaml` +13 −18; see the lockfile note) |
+| 5. On a Next upgrade (ADR 0005, "Consequences")                                 | pnpm stops on the patch. Check upstream for the RDC tag check and for #102637. Drop the patch or port it, then rerun the three tests. | The same as baseline: the patch is kept.  | No patch to port. The RDC failure stays in the cached shell (row 4, settings).                           |
 
 ### Rows 3–4: two numbers per cell
 
@@ -35,7 +35,11 @@ The brief's command, run as written, uses Playwright's 4 workers. `--repeat-each
 
 ### Row 1: per run
 
-The medians hide a split. Each run either has no layout shift or one of about 0.88 or 0.55. The shift is the "complete the look" section, which is in the cached shell and is pushed down when the streamed product block arrives above it.
+The medians hide a split. Each run either has no layout shift or one of about 0.88 or 0.55. The shift is the "complete the look" section (`section.h_Cmiq_look`), which is in the cached shell and is pushed down when the streamed product block arrives above it.
+
+In every run of every build, Lighthouse's LCP element (`lcp-breakdown-insight` in the raw JSON) is the product name, `h1.h_Cmiq_title`. That name is cached data, but in A and B it sits inside the streamed boundary (see "What A's boundary holds" below). The demo products in `newlook_e2e` have no photos, so no product image is in these numbers.
+
+`/en/p/NL-0007` scored 72 in B and 100 in A. That difference can't be told apart from noise. Each of the three runs either shifts or doesn't, and A and B render the same tree for this page. B's 72 is the median of two shifted runs and one clean run, and A happened to have three clean runs.
 
 | Page                          | baseline (perf, LCP s, CLS)                            | A                                                      | B                                                    |
 | ----------------------------- | ------------------------------------------------------ | ------------------------------------------------------ | ---------------------------------------------------- |
@@ -44,10 +48,19 @@ The medians hide a split. Each run either has no layout shift or one of about 0.
 
 ### Row 2: how it was read
 
-A read-only script reads `pg_stat_database` for `newlook_e2e`, on the e2e `DATABASE_URL` as `e2e/e2e-env.ts` derives it. The sequence:
+A script reads `pg_stat_database` for `newlook_e2e`, on the e2e `DATABASE_URL` as `e2e/e2e-env.ts` derives it. It refuses any URL that isn't for `/newlook_e2e`, and it never prints the URL. Each read is one transaction, run as `BEGIN READ ONLY`, then this query, then `COMMIT`:
+
+```sql
+SELECT xact_commit::bigint AS xact_commit, xact_rollback::bigint AS xact_rollback,
+       tup_returned::bigint AS tup_returned, tup_fetched::bigint AS tup_fetched,
+       numbackends, now() AS at
+FROM pg_stat_database WHERE datname = 'newlook_e2e'
+```
+
+The sequence:
 
 1. `e2e:serve` on the e2e build the rows 3–4 run left in `.next`, on localhost:3100.
-2. One warm visit, then a pause of 12 s, because Postgres flushes a backend's counters up to about 10 s after it goes idle.
+2. A warm-up of two GETs to `/p/NL-0001`: one timed, and one that saved the page's HTML. Then a pause of 12 s, because Postgres flushes a backend's counters up to about 10 s after it goes idle.
 3. Read the counters, then run 20 × `curl -s -o /dev/null http://localhost:3100/p/NL-0001`, wait 12 s and read again.
 4. Then, for noise, a window of the same length with no visits, followed by a third read.
 
@@ -71,8 +84,9 @@ pnpm --filter @newlook/web e2e e2e/admin-products.spec.ts e2e/admin-settings.spe
 
 # Row 2: server, then the counters (the script derives the URL as e2e/e2e-env.ts does and never prints it).
 pnpm --filter @newlook/web e2e:serve            # started detached in its own process group; stopped with kill -TERM -<pgid>
-curl -s -o /dev/null http://localhost:3100/p/NL-0001   # warm visit, then 12 s
-#   read pg_stat_database (xact_commit, tup_returned) WHERE datname = 'newlook_e2e'
+curl -s -o /dev/null http://localhost:3100/p/NL-0001   # warm-up GET 1 (timed)
+curl -s http://localhost:3100/p/NL-0001 > <scratch>.html   # warm-up GET 2 (saves the HTML), then 12 s
+#   read pg_stat_database (the SELECT above, inside BEGIN READ ONLY … COMMIT)
 for i in $(seq 1 20); do curl -s -o /dev/null http://localhost:3100/p/NL-0001; done   # then 12 s
 #   read again; then an idle window of the same length; read a third time
 
@@ -81,7 +95,8 @@ pnpm --filter @newlook/web lighthouse --runs 3 --pages /p/NL-0001,/en/p/NL-0007 
 
 # Row 5:
 wc -c patches/next@16.5.0.patch
-git -C ../new-look-nlk77 diff 995f0da --stat
+git -C ../new-look-nlk77 diff 995f0da 7d369ab --stat   # A
+git -C ../new-look-nlk77 diff 7d369ab 2efc665 --stat   # B on top of A
 
 # Variant B:
 #   remove "patchedDependencies: next@16.5.0: patches/next@16.5.0.patch" from pnpm-workspace.yaml, then
@@ -106,6 +121,22 @@ The baseline's 4-worker run started right after `pnpm install` in the new worktr
 - the product block (`ProductView`, with the price in its `info`);
 - the JSON-LD (its price and stock).
 
+### What A's boundary holds
+
+The brief asked for only sizes, availability and price at request time, with "the rest of the page cached as now". A's product boundary is wider than that. It wraps the whole `ProductView` (`page.tsx` at 7d369ab, lines 102–104), which contains:
+
+- the gallery, with its badge;
+- the info block: breadcrumb, name (`h1`), code, material, price and occasions;
+- the colour and size pickers;
+- the order and sold-out sections;
+- the description.
+
+Only the price and the sizes with their availability come from the live read. The rest inside the boundary is cached data, but it renders only when the boundary does.
+
+Why it was drawn that wide: `ProductView` is one client component that takes all the variants, with their sizes, as props. In `Picker.tsx`, lines 90–94, the colour the page opens on is the first colour in stock. That colour picks the gallery's photos, its badge and the sizes shown, so stock decides more than the size buttons. The boundary was put around the whole component so the component itself didn't change.
+
+So the Row 1 LCP and CLS for A and B measure this wide boundary with an empty fallback. They include the cached name (the LCP element) and the "complete the look" section being pushed down. A narrow boundary, holding only the sizes, their availability and the price, was not built or measured.
+
 The page has no skeleton, so the fallback renders nothing. The final markup and copy are the same, delivered as two streamed boundaries (`<template id="B:0">`, `B:1`) in the same response. The build now marks `/ar/p/NL-0001` as a partial prerender (◐) instead of static (○).
 
 Nothing in rows 3–4 broke: 20/20 on one worker. On 4 workers, its 4 failures are the same NL-0001 size tests that fail on the baseline, through copies of one test running at the same time.
@@ -114,10 +145,12 @@ What changed is row 1 and row 2. Each visit now costs two more transactions and 
 
 ## Variant B: what changed and what broke
 
-B builds and runs; only the patch entry and the lockfile differ from A. The size tests pass without the patch, because the sizes are no longer cached. The hidden-product test passes too, but it hides a product it has just published, which is not in the build's prerender.
+B builds and runs; only the patch entry and the lockfile differ from A. The size tests pass without the patch, because the sizes are no longer cached. The hidden-product test passes too, but it hides a product it has just published, which is not in the build's prerender. In any build, the 404 for a hidden product comes from `proxy.ts`. Its `isListedCode` check runs uncached on every `/p/` visit and rewrites to the not-found page before the page renders, so this test doesn't depend on the page's cache or on the patch.
 
 The settings test fails 4/4 on both worker counts. The first visit to `/p/NL-0002` after a settings save shows the old footer address. The test expected "قصاد المخبز" and got "…العجمي – الهانوفيل، شارع رضوان", the address from build time. The test stops at that check, so it never reached the WhatsApp number check after it.
 
 This is the RDC failure in ADR 0005: the cached shell (footer, `shopInfo()`) is resumed from the build's Resume Data Cache without checking tags that an earlier request expired. A doesn't move the shop details out of the cache, so they still depend on the patch.
+
+B's lockfile change came from a plain (not frozen) `pnpm install`. Besides dropping the patch and its hash from the `next` entries, it rewrote the peer-dependency suffixes of `eslint-plugin-import`, `eslint-import-resolver-typescript` and `eslint-module-utils`. That part is unrelated to the patch.
 
 Lighthouse on B shows the same layout-shift split as A. In B it also appeared on `/en/p/NL-0007`, in 2 of 3 runs.
