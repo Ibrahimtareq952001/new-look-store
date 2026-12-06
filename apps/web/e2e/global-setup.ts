@@ -1,9 +1,9 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { hashPassword } from '@newlook/core';
-import { like } from 'drizzle-orm';
-import { createDb, products, runMigrations, sizeSystems, users } from '@newlook/db';
+import { and, eq, like } from 'drizzle-orm';
+import { createDb, products, runMigrations, sizeSystems, users, variantSizes, variants } from '@newlook/db';
 import { seed } from '@newlook/db/seed';
-import { seedDemo } from '@newlook/db/demo';
+import { DEMO, seedDemo } from '@newlook/db/demo';
 import { refuseMainDataForE2e, refuseUnlessDevDatabase } from '@newlook/db/guard';
 import { BUILD_ID_PATH, USED_MARKER_PATH } from './build-freshness';
 import { ensureE2eStores } from './e2e-env';
@@ -43,6 +43,7 @@ export async function prepareData() {
   // one spec's afterAll deleted the other's products mid-test (Task 7).
   await db.delete(products).where(like(products.nameAr, '%تجربة%'));
   await db.delete(sizeSystems).where(like(sizeSystems.nameAr, '%تجربة%'));
+  await resetFirstProductSizes(db);
   const editorHash = await hashPassword(E2E_EDITOR.password);
   await db
     .insert(users)
@@ -59,4 +60,28 @@ export async function prepareData() {
     await deleteMatching(r, 'login-fail:*');
     await deleteMatching(r, 'upload-rate:*');
   });
+}
+
+/**
+ * NL-0001's sizes back to the seed (DEMO[0] in @newlook/db/demo): open unless the seed sold it out.
+ * The admin size specs close a colour's sizes and reopen only what they closed; a cut-off or
+ * repeated run once left beige 42 sold out and broke site-product.spec.ts. Only newlook_e2e
+ * (refused above otherwise); nothing is deleted.
+ */
+async function resetFirstProductSizes(db: ReturnType<typeof createDb>['db']) {
+  const [p] = await db.select({ id: products.id }).from(products).where(eq(products.code, 'NL-0001'));
+  if (!p) return;
+  for (const v of DEMO[0]!.variants) {
+    const [row] = await db
+      .select({ id: variants.id })
+      .from(variants)
+      .where(and(eq(variants.productId, p.id), eq(variants.colorNameAr, v.nameAr)));
+    if (!row) continue;
+    for (const size of v.sizes) {
+      await db
+        .update(variantSizes)
+        .set({ available: !(v.soldOut ?? []).includes(size) })
+        .where(and(eq(variantSizes.variantId, row.id), eq(variantSizes.size, size)));
+    }
+  }
 }
