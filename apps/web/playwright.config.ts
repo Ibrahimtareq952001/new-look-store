@@ -30,17 +30,18 @@ export default defineConfig({
       name: 'admin',
       use: { ...devices['Pixel 7'] },
       testMatch: /admin-/,
-      testIgnore: /admin-(add|edit|numbers)/,
+      testIgnore: /admin-(add|edit|numbers|photo-order)/,
       dependencies: ['mobile', 'desktop'],
     },
     // Adding and editing products, after the other admin specs: each publish renders pages and
     // converts photos, and next to it the "a customer a moment later" checks would measure
     // that load, not the shop's (a warm visit took 1.2 s instead of 0.3 s).
+    // Ordering photos uploads and converts them too (NLK-70).
     {
       name: 'admin-publish',
       use: { ...devices['Pixel 7'] },
       // The numbers count every walk-in, so they run apart from the walk-in button's spec.
-      testMatch: /admin-(add|edit|numbers)/,
+      testMatch: /admin-(add|edit|numbers|photo-order)/,
       dependencies: ['admin'],
     },
     // The same build, served with SITE_PUBLIC=true: launch-day sitemap and robots.

@@ -55,7 +55,7 @@ export const copy = {
     back: 'رجوع',
     takePhoto: 'صوّر القطعة',
     pickPhotos: 'اختار صور من الموبايل',
-    photosCount: (n: number) => `الصور (${num(n)}) · اسحب عشان ترتّب`,
+    photosCount: (n: number) => `الصور (${num(n)})`, // "· اسحب عشان ترتّب" went with the drag (NLK-70)
     cover: 'الغلاف',
     tipsTitle: 'عشان الصورة تطلع حلوة',
     tips: [
