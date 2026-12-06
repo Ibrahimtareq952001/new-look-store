@@ -222,7 +222,8 @@ async function takeUploads(tx: Tx, actor: Actor, ids: readonly string[]) {
 async function insertImages(
   tx: Tx,
   variantId: string,
-  ups: { originalKey: string; publicKey: string }[],
+  ups: (Pick<typeof uploads.$inferSelect, 'id' | 'originalKey' | 'publicKey'> &
+    Partial<Pick<typeof uploads.$inferSelect, 'styledKey' | 'styleStatus' | 'colorDelta'>>)[],
   from: number,
 ) {
   if (ups.length === 0) return;
@@ -233,6 +234,10 @@ async function insertImages(
       processedKey: u.publicKey,
       position: from + i,
       status: 'READY' as const,
+      uploadId: u.id,
+      styledKey: u.styledKey ?? null,
+      styleStatus: u.styleStatus ?? ('NONE' as const),
+      colorDelta: u.colorDelta ?? null,
     })),
   );
 }

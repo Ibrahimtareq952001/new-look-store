@@ -6,3 +6,5 @@ export * from './shop';
 export * from './catalog';
 export * from './order';
 export * from './admin';
+export * from './color';
+export * from './ai';

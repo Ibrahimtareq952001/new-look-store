@@ -1,0 +1,111 @@
+/** Suggestions from photos: what the AI may fill in, and which photo the site shows. */
+import type { ProductFormInput } from './admin';
+
+export type StyleStatus = 'NONE' | 'PENDING' | 'READY' | 'FAILED' | 'COLOR_CHANGED';
+
+export type AiJobKind = 'SUGGEST' | 'TRANSLATE';
+
+/** What a job works on, captured when it is created (a save deletes the uploads rows). */
+export type AiJobSubject =
+  | { kind: 'SUGGEST'; keys: string[] }
+  | {
+      kind: 'TRANSLATE';
+      nameAr: string;
+      descriptionAr: string | null;
+      materialAr: string | null;
+      colorNamesAr: string[];
+    };
+
+export type Suggestion = {
+  nameAr: string | null;
+  descriptionAr: string | null;
+  typeKey: string | null;
+  occasions: string[];
+  colorNameAr: string | null;
+  materialAr: string | null;
+  nameEn: string | null;
+  descriptionEn: string | null;
+  materialEn: string | null;
+  colorNameEn: string | null;
+};
+
+export type FormField =
+  | 'nameAr'
+  | 'descriptionAr'
+  | 'typeKey'
+  | 'occasions'
+  | 'colorNameAr'
+  | 'materialAr'
+  | 'nameEn'
+  | 'descriptionEn'
+  | 'materialEn'
+  | 'colorNameEn';
+
+export type SuggestibleForm = Pick<
+  ProductFormInput,
+  | 'nameAr'
+  | 'descriptionAr'
+  | 'materialAr'
+  | 'nameEn'
+  | 'descriptionEn'
+  | 'materialEn'
+  | 'typeKey'
+  | 'occasions'
+  | 'colour'
+>;
+
+const TEXT_FIELDS = [
+  'nameAr',
+  'descriptionAr',
+  'materialAr',
+  'nameEn',
+  'descriptionEn',
+  'materialEn',
+  'typeKey',
+] as const;
+
+const blank = (v: string | null | undefined) => v == null || v.trim() === '';
+
+/** Fills a field only when it is empty and the person has not touched it. Never mutates `form`. */
+export function mergeSuggestion<F extends SuggestibleForm>(
+  form: F,
+  s: Suggestion,
+  touched: ReadonlySet<FormField>,
+): { form: F; suggested: Set<FormField> } {
+  const out: F = { ...form, colour: { ...form.colour } };
+  const suggested = new Set<FormField>();
+
+  for (const k of TEXT_FIELDS) {
+    const v = s[k];
+    if (!touched.has(k) && blank(form[k]) && !blank(v)) {
+      out[k] = v as F[typeof k];
+      suggested.add(k);
+    }
+  }
+  const colours = [
+    ['colorNameAr', 'nameAr'],
+    ['colorNameEn', 'nameEn'],
+  ] as const;
+  for (const [field, key] of colours) {
+    const v = s[field];
+    if (!touched.has(field) && blank(form.colour[key]) && !blank(v)) {
+      out.colour[key] = v as string;
+      suggested.add(field);
+    }
+  }
+  if (!touched.has('occasions') && form.occasions.length === 0 && s.occasions.length > 0) {
+    out.occasions = [...s.occasions];
+    suggested.add('occasions');
+  }
+  return { form: out, suggested };
+}
+
+/** The photo the site shows: the styled one only when it is ready and the family did not pick the original. */
+export function imageKeyOf(i: {
+  processedKey: string | null;
+  styledKey: string | null;
+  styleStatus: StyleStatus;
+  useOriginal: boolean;
+}): string | null {
+  return i.styleStatus === 'READY' && !i.useOriginal ? i.styledKey : i.processedKey;
+}
