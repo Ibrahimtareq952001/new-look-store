@@ -2,8 +2,8 @@
  * pnpm --filter @newlook/web e2e [playwright args]: a local e2e run on a build that is newer than
  * the code and not yet used (NLK-97). Otherwise it prepares the e2e data and builds first.
  *
- * `fresh` skips e2e:prepare: prepare only matters before a build (the prerendered pages hold the
- * demo rows), and Playwright's globalSetup runs the same function before the specs anyway.
+ * `fresh` means built after an e2e:prepare (the prerendered pages hold the demo rows) and not used
+ * since, so it skips both. Any other state runs prepare, then build.
  */
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
@@ -12,6 +12,7 @@ import { USED_MARKER_PATH, currentBuildState } from './build-freshness';
 const WHY = {
   missing: 'there is no build: building',
   stale: 'build is older than the code: rebuilding',
+  unprepared: 'build was not made right after e2e:prepare: rebuilding',
   used: 'build was already used by an e2e run: rebuilding',
 } as const;
 

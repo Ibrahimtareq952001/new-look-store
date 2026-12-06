@@ -52,7 +52,7 @@ pnpm db:migrate && pnpm db:seed   # refuses OWNER_PASSWORD values that start wit
 pnpm dev                    # http://localhost:3000, admin at /admin/login
 docker compose exec postgres createdb -U newlook newlook_test   # once, for pnpm test
 pnpm lint && pnpm typecheck && pnpm test
-pnpm --filter @newlook/web e2e   # Playwright; prepares and rebuilds when the build is missing, stale or already used
+pnpm --filter @newlook/web e2e   # Playwright; prepares and rebuilds when the build is missing, stale, unprepared or already used
 ```
 
 The host ports are not the defaults on purpose: Ibrahim's Mac also runs another project (Daleelak) and Homebrew Postgres/Redis.

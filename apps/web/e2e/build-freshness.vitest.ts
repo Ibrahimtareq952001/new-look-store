@@ -6,24 +6,33 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildState, newestSourceMtimeMs } from './build-freshness';
 
 describe('buildState', () => {
+  const base = { buildIdMtimeMs: 1000, newestSourceMtimeMs: 1000, preparedMtimeMs: 900, usedMarker: false };
   it('is missing when there is no BUILD_ID', () => {
-    expect(buildState({ buildIdMtimeMs: null, newestSourceMtimeMs: 1000, usedMarker: false })).toBe(
-      'missing',
-    );
-    expect(buildState({ buildIdMtimeMs: null, newestSourceMtimeMs: 1000, usedMarker: true })).toBe('missing');
+    expect(buildState({ ...base, buildIdMtimeMs: null })).toBe('missing');
+    expect(buildState({ ...base, buildIdMtimeMs: null, usedMarker: true })).toBe('missing');
   });
   it('is stale when BUILD_ID is 1 ms older than the newest source', () => {
-    expect(buildState({ buildIdMtimeMs: 999, newestSourceMtimeMs: 1000, usedMarker: false })).toBe('stale');
+    expect(buildState({ ...base, buildIdMtimeMs: 999 })).toBe('stale');
   });
   it('is used when an e2e run already started on this build', () => {
-    expect(buildState({ buildIdMtimeMs: 1000, newestSourceMtimeMs: 1000, usedMarker: true })).toBe('used');
+    expect(buildState({ ...base, usedMarker: true })).toBe('used');
   });
-  it('is fresh otherwise', () => {
-    expect(buildState({ buildIdMtimeMs: 1000, newestSourceMtimeMs: 1000, usedMarker: false })).toBe('fresh');
-    expect(buildState({ buildIdMtimeMs: 2000, newestSourceMtimeMs: 1000, usedMarker: false })).toBe('fresh');
+  it('is fresh when prepared, then built, and not used', () => {
+    expect(buildState(base)).toBe('fresh');
+    expect(buildState({ ...base, buildIdMtimeMs: 2000, preparedMtimeMs: 1000 })).toBe('fresh');
   });
-  it('stale wins over used', () => {
-    expect(buildState({ buildIdMtimeMs: 999, newestSourceMtimeMs: 1000, usedMarker: true })).toBe('stale');
+  it('is unprepared when the build was made without e2e:prepare', () => {
+    expect(buildState({ ...base, preparedMtimeMs: null })).toBe('unprepared');
+  });
+  it('is unprepared when e2e:prepare ran after the build (it changes data under prerendered pages)', () => {
+    expect(buildState({ ...base, preparedMtimeMs: 1001 })).toBe('unprepared');
+  });
+  it('stale wins over used and unprepared', () => {
+    expect(buildState({ ...base, buildIdMtimeMs: 999, usedMarker: true })).toBe('stale');
+    expect(buildState({ ...base, buildIdMtimeMs: 999, preparedMtimeMs: null })).toBe('stale');
+  });
+  it('unprepared wins over used', () => {
+    expect(buildState({ ...base, preparedMtimeMs: null, usedMarker: true })).toBe('unprepared');
   });
 });
 

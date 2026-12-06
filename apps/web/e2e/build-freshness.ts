@@ -10,15 +10,20 @@ import { existsSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export type BuildState = 'missing' | 'stale' | 'used' | 'fresh';
+export type BuildState = 'missing' | 'stale' | 'unprepared' | 'used' | 'fresh';
 
 export function buildState(input: {
   buildIdMtimeMs: number | null;
   newestSourceMtimeMs: number;
+  /** When `e2e:prepare` last finished; null if it never did. */
+  preparedMtimeMs: number | null;
   usedMarker: boolean;
 }): BuildState {
   if (input.buildIdMtimeMs === null) return 'missing';
   if (input.buildIdMtimeMs < input.newestSourceMtimeMs) return 'stale';
+  // The prerendered pages hold the rows of the moment they were built: the build must come after a
+  // prepare (a plain `pnpm build` would hold dev data), and a later prepare changes the data again.
+  if (input.preparedMtimeMs === null || input.preparedMtimeMs > input.buildIdMtimeMs) return 'unprepared';
   if (input.usedMarker) return 'used';
   return 'fresh';
 }
@@ -58,10 +63,14 @@ export const BUILD_ID_PATH = join(WEB_DIR, '.next/BUILD_ID');
 /** Written by global-setup when a run starts; the next run must not reuse this build. */
 export const USED_MARKER_PATH = join(WEB_DIR, '.next/e2e-used');
 
+/** Written when `e2e:prepare` finishes (not by global-setup); under e2e/, which the source scan skips. */
+export const PREPARED_MARKER_PATH = join(WEB_DIR, 'e2e/.prepared');
+
 export function currentBuildState(): BuildState {
   return buildState({
     buildIdMtimeMs: existsSync(BUILD_ID_PATH) ? statSync(BUILD_ID_PATH).mtimeMs : null,
     newestSourceMtimeMs: newestSourceMtimeMs(),
+    preparedMtimeMs: existsSync(PREPARED_MARKER_PATH) ? statSync(PREPARED_MARKER_PATH).mtimeMs : null,
     usedMarker: existsSync(USED_MARKER_PATH),
   });
 }
