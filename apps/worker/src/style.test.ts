@@ -1,8 +1,8 @@
-import { COLOR_CHANGE_LIMIT, deltaE2000, rgbToLab, type Lab } from '@newlook/core/color';
+import { COLOR_CHANGE_LIMIT, SOFT_MASK_LIMIT, deltaE2000, rgbToLab, type Lab } from '@newlook/core/color';
 import sharp from 'sharp';
 import type { AiClient } from './ai-client';
-import { bandPx, solidInterior, styleImage } from './style';
-import { ellipseCutout, photo, rectCutout, softCutout } from './test-support';
+import { bandPx, softMaskShare, solidInterior, styleImage } from './style';
+import { alphaCutout, ellipseCutout, photo, rectCutout, softCutout } from './test-support';
 
 const aiReturning = (make: (clean: Buffer) => Promise<Buffer>): Pick<AiClient, 'cutout'> => ({
   cutout: make,
@@ -282,6 +282,90 @@ describe('a straight soft edge (final review 2, re-review)', () => {
     const b = await pixels(specked.data!);
     expect([b.width, b.height]).toEqual([a.width, a.height]);
     expect(garmentBox(b)).toEqual(garmentBox(a));
+  });
+});
+
+describe('a mostly soft mask inside the garment is FAILED (fix wave 3, item 1)', () => {
+  /** An ellipse of the photo, `k` of its half-sides, as the re-review's probe draws it. */
+  const inEllipse = (x: number, y: number, w: number, h: number, k: number) =>
+    ((x - w / 2) / (w * k)) ** 2 + ((y - h / 2) / (h * k)) ** 2 <= 1;
+  /** A hard-edged ellipse (half the photo) with square holes of alpha 150, `side` px every 36 px. */
+  const holes = (side: number) => (x: number, y: number, w: number, h: number) =>
+    !inEllipse(x, y, w, h, Math.sqrt(0.5) / 2) ? 0 : x % 36 < side && y % 36 < side ? 150 : 255;
+
+  it("the re-review's probe: alpha 190 around an opaque core is FAILED, not READY", async () => {
+    const clean = await flat(NAVY);
+    const probe = (x: number, y: number, w: number, h: number) =>
+      !inEllipse(x, y, w, h, 0.4) ? 0 : inEllipse(x, y, w, h, 0.25) ? 255 : 190;
+    const r = await styleImage({ ai: aiReturning((c) => alphaCutout(c, probe)) }, clean);
+    expect(r).toEqual({ status: 'FAILED' });
+  });
+
+  it('a garment at alpha 190 all through is FAILED', async () => {
+    const clean = await flat(NAVY);
+    const r = await styleImage({ ai: aiReturning((c) => softCutout(c, { interior: 190, core: 0 })) }, clean);
+    expect(r).toEqual({ status: 'FAILED' });
+  });
+
+  it('a normal garment, opaque inside with a soft edge, stays READY: the edge band does not count', async () => {
+    const clean = await flat(NAVY);
+    for (const cut of [
+      (c: Buffer) => rectCutout(c, { ramp: 8 }),
+      (c: Buffer) => softCutout(c, { interior: 230, ramp: 16 }),
+    ])
+      expect((await styleImage({ ai: aiReturning(cut) }, clean)).status).toBe('READY');
+  });
+
+  it('a garment just under the limit, about 5 % partial pixels inside, stays READY', async () => {
+    const clean = await flat(NAVY);
+    const cut = await alphaCutout(clean, holes(8)); // 64 of every 1296 px: 4.9 %
+    const { data, info } = await sharp(cut).raw().toBuffer({ resolveWithObject: true });
+    const share = softMaskShare(data, info.width, info.height, 3);
+    expect(share).toBeGreaterThan(0.04);
+    expect(share).toBeLessThan(SOFT_MASK_LIMIT);
+    const r = await styleImage({ ai: aiReturning(async () => cut) }, clean);
+    expect(r.status).toBe('READY');
+  });
+
+  it('a garment over the limit, about 15 % partial pixels inside, is FAILED', async () => {
+    const clean = await flat(NAVY);
+    const r = await styleImage({ ai: aiReturning((c) => alphaCutout(c, holes(14))) }, clean); // 15.1 %
+    expect(r).toEqual({ status: 'FAILED' });
+  });
+});
+
+describe('softMaskShare', () => {
+  // A 40 x 40 cutout: a 20 x 20 square, its outer 3 px ring at alpha 100, opaque inside it.
+  const square = (haze = 0) => {
+    const w = 40;
+    const rgba = Buffer.alloc(w * w * 4);
+    for (let y = 0; y < w; y++)
+      for (let x = 0; x < w; x++) {
+        const d = Math.min(x - 10, 29 - x, y - 10, 29 - y);
+        rgba[(y * w + x) * 4 + 3] = d < 0 ? haze : d < 3 ? 100 : 255;
+      }
+    return rgba;
+  };
+
+  it('a soft ring no wider than the band does not count', () => {
+    expect(softMaskShare(square(), 40, 40, 3)).toBe(0);
+  });
+
+  it('faint haze at or under alpha 16 is not the garment', () => {
+    expect(softMaskShare(square(16), 40, 40, 3)).toBe(0);
+  });
+
+  it('partial pixels inside, past the band, count against the visible garment past the band', () => {
+    const rgba = square();
+    for (let y = 18; y < 22; y++) for (let x = 18; x < 22; x++) rgba[(y * 40 + x) * 4 + 3] = 150;
+    expect(softMaskShare(rgba, 40, 40, 3)).toBeCloseTo(16 / 196, 6);
+  });
+
+  it('alpha 200 is partial; 201 is not', () => {
+    const rgba = square();
+    rgba[(20 * 40 + 20) * 4 + 3] = 200;
+    rgba[(21 * 40 + 21) * 4 + 3] = 201;
+    expect(softMaskShare(rgba, 40, 40, 3)).toBeCloseTo(1 / 196, 6);
   });
 });
 

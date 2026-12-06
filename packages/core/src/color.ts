@@ -5,6 +5,14 @@ export type Lab = { l: number; a: number; b: number };
 /** The largest colour change (Delta E 2000) a styled photo may have; above it the photo is marked COLOR_CHANGED. */
 export const COLOR_CHANGE_LIMIT = 6;
 
+/**
+ * The largest share of a garment's visible mask, past its soft edge band, that may be partly
+ * transparent (alpha at or under the garment line); above it the styled photo is FAILED, since its
+ * colour would be blended with the background where the check can't see. Provisional: Task 5
+ * (NLK-85) calibrates it from the 15 real photos.
+ */
+export const SOFT_MASK_LIMIT = 0.1;
+
 const linear = (c: number): number => {
   const s = c / 255;
   return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;

@@ -5,7 +5,7 @@
  * fully opaque first, so the background shows only through its soft edge (final review 2).
  */
 import sharp from 'sharp';
-import { COLOR_CHANGE_LIMIT, deltaE2000, rgbToLab, type Lab } from '@newlook/core/color';
+import { COLOR_CHANGE_LIMIT, SOFT_MASK_LIMIT, deltaE2000, rgbToLab, type Lab } from '@newlook/core/color';
 import tokens from '../../../brand/tokens.json' with { type: 'json' };
 import type { AiClient } from './ai-client';
 
@@ -21,6 +21,8 @@ export type StyleResult = {
 
 /** The alpha above which a pixel counts as garment. */
 const MASK_ALPHA = 200;
+/** The alpha above which a pixel is visible at all; faint haze from the model, at or under it, is not. */
+const VISIBLE_ALPHA = 16;
 /** A cutout that keeps under 5 % or over 95 % of the photo found nothing useful. */
 const MIN_COVERAGE = 0.05;
 const MAX_COVERAGE = 0.95;
@@ -78,28 +80,55 @@ export function bandPx(scale: number): number {
 }
 
 /**
- * The garment's interior: its mask (alpha > MASK_ALPHA) eroded by `edge` px, with a square window
- * as two separable min filters (one pass per axis, each linear in the pixels). Sets alpha 255 there,
+ * The garment's interior: its mask (alpha > MASK_ALPHA) eroded by `edge` px (`eroded`). Sets alpha 255 there,
  * in place, and leaves every other pixel's alpha as the model gave it. Returns the interior, 1 or 0
  * per pixel; outside the photo counts as not garment.
  */
 export function solidInterior(rgba: Buffer, width: number, height: number, edge: number): Uint8Array {
+  const interior = eroded(rgba, width, height, MASK_ALPHA, edge);
+  for (let p = 0; p < width * height; p++) if (interior[p]) rgba[p * 4 + 3] = 255;
+  return interior;
+}
+
+/**
+ * The pixels whose alpha is over `above`, eroded by `edge` px with a square window, as two
+ * separable min filters (one pass per axis, each linear in the pixels). 1 or 0 per pixel; outside
+ * the photo counts as not in.
+ */
+function eroded(rgba: Buffer, width: number, height: number, above: number, edge: number): Uint8Array {
   const rows = new Uint8Array(width * height);
-  const zeros = new Int32Array(Math.max(width, height) + 1); // running count of non-mask pixels
+  const zeros = new Int32Array(Math.max(width, height) + 1); // running count of pixels not in
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++)
-      zeros[x + 1] = zeros[x]! + (rgba[(y * width + x) * 4 + 3]! > MASK_ALPHA ? 0 : 1);
+      zeros[x + 1] = zeros[x]! + (rgba[(y * width + x) * 4 + 3]! > above ? 0 : 1);
     for (let x = edge; x < width - edge; x++)
       if (zeros[x + edge + 1] === zeros[x - edge]) rows[y * width + x] = 1;
   }
-  const interior = new Uint8Array(width * height);
+  const out = new Uint8Array(width * height);
   for (let x = 0; x < width; x++) {
     for (let y = 0; y < height; y++) zeros[y + 1] = zeros[y]! + (rows[y * width + x] ? 0 : 1);
     for (let y = edge; y < height - edge; y++)
-      if (zeros[y + edge + 1] === zeros[y - edge]) interior[y * width + x] = 1;
+      if (zeros[y + edge + 1] === zeros[y - edge]) out[y * width + x] = 1;
   }
-  for (let p = 0; p < width * height; p++) if (interior[p]) rgba[p * 4 + 3] = 255;
-  return interior;
+  return out;
+}
+
+/**
+ * How much of the garment is partly transparent inside, where the colour check can't see it: of
+ * the visible garment (alpha > VISIBLE_ALPHA) past the soft edge band at its outline (`edge` px,
+ * the same band as solidInterior's), the share with alpha at or under MASK_ALPHA. A normal soft
+ * edge lies in the band, so it never counts. 0 when nothing is left past the band.
+ */
+export function softMaskShare(rgba: Buffer, width: number, height: number, edge: number): number {
+  const inside = eroded(rgba, width, height, VISIBLE_ALPHA, edge);
+  let all = 0;
+  let soft = 0;
+  for (let p = 0; p < width * height; p++) {
+    if (!inside[p]) continue;
+    all++;
+    if (rgba[p * 4 + 3]! <= MASK_ALPHA) soft++;
+  }
+  return all === 0 ? 0 : soft / all;
 }
 
 export async function styleImage(
@@ -154,6 +183,12 @@ export async function styleImage(
   const rw = Math.max(1, Math.round(gw * scale));
   const rh = Math.max(1, Math.round(gh * scale));
   const offset = { left: Math.round((width - rw) / 2), top: Math.round((height - rh) / 2) };
+
+  // A garment that is largely partly transparent inside, past its soft edge, would be blended with
+  // the background where the interior's check can't see it: FAILED, so the clean copy stays
+  // (Ibrahim, 2026-12-06; the limit is provisional until Task 5).
+  if (softMaskShare(cut.data, cut.width, cut.height, bandPx(scale)) > SOFT_MASK_LIMIT)
+    return { status: 'FAILED' };
 
   // Inside the band the garment is opaque, so nothing there is blended with the background.
   const interior = solidInterior(cut.data, cut.width, cut.height, bandPx(scale));

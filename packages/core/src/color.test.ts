@@ -1,4 +1,4 @@
-import { COLOR_CHANGE_LIMIT, deltaE2000, rgbToLab } from './color';
+import { COLOR_CHANGE_LIMIT, SOFT_MASK_LIMIT, deltaE2000, rgbToLab } from './color';
 
 describe('deltaE2000 (Sharma, Wu and Dalal 2005 test data)', () => {
   const cases: [number, [number, number, number], [number, number, number], number][] = [
@@ -31,4 +31,9 @@ describe('rgbToLab', () => {
 
 it('the colour change limit is a positive number', () => {
   expect(COLOR_CHANGE_LIMIT).toBeGreaterThan(0);
+});
+
+it('the soft mask limit is a share between 0 and 1', () => {
+  expect(SOFT_MASK_LIMIT).toBeGreaterThan(0);
+  expect(SOFT_MASK_LIMIT).toBeLessThan(1);
 });

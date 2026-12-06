@@ -150,3 +150,26 @@ export async function rectCutout(
     .png()
     .toBuffer();
 }
+
+/**
+ * A cutout with any mask: the input's own pixels, and alpha `alphaAt(x, y)` at each one, for the
+ * shapes the other cutouts don't make (a soft mask through the garment, holes of partial alpha).
+ */
+export async function alphaCutout(
+  input: Buffer,
+  alphaAt: (x: number, y: number, width: number, height: number) => number,
+): Promise<Buffer> {
+  const { data, info } = await sharp(input).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { width, height } = info;
+  const out = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      for (let c = 0; c < 3; c++) out[i * 4 + c] = data[i * 3 + c]!;
+      out[i * 4 + 3] = alphaAt(x, y, width, height);
+    }
+  }
+  return sharp(out, { raw: { width, height, channels: 4 } })
+    .png()
+    .toBuffer();
+}
