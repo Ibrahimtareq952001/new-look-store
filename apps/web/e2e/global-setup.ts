@@ -5,8 +5,9 @@ import { like } from 'drizzle-orm';
 import { createDb, products, runMigrations, sizeSystems, users } from '@newlook/db';
 import { seed } from '@newlook/db/seed';
 import { seedDemo } from '@newlook/db/demo';
-import { refuseUnlessDevDatabase } from '@newlook/db/guard';
+import { refuseMainDataForE2e, refuseUnlessDevDatabase } from '@newlook/db/guard';
 import { BUILD_ID_PATH, USED_MARKER_PATH } from './build-freshness';
+import { ensureE2eStores } from './e2e-env';
 
 export const E2E_USER = { username: 'e2e-owner', password: 'e2e-pass-123' };
 /** An account that adds and edits, like Abdelrahman's (P5). */
@@ -23,6 +24,9 @@ export default async function globalSetup() {
 export async function prepareData() {
   // It creates a known e2e owner and resets the WhatsApp number: never outside this machine.
   refuseUnlessDevDatabase(process.env.DATABASE_URL, process.env);
+  // Only newlook_e2e, its buckets and Redis database 1, never the shop's dev data (NLK-96).
+  refuseMainDataForE2e(process.env);
+  await ensureE2eStores();
   const { db, pool } = createDb();
   await runMigrations(db);
   await seed(db, {
@@ -50,7 +54,7 @@ export async function prepareData() {
     })
     .onConflictDoUpdate({ target: users.username, set: { passwordHash: editorHash, closedAt: null } });
   await pool.end();
-  // Start every run with no login lockouts and no upload limits.
+  // Start every run with no login lockouts and no upload limits (Redis database 1 locally).
   const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:16379');
   const keys = [...(await redis.keys('login-fail:*')), ...(await redis.keys('upload-rate:*'))];
   if (keys.length) await redis.del(...keys);

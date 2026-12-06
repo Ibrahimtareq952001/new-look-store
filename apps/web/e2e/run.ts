@@ -7,7 +7,14 @@
  */
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
+import { refuseMainDataForE2e } from '@newlook/db/guard';
 import { USED_MARKER_PATH, currentBuildState } from './build-freshness';
+import { applyE2eEnv } from './e2e-env';
+
+// e2e:prepare, the build and Playwright, spawned below, inherit the e2e stores (NLK-96): the build
+// prerenders from newlook_e2e.
+applyE2eEnv(process.env);
+refuseMainDataForE2e(process.env);
 
 const WHY = {
   missing: 'there is no build: building',

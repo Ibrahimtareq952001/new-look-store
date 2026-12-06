@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { refuseUnlessDevDatabase } from './guard';
+import { isCi, refuseMainDataForE2e, refuseUnlessDevDatabase } from './guard';
 
 describe('refuseUnlessDevDatabase', () => {
   const local = 'postgresql://newlook:newlook@localhost:15432/newlook';
@@ -19,5 +19,69 @@ describe('refuseUnlessDevDatabase', () => {
   });
   it('refuses when there is no database URL', () => {
     expect(() => refuseUnlessDevDatabase(undefined, {})).toThrow();
+  });
+});
+
+describe('refuseMainDataForE2e', () => {
+  const e2e = {
+    DATABASE_URL: 'postgresql://newlook:newlook@localhost:15432/newlook_e2e',
+    S3_BUCKET_ORIGINALS: 'newlook-e2e-originals',
+    S3_BUCKET_PUBLIC: 'newlook-e2e-public',
+    REDIS_URL: 'redis://localhost:16379/1',
+  };
+  it('allows the e2e database, buckets and Redis database', () => {
+    expect(() => refuseMainDataForE2e(e2e)).not.toThrow();
+  });
+  it('refuses the shop database', () => {
+    expect(() =>
+      refuseMainDataForE2e({ ...e2e, DATABASE_URL: 'postgresql://newlook:newlook@localhost:15432/newlook' }),
+    ).toThrow(/"newlook".*newlook_e2e/);
+  });
+  it('refuses the shop buckets', () => {
+    expect(() => refuseMainDataForE2e({ ...e2e, S3_BUCKET_ORIGINALS: 'originals' })).toThrow(/originals/);
+    expect(() => refuseMainDataForE2e({ ...e2e, S3_BUCKET_PUBLIC: 'public' })).toThrow(/public/);
+  });
+  it('refuses Redis database 0, named or not', () => {
+    expect(() => refuseMainDataForE2e({ ...e2e, REDIS_URL: 'redis://localhost:16379' })).toThrow(/Redis/);
+    expect(() => refuseMainDataForE2e({ ...e2e, REDIS_URL: 'redis://localhost:16379/0' })).toThrow(/Redis/);
+  });
+  it('refuses when DATABASE_URL is missing', () => {
+    expect(() => refuseMainDataForE2e({ ...e2e, DATABASE_URL: undefined })).toThrow(/DATABASE_URL/);
+  });
+  it('lets CI run on its own throwaway services', () => {
+    const ci = { CI: 'true', DATABASE_URL: 'postgresql://newlook:newlook@localhost:5432/newlook' };
+    expect(() => refuseMainDataForE2e(ci)).not.toThrow();
+    expect(() => refuseMainDataForE2e({ ...ci, CI: 'false' })).toThrow();
+  });
+  it('never prints the connection string', () => {
+    const url = 'postgresql://newlook:s3cret-pw@localhost:15432/newlook';
+    expect(() => refuseMainDataForE2e({ ...e2e, DATABASE_URL: url })).toThrow(
+      expect.objectContaining({ message: expect.not.stringMatching(/s3cret-pw|postgresql:/) }),
+    );
+  });
+});
+
+describe('refuseMainDataForE2e with a URL that does not parse', () => {
+  it('names the variable and keeps the URL out of the error', () => {
+    const err = (() => {
+      try {
+        refuseMainDataForE2e({ DATABASE_URL: 'postgresql://newlook:s3cret-pw@local host:15432/newlook' });
+      } catch (e) {
+        return e as Error & { input?: string };
+      }
+    })();
+    expect(err?.message).toMatch(/DATABASE_URL is not a valid URL/);
+    expect(JSON.stringify({ ...err, message: err?.message })).not.toMatch(/s3cret-pw/);
+  });
+});
+
+describe('isCi', () => {
+  it('is true when CI is set to anything but false or 0', () => {
+    expect(isCi({ CI: 'true' })).toBe(true);
+    expect(isCi({ CI: '1' })).toBe(true);
+    expect(isCi({ CI: 'false' })).toBe(false);
+    expect(isCi({ CI: '0' })).toBe(false);
+    expect(isCi({ CI: '' })).toBe(false);
+    expect(isCi({})).toBe(false);
   });
 });

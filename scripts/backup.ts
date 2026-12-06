@@ -143,12 +143,12 @@ export function withDatabase(url: string, db: string): string {
   return u.toString();
 }
 
-interface RemoteObject {
+export interface RemoteObject {
   key: string;
   size: number;
 }
 
-async function listBucket(s3: S3Client, bucket: string): Promise<RemoteObject[]> {
+export async function listBucket(s3: S3Client, bucket: string): Promise<RemoteObject[]> {
   const out: RemoteObject[] = [];
   let token: string | undefined;
   do {

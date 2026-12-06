@@ -1,6 +1,14 @@
 import { defineConfig, devices } from '@playwright/test';
 import { E2E_AI_PORT, E2E_AI_TOKEN, E2E_AI_URL, E2E_INTERNAL_TOKEN, E2E_QUEUE_PREFIX } from './e2e/ai-env';
 import { currentBuildState } from './e2e/build-freshness';
+import { applyE2eEnv } from './e2e/e2e-env';
+import { refuseMainDataForE2e } from '@newlook/db/guard';
+
+// NLK-96: a local e2e runs on newlook_e2e, the newlook-e2e-* buckets and Redis database 1, never the
+// shop's dev data. However it was started (`pnpm test:e2e`, a bare `playwright test`), this switches
+// to them or refuses; the web servers, the stub and the worker inherit process.env. CI: no change.
+applyE2eEnv(process.env);
+refuseMainDataForE2e(process.env);
 
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 const PUBLIC_PORT = PORT + 1;

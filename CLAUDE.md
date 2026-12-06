@@ -56,6 +56,8 @@ pnpm --filter @newlook/web e2e   # Playwright; prepares and rebuilds when the bu
 (cd services/ai && uv sync --locked && uv run pytest -q)   # the Python AI service; no model runs in tests
 ```
 
+The local e2e runs on database `newlook_e2e`, the `newlook-e2e-*` buckets and Redis database 1, never the shop's dev data (NLK-96); a `.next` built by the e2e holds e2e data. `pnpm data:count [-- --e2e]` counts either, read-only.
+
 AI (P6), not yet run end to end: `docker compose --profile ai up -d --wait` also builds and starts `ai` (127.0.0.1:18080) and `worker`; the plain command above starts neither. Ollama runs natively on the Mac (`ollama serve`, 11434); `docker compose --profile server --profile ai up -d` adds an `ollama` container, for the server only. See the README's "AI" section and `docs/adr/0006-ai-pipeline.md`.
 
 The host ports are not the defaults on purpose: Ibrahim's Mac also runs another project (Daleelak) and Homebrew Postgres/Redis.
