@@ -1,4 +1,12 @@
-import { imageKeyOf, mergeSuggestion, type FormField, type Suggestion } from './ai';
+import {
+  AI_QUEUE,
+  imageKeyOf,
+  jobOptionsFor,
+  mergeSuggestion,
+  type AiQueueData,
+  type FormField,
+  type Suggestion,
+} from './ai';
 
 const emptyForm = () => ({
   nameAr: '',
@@ -94,5 +102,38 @@ describe('imageKeyOf', () => {
     expect(
       imageKeyOf({ processedKey: null, styledKey: null, styleStatus: 'NONE', useOriginal: false }),
     ).toBeNull();
+  });
+});
+
+describe('the AI queue contract', () => {
+  it('names the queue and ranks the jobs', () => {
+    expect(AI_QUEUE).toBe('ai');
+    const p = (d: AiQueueData) => jobOptionsFor(d).priority;
+    expect([
+      p({ kind: 'SUGGEST', jobId: 'a' }),
+      p({ kind: 'TRANSLATE', jobId: 'a' }),
+      p({ kind: 'STYLE', target: { uploadId: 'a' } }),
+    ]).toEqual([1, 2, 3]);
+  });
+
+  it('suggest and translate try once; styling twice with a 30 s backoff', () => {
+    expect(jobOptionsFor({ kind: 'SUGGEST', jobId: 'a' }).attempts).toBe(1);
+    expect(jobOptionsFor({ kind: 'TRANSLATE', jobId: 'a' }).attempts).toBe(1);
+    const s = jobOptionsFor({ kind: 'STYLE', target: { imageId: 'a' } });
+    expect(s.attempts).toBe(2);
+    expect(s.backoff).toEqual({ type: 'fixed', delay: 30_000 });
+  });
+
+  it('job ids have no colon, so a double enqueue is ignored', () => {
+    expect(jobOptionsFor({ kind: 'SUGGEST', jobId: 'j1' }).jobId).toBe('ai-job-j1');
+    expect(jobOptionsFor({ kind: 'TRANSLATE', jobId: 'j1' }).jobId).toBe('ai-job-j1');
+    expect(jobOptionsFor({ kind: 'STYLE', target: { uploadId: 'u1' } }).jobId).toBe('style-u1');
+    expect(jobOptionsFor({ kind: 'STYLE', target: { imageId: 'i1' } }).jobId).toBe('style-i1');
+  });
+
+  it('finished jobs leave no trace in Redis', () => {
+    const o = jobOptionsFor({ kind: 'SUGGEST', jobId: 'a' });
+    expect(o.removeOnComplete).toBe(true);
+    expect(o.removeOnFail).toBe(true);
   });
 });

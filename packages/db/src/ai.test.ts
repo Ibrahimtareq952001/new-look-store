@@ -171,7 +171,7 @@ describe('style results', () => {
   });
 
   it('works by image id too, and an unlisted product returns no code', async () => {
-    const u = await upload();
+    const u = await upload({ status: 'PENDING' });
     await createProduct(t.db, editor, draft([u.id]), 'hidden');
     const img = await imageOf(u.id);
     expect(await setStyleResult(t.db, { imageId: img.id }, { status: 'FAILED' })).toEqual({ code: null });
@@ -187,6 +187,38 @@ describe('style results', () => {
       await setStyleResult(t.db, { uploadId: u.id }, { status: 'READY', styledKey: 's/x.webp' }),
     ).toEqual({ code: null });
     expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'PENDING', styledKey: null });
+  });
+
+  it('a final result never overwrites a non-PENDING photo', async () => {
+    const u = await upload({ status: 'PENDING' });
+    const { code } = await publish([u]);
+    const img = await imageOf(u.id);
+    const set = (v: Partial<typeof productImages.$inferInsert>) =>
+      t.db.update(productImages).set(v).where(eq(productImages.id, img.id));
+
+    // The family picked the original and the photo went back to NONE: a late result is stale.
+    await set({ styleStatus: 'NONE', styledKey: null, colorDelta: null });
+    for (const status of ['READY', 'FAILED', 'COLOR_CHANGED'] as const) {
+      expect(await setStyleResult(t.db, { uploadId: u.id }, { status, styledKey: 's/stale.webp' })).toEqual({
+        code: null,
+      });
+      expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'NONE', styledKey: null });
+    }
+    // A finished photo is not overwritten by a second result either.
+    await set({ styleStatus: 'READY', styledKey: 's/first.webp', colorDelta: 1 });
+    await setStyleResult(t.db, { imageId: img.id }, { status: 'FAILED' });
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'READY', styledKey: 's/first.webp' });
+    // The upload row too.
+    const up = await upload({ status: 'READY', key: 's/up.webp' });
+    await setStyleResult(t.db, { uploadId: up.id }, { status: 'FAILED' });
+    expect((await t.db.select().from(uploads).where(eq(uploads.id, up.id)))[0]).toMatchObject({
+      styleStatus: 'READY',
+      styledKey: 's/up.webp',
+    });
+    // A PENDING write always applies (a new upload of the same photo starts again).
+    await setStyleResult(t.db, { imageId: img.id }, { status: 'PENDING' });
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'PENDING', styledKey: null });
+    expect(code).toBeTruthy();
   });
 
   it('the site shows the styled key only when READY', async () => {

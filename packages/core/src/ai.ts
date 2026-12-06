@@ -29,6 +29,14 @@ export type Suggestion = {
   colorNameEn: string | null;
 };
 
+/** What the AI service answers to /translate. A colour it cannot translate is null; one entry per Arabic colour. */
+export type AiTranslation = {
+  nameEn: string | null;
+  descriptionEn: string | null;
+  materialEn: string | null;
+  colorNamesEn: (string | null)[];
+};
+
 export type FormField =
   | 'nameAr'
   | 'descriptionAr'
@@ -108,4 +116,48 @@ export function imageKeyOf(i: {
   useOriginal: boolean;
 }): string | null {
   return i.styleStatus === 'READY' && !i.useOriginal ? i.styledKey : i.processedKey;
+}
+
+/** The BullMQ queue the web app fills and the worker drains. Lives here so `apps/web` can enqueue without importing the worker. */
+export const AI_QUEUE = 'ai';
+
+export type StyleTarget = { uploadId: string } | { imageId: string };
+
+export type AiQueueData =
+  { kind: 'SUGGEST' | 'TRANSLATE'; jobId: string } | { kind: 'STYLE'; target: StyleTarget };
+
+/** Plain BullMQ job options (core does not depend on bullmq). */
+export type AiJobOptions = {
+  priority: number;
+  attempts: number;
+  backoff?: { type: 'fixed'; delay: number };
+  jobId: string;
+  removeOnComplete: true;
+  removeOnFail: true;
+};
+
+/**
+ * Suggestions first, then translations, then photo styling. Styling retries once after 30 s.
+ * Job ids have no colon (BullMQ rejects it), and a job with the same id that still exists
+ * is ignored, so a double enqueue runs once. Finished jobs are removed, so the id is free
+ * again; the database row (ai_jobs, photo style_status) is the record.
+ */
+export function jobOptionsFor(data: AiQueueData): AiJobOptions {
+  const done = { removeOnComplete: true, removeOnFail: true } as const;
+  if (data.kind === 'STYLE') {
+    const id = 'uploadId' in data.target ? data.target.uploadId : data.target.imageId;
+    return {
+      priority: 3,
+      attempts: 2,
+      backoff: { type: 'fixed', delay: 30_000 },
+      jobId: `style-${id}`,
+      ...done,
+    };
+  }
+  return {
+    priority: data.kind === 'SUGGEST' ? 1 : 2,
+    attempts: 1,
+    jobId: `ai-job-${data.jobId}`,
+    ...done,
+  };
 }

@@ -66,7 +66,9 @@ export async function getJob(
 /**
  * Records a styling result. An `uploadId` target updates the upload first, then any product
  * photo made from it (a save deletes the upload row but keeps `upload_id` on the photo).
- * Deleted photos are skipped. Returns the product code when a listed product's photo changed,
+ * Deleted photos are skipped. A final status (READY, FAILED, COLOR_CHANGED) only lands on rows that
+ * are still PENDING, so a late result never overwrites a photo that was reset or already finished;
+ * a PENDING write always applies. Returns the product code when a listed product's photo changed,
  * so the caller can refresh the site.
  */
 export async function setStyleResult(
@@ -77,8 +79,15 @@ export async function setStyleResult(
   if (r.status === 'READY' && !r.styledKey) throw new Error('a READY style result needs a styledKey');
   const set = { styleStatus: r.status, styledKey: r.styledKey ?? null, colorDelta: r.colorDelta ?? null };
 
+  const pendingOnly = (col: typeof uploads.styleStatus | typeof productImages.styleStatus) =>
+    r.status === 'PENDING' ? undefined : eq(col, 'PENDING');
+
   const changed = await db.transaction(async (tx) => {
-    if ('uploadId' in target) await tx.update(uploads).set(set).where(eq(uploads.id, target.uploadId));
+    if ('uploadId' in target)
+      await tx
+        .update(uploads)
+        .set(set)
+        .where(and(eq(uploads.id, target.uploadId), pendingOnly(uploads.styleStatus)));
     const imageWhere =
       'uploadId' in target
         ? eq(productImages.uploadId, target.uploadId)
@@ -86,7 +95,7 @@ export async function setStyleResult(
     const rows = await tx
       .update(productImages)
       .set(set)
-      .where(and(imageWhere, isNull(productImages.deletedAt)))
+      .where(and(imageWhere, isNull(productImages.deletedAt), pendingOnly(productImages.styleStatus)))
       .returning({ variantId: productImages.variantId });
     if (rows.length === 0) return null;
     const [p] = await tx
@@ -94,15 +103,13 @@ export async function setStyleResult(
       .from(variants)
       .innerJoin(products, eq(products.id, variants.productId))
       .where(eq(variants.id, rows[0]!.variantId));
-    await tx
-      .insert(auditLogs)
-      .values({
-        userId: null,
-        action: 'image.styled',
-        entity: 'product',
-        entityId: p!.code,
-        diff: { status: r.status },
-      });
+    await tx.insert(auditLogs).values({
+      userId: null,
+      action: 'image.styled',
+      entity: 'product',
+      entityId: p!.code,
+      diff: { status: r.status },
+    });
     return p!.code;
   });
 

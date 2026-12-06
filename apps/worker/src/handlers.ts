@@ -1,0 +1,181 @@
+/** What the worker does for each kind of job. A job's own state lives in Postgres; the queue only wakes us. */
+import { randomUUID } from 'node:crypto';
+import { GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
+import type { AiQueueData, StyleTarget } from '@newlook/core/ai';
+import { OCCASIONS } from '@newlook/core/catalog';
+import { aiJobs, productImages, productTypes, uploads, type Db } from '@newlook/db';
+import { failJob, finishJob, setStyleResult, startJob } from '@newlook/db/ai';
+import { and, eq, isNull } from 'drizzle-orm';
+import { AiError, type AiClient, type AiFailure } from './ai-client';
+import { styleImage } from './style';
+
+export type Deps = {
+  db: Db;
+  s3: S3Client;
+  publicBucket: string;
+  ai: AiClient;
+  siteUrl: string;
+  internalToken: string;
+  log?: (message: string) => void;
+};
+
+/** A suggestion or translation must be done this long after the phone asked for it. */
+export const JOB_BUDGET_S = 150;
+
+const log = (deps: Deps, message: string) => (deps.log ?? ((m) => console.error(m)))(message);
+
+async function readPublic(deps: Deps, key: string): Promise<Buffer> {
+  const out = await deps.s3.send(new GetObjectCommand({ Bucket: deps.publicBucket, Key: key }));
+  return Buffer.from(await out.Body!.transformToByteArray());
+}
+
+/**
+ * Runs one SUGGEST or TRANSLATE job: start it, check the budget, call the AI, finish or fail it.
+ * A second delivery of a finished job does nothing. The AI failing never throws.
+ */
+async function runAiJob<K extends 'SUGGEST' | 'TRANSLATE'>(
+  deps: Deps,
+  jobId: string,
+  kind: K,
+  call: (subject: Extract<AiJobSubjectOf, { kind: K }>, budgetS: () => number) => Promise<unknown>,
+): Promise<void> {
+  const [row] = await deps.db.select().from(aiJobs).where(eq(aiJobs.id, jobId));
+  if (!row || row.subject.kind !== kind) return;
+  if (!(await startJob(deps.db, jobId))) return; // already DONE or FAILED
+
+  const budgetS = () => JOB_BUDGET_S - (Date.now() - row.createdAt.getTime()) / 1000;
+  if (budgetS() <= 0) return failJob(deps.db, jobId, 'timeout');
+  try {
+    const result = await call(row.subject as Extract<AiJobSubjectOf, { kind: K }>, budgetS);
+    await finishJob(deps.db, jobId, result);
+  } catch (e) {
+    if (!(e instanceof AiError || e instanceof PhotoUnavailableError)) throw e;
+    await failJob(deps.db, jobId, e instanceof AiError ? e.reason : ('unavailable' satisfies AiFailure));
+  }
+}
+
+type AiJobSubjectOf = typeof aiJobs.$inferSelect.subject;
+
+class PhotoUnavailableError extends Error {}
+
+/** Never lets a call start with no time left: the remaining budget is read right before it. */
+function remaining(budgetS: () => number): number {
+  const left = budgetS();
+  if (left <= 0) throw new AiError('timeout');
+  return left;
+}
+
+export function handleSuggest(deps: Deps, jobId: string): Promise<void> {
+  return runAiJob(deps, jobId, 'SUGGEST', async (subject, budgetS) => {
+    remaining(budgetS);
+    let images: Buffer[];
+    try {
+      images = await Promise.all(subject.keys.map((k) => readPublic(deps, k)));
+    } catch {
+      throw new PhotoUnavailableError();
+    }
+    const types = await deps.db
+      .select({ key: productTypes.key, nameAr: productTypes.nameAr })
+      .from(productTypes);
+    const occasions = OCCASIONS.map((o) => o.key);
+    return deps.ai.suggest({ images, types, occasions }, remaining(budgetS));
+  });
+}
+
+export function handleTranslate(deps: Deps, jobId: string): Promise<void> {
+  return runAiJob(deps, jobId, 'TRANSLATE', (subject, budgetS) => {
+    const { nameAr, descriptionAr, materialAr, colorNamesAr } = subject;
+    return deps.ai.translate({ nameAr, descriptionAr, materialAr, colorNamesAr }, remaining(budgetS));
+  });
+}
+
+/** The clean copy to style: an upload's public copy, or (after a save deleted the upload) the photo made from it. */
+async function sourceKey(db: Db, target: StyleTarget): Promise<string | null> {
+  if ('uploadId' in target) {
+    const [u] = await db
+      .select({ key: uploads.publicKey })
+      .from(uploads)
+      .where(eq(uploads.id, target.uploadId));
+    if (u) return u.key;
+  }
+  const [img] = await db
+    .select({ key: productImages.processedKey })
+    .from(productImages)
+    .where(
+      and(
+        'uploadId' in target
+          ? eq(productImages.uploadId, target.uploadId)
+          : eq(productImages.id, target.imageId),
+        isNull(productImages.deletedAt),
+      ),
+    )
+    .limit(1);
+  return img?.key ?? null;
+}
+
+async function tellSite(deps: Deps, code: string): Promise<void> {
+  try {
+    const res = await fetch(`${deps.siteUrl}/api/internal/site-changed`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${deps.internalToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) log(deps, `site-changed answered ${res.status} for ${code}`);
+  } catch (e) {
+    // The result is saved; the site catches up when its cache expires. Do not redo the styling for this.
+    log(deps, `site-changed failed for ${code}: ${e instanceof Error ? e.message : 'error'}`);
+  }
+}
+
+/**
+ * Styles one photo. An AI failure throws, so the queue retries (STYLE has 2 attempts);
+ * a result the colour check or the mask rejects is a result, written as FAILED or COLOR_CHANGED.
+ */
+export async function handleStyle(deps: Deps, target: StyleTarget): Promise<void> {
+  const key = await sourceKey(deps.db, target);
+  if (!key) return; // the photo is gone: nothing to do, and nothing to retry
+  const clean = await readPublic(deps, key);
+  const r = await styleImage(deps, clean);
+
+  let styledKey: string | undefined;
+  if (r.status === 'READY') {
+    styledKey = `styled/${randomUUID()}.webp`;
+    await deps.s3.send(
+      new PutObjectCommand({
+        Bucket: deps.publicBucket,
+        Key: styledKey,
+        Body: r.data!,
+        ContentType: 'image/webp',
+        CacheControl: 'public, max-age=31536000, immutable',
+      }),
+    );
+  }
+  const { code } = await setStyleResult(deps.db, target, {
+    status: r.status,
+    ...(styledKey ? { styledKey } : {}),
+    ...(r.colorDelta !== undefined ? { colorDelta: r.colorDelta } : {}),
+  });
+  if (code) await tellSite(deps, code);
+}
+
+export function processAiJob(deps: Deps, data: AiQueueData): Promise<void> {
+  switch (data.kind) {
+    case 'SUGGEST':
+      return handleSuggest(deps, data.jobId);
+    case 'TRANSLATE':
+      return handleTranslate(deps, data.jobId);
+    case 'STYLE':
+      return handleStyle(deps, data.target);
+  }
+}
+
+/** The last attempt failed (the AI is down twice, or something broke): record it so the screen stops waiting. */
+export async function handleFinalFailure(deps: Deps, data: AiQueueData): Promise<void> {
+  if (data.kind === 'STYLE') {
+    const { code } = await setStyleResult(deps.db, data.target, { status: 'FAILED' });
+    if (code) await tellSite(deps, code);
+  } else {
+    await failJob(deps.db, data.jobId, 'unavailable');
+  }
+}
