@@ -1,3 +1,4 @@
+import { existsSync, writeFileSync } from 'node:fs';
 import { Redis } from 'ioredis';
 import { hashPassword } from '@newlook/core';
 import { like } from 'drizzle-orm';
@@ -5,12 +6,21 @@ import { createDb, products, runMigrations, sizeSystems, users } from '@newlook/
 import { seed } from '@newlook/db/seed';
 import { seedDemo } from '@newlook/db/demo';
 import { refuseUnlessDevDatabase } from '@newlook/db/guard';
+import { BUILD_ID_PATH, USED_MARKER_PATH } from './build-freshness';
 
 export const E2E_USER = { username: 'e2e-owner', password: 'e2e-pass-123' };
 /** An account that adds and edits, like Abdelrahman's (P5). */
 export const E2E_EDITOR = { username: 'e2e-editor', password: 'e2e-editor-pass-1', name: 'عبدالرحمن' };
 
 export default async function globalSetup() {
+  // From here on this build is used: the server writes pages to disk (ADR 0005) and the specs
+  // change the data, so the next local run must start from a fresh build (NLK-97).
+  if (existsSync(BUILD_ID_PATH)) writeFileSync(USED_MARKER_PATH, new Date().toISOString());
+  await prepareData();
+}
+
+/** The e2e data; also what `e2e:prepare` runs, which must not mark the build as used. */
+export async function prepareData() {
   // It creates a known e2e owner and resets the WhatsApp number: never outside this machine.
   refuseUnlessDevDatabase(process.env.DATABASE_URL, process.env);
   const { db, pool } = createDb();

@@ -1,0 +1,34 @@
+/**
+ * pnpm --filter @newlook/web e2e [playwright args]: a local e2e run on a build that is newer than
+ * the code and not yet used (NLK-97). Otherwise it prepares the e2e data and builds first.
+ *
+ * `fresh` skips e2e:prepare: prepare only matters before a build (the prerendered pages hold the
+ * demo rows), and Playwright's globalSetup runs the same function before the specs anyway.
+ */
+import { spawnSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
+import { USED_MARKER_PATH, currentBuildState } from './build-freshness';
+
+const WHY = {
+  missing: 'there is no build: building',
+  stale: 'build is older than the code: rebuilding',
+  used: 'build was already used by an e2e run: rebuilding',
+} as const;
+
+function run(args: string[]) {
+  const r = spawnSync('pnpm', args, { stdio: 'inherit' });
+  if (r.status !== 0) process.exit(r.status ?? 1);
+}
+
+const state = currentBuildState();
+if (state !== 'fresh') {
+  console.log(`e2e: ${WHY[state]}`);
+  const t0 = Date.now();
+  run(['run', 'e2e:prepare']);
+  run(['run', 'build']);
+  rmSync(USED_MARKER_PATH, { force: true });
+  console.log(`e2e: prepare + build took ${Math.round((Date.now() - t0) / 1000)} s`);
+}
+
+const r = spawnSync('pnpm', ['exec', 'playwright', 'test', ...process.argv.slice(2)], { stdio: 'inherit' });
+process.exit(r.status ?? 1);
