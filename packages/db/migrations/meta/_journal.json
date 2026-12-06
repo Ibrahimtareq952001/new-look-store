@@ -50,6 +50,34 @@
       "when": 1796506662347,
       "tag": "0006_admin_writes",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796535110372,
+      "tag": "0007_ai",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796542800317,
+      "tag": "0008_style_pending_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796555450565,
+      "tag": "0009_rejected_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796559463804,
+      "tag": "0010_ready_needs_styled_key",
+      "breakpoints": true
     }
   ]
 }

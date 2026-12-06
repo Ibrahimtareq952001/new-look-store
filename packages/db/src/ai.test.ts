@@ -1,0 +1,528 @@
+import { randomBytes } from 'node:crypto';
+import { NUMBERS, STYLE_PENDING_LIMIT_MS, validateProductForm, type ProductDraft } from '@newlook/core';
+import { and, eq, sql } from 'drizzle-orm';
+import { createTestDb, type TestDb } from './test-utils';
+import { seed } from './seed';
+import { getListedProduct, newArrivals } from './catalog';
+import { createProduct, getAdminProduct, type Actor } from './admin';
+import {
+  createJob,
+  expireStaleStyling,
+  failJob,
+  finishJob,
+  getJob,
+  isRejectedKey,
+  setStyleResult,
+  startJob,
+} from './ai';
+import { aiJobs, auditLogs, productImages, uploads, users, variants } from './schema';
+
+let t: TestDb;
+let editor: Actor;
+
+beforeAll(async () => {
+  t = await createTestDb();
+  await seed(t.db, {
+    whatsappNumber: '201000000000',
+    ownerUsername: 'owner',
+    ownerPassword: 'not-a-real-password',
+    hashPassword: async (p) => `hashed:${p}`,
+  });
+  const [u] = await t.db
+    .insert(users)
+    .values({ username: 'abdelrahman', name: 'عبدالرحمن', role: 'EDITOR', passwordHash: 'x' })
+    .returning();
+  editor = { id: u!.id, role: 'EDITOR' };
+});
+afterAll(async () => {
+  await t.close();
+});
+
+async function upload(styled?: { status: 'PENDING' | 'READY'; key?: string }) {
+  const k = randomBytes(6).toString('hex');
+  const [u] = await t.db
+    .insert(uploads)
+    .values({
+      userId: editor.id,
+      originalKey: `o/${k}.jpg`,
+      publicKey: `p/${k}.webp`,
+      width: 800,
+      height: 1000,
+      ...(styled ? { styleStatus: styled.status, styledKey: styled.key ?? null } : {}),
+    })
+    .returning();
+  return u!;
+}
+
+function draft(uploadIds: string[]): ProductDraft {
+  const r = validateProductForm(
+    {
+      nameAr: 'قميص تجربة',
+      descriptionAr: '',
+      materialAr: '',
+      nameEn: '',
+      descriptionEn: '',
+      materialEn: '',
+      typeKey: 'shirt',
+      occasions: ['WORK'],
+      colour: { nameAr: 'أبيض', nameEn: '', hex: '#F4F2EC' },
+      uploadIds,
+      system: { key: NUMBERS.key, values: [...NUMBERS.values] },
+      rangeFrom: '38',
+      rangeTo: '46',
+      available: ['40'],
+      price: '',
+      isNew: true,
+    },
+    'hidden',
+  );
+  if (!r.ok) throw new Error(JSON.stringify(r.errors));
+  return r.value;
+}
+
+async function publish(up: { id: string }[]) {
+  return createProduct(t.db, editor, draft(up.map((u) => u.id)), 'publish');
+}
+
+const imageOf = async (uploadId: string) =>
+  (await t.db.select().from(productImages).where(eq(productImages.uploadId, uploadId)))[0]!;
+
+describe('ai jobs', () => {
+  const subject = { kind: 'SUGGEST' as const, keys: ['p/a.webp'] };
+
+  it('a job runs once', async () => {
+    const { id } = await createJob(t.db, editor.id, 'SUGGEST', subject);
+    expect(await getJob(t.db, id)).toMatchObject({
+      kind: 'SUGGEST',
+      status: 'QUEUED',
+      result: null,
+      error: null,
+      createdBy: editor.id, // the job route answers only the person who started it
+    });
+    expect(await startJob(t.db, id)).toBe(true);
+    await finishJob(t.db, id, { ok: 1 });
+    expect(await startJob(t.db, id)).toBe(false);
+    await finishJob(t.db, id, { ok: 2 });
+    await failJob(t.db, id, 'late');
+    expect(await getJob(t.db, id)).toMatchObject({ status: 'DONE', result: { ok: 1 }, error: null });
+  });
+
+  it('a started job can start again (a retry) and counts its attempts', async () => {
+    const { id } = await createJob(t.db, null, 'SUGGEST', subject);
+    expect(await startJob(t.db, id)).toBe(true);
+    expect(await startJob(t.db, id)).toBe(true);
+    const [row] = await t.db.select().from(aiJobs).where(eq(aiJobs.id, id));
+    expect(row!.attempts).toBe(2);
+    expect(row!.createdBy).toBeNull();
+  });
+
+  it('a queued job can fail', async () => {
+    const { id } = await createJob(t.db, editor.id, 'TRANSLATE', {
+      kind: 'TRANSLATE',
+      nameAr: 'قميص',
+      descriptionAr: null,
+      materialAr: null,
+      colorNamesAr: ['أبيض'],
+    });
+    await failJob(t.db, id, 'no worker');
+    expect(await getJob(t.db, id)).toMatchObject({ status: 'FAILED', error: 'no worker' });
+    expect(await startJob(t.db, id)).toBe(false);
+  });
+
+  it('a queued job cannot finish before it starts', async () => {
+    const { id } = await createJob(t.db, editor.id, 'SUGGEST', subject);
+    await finishJob(t.db, id, { early: true });
+    expect(await getJob(t.db, id)).toMatchObject({ status: 'QUEUED', result: null });
+  });
+
+  it('an unknown job is null', async () => {
+    expect(await getJob(t.db, '00000000-0000-4000-8000-000000000000')).toBeNull();
+  });
+});
+
+describe('style results', () => {
+  it('a style result before the save lands on the upload, and the photo keeps it', async () => {
+    const u = await upload({ status: 'PENDING' });
+    expect(
+      await setStyleResult(
+        t.db,
+        { uploadId: u.id },
+        { status: 'READY', styledKey: 's/early.webp', colorDelta: 1.5 },
+      ),
+    ).toEqual({
+      code: null,
+    });
+    const { code } = await publish([u]);
+    const img = await imageOf(u.id);
+    expect(img).toMatchObject({ styleStatus: 'READY', styledKey: 's/early.webp', colorDelta: 1.5 });
+    expect((await getListedProduct(t.db, code))!.variants[0]!.imageKeys).toEqual(['s/early.webp']);
+  });
+
+  it('a late style result lands on the published photo', async () => {
+    const u = await upload({ status: 'PENDING' });
+    const { code } = await publish([u]);
+    expect((await imageOf(u.id)).styleStatus).toBe('PENDING');
+    const r = await setStyleResult(
+      t.db,
+      { uploadId: u.id },
+      { status: 'READY', styledKey: 's/late.webp', colorDelta: 2 },
+    );
+    expect(r).toEqual({ code });
+    expect(await imageOf(u.id)).toMatchObject({
+      styleStatus: 'READY',
+      styledKey: 's/late.webp',
+      colorDelta: 2,
+    });
+    const [log] = await t.db
+      .select()
+      .from(auditLogs)
+      .where(and(eq(auditLogs.action, 'image.styled'), eq(auditLogs.entityId, code)));
+    expect(log).toMatchObject({ userId: null, entity: 'product' });
+  });
+
+  it('works by image id too, and an unlisted product returns no code', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await createProduct(t.db, editor, draft([u.id]), 'hidden');
+    const img = await imageOf(u.id);
+    expect(await setStyleResult(t.db, { imageId: img.id }, { status: 'FAILED' })).toEqual({ code: null });
+    expect((await imageOf(u.id)).styleStatus).toBe('FAILED');
+  });
+
+  it('a deleted photo stays deleted', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await publish([u]);
+    const img = await imageOf(u.id);
+    await t.db.update(productImages).set({ deletedAt: new Date() }).where(eq(productImages.id, img.id));
+    expect(
+      await setStyleResult(t.db, { uploadId: u.id }, { status: 'READY', styledKey: 's/x.webp' }),
+    ).toEqual({ code: null });
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'PENDING', styledKey: null });
+  });
+
+  it('a final result never overwrites a non-PENDING photo', async () => {
+    const u = await upload({ status: 'PENDING' });
+    const { code } = await publish([u]);
+    const img = await imageOf(u.id);
+    const set = (v: Partial<typeof productImages.$inferInsert>) =>
+      t.db.update(productImages).set(v).where(eq(productImages.id, img.id));
+
+    // The family picked the original and the photo went back to NONE: a late result is stale.
+    await set({ styleStatus: 'NONE', styledKey: null, colorDelta: null });
+    for (const status of ['READY', 'FAILED', 'COLOR_CHANGED'] as const) {
+      expect(await setStyleResult(t.db, { uploadId: u.id }, { status, styledKey: 's/stale.webp' })).toEqual({
+        code: null,
+      });
+      expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'NONE', styledKey: null });
+    }
+    // A finished photo is not overwritten by a second result either.
+    await set({ styleStatus: 'READY', styledKey: 's/first.webp', colorDelta: 1 });
+    await setStyleResult(t.db, { imageId: img.id }, { status: 'FAILED' });
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'READY', styledKey: 's/first.webp' });
+    // The upload row too.
+    const up = await upload({ status: 'READY', key: 's/up.webp' });
+    await setStyleResult(t.db, { uploadId: up.id }, { status: 'FAILED' });
+    expect((await t.db.select().from(uploads).where(eq(uploads.id, up.id)))[0]).toMatchObject({
+      styleStatus: 'READY',
+      styledKey: 's/up.webp',
+    });
+    // A PENDING write always applies (a new upload of the same photo starts again).
+    await setStyleResult(t.db, { imageId: img.id }, { status: 'PENDING' });
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'PENDING', styledKey: null });
+    expect(code).toBeTruthy();
+  });
+
+  it('the site shows the styled key only when READY', async () => {
+    const u = await upload();
+    const { code } = await publish([u]);
+    const img = await imageOf(u.id);
+    const keys = async () => (await getListedProduct(t.db, code))!.variants[0]!.imageKeys;
+    const processed = img.processedKey!;
+    const set = (v: Partial<typeof productImages.$inferInsert>) =>
+      t.db.update(productImages).set(v).where(eq(productImages.id, img.id));
+
+    await set({ styledKey: 's/k.webp', styleStatus: 'NONE' });
+    expect(await keys()).toEqual([processed]);
+    for (const styleStatus of ['PENDING', 'FAILED', 'COLOR_CHANGED'] as const) {
+      await set({ styleStatus });
+      expect(await keys()).toEqual([processed]);
+    }
+    await set({ styleStatus: 'READY' });
+    expect(await keys()).toEqual(['s/k.webp']);
+    await set({ useOriginal: true });
+    expect(await keys()).toEqual([processed]);
+  });
+});
+
+describe('photos stuck on PENDING', () => {
+  // The real clock: other tests leave photos PENDING since "now", which must not count as stale.
+  const now = new Date();
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const upOf = async (id: string) => (await t.db.select().from(uploads).where(eq(uploads.id, id)))[0]!;
+  const setUp = (id: string, v: Partial<typeof uploads.$inferInsert>) =>
+    t.db.update(uploads).set(v).where(eq(uploads.id, id));
+  const setImg = (id: string, v: Partial<typeof productImages.$inferInsert>) =>
+    t.db.update(productImages).set(v).where(eq(productImages.uploadId, id));
+  const staleAudits = async (code: string) =>
+    (
+      await t.db
+        .select()
+        .from(auditLogs)
+        .where(and(eq(auditLogs.action, 'image.styled'), eq(auditLogs.entityId, code)))
+    ).filter((l) => (l.diff as { reason?: string }).reason === 'stale');
+
+  it('a PENDING write records when it started, and a result clears it', async () => {
+    const u = await upload();
+    const before = Date.now();
+    await setStyleResult(t.db, { uploadId: u.id }, { status: 'PENDING' });
+    const started = (await upOf(u.id)).stylePendingAt;
+    expect(started!.getTime()).toBeGreaterThanOrEqual(before - 2_000);
+    await setStyleResult(t.db, { uploadId: u.id }, { status: 'READY', styledKey: 's/ok.webp' });
+    expect(await upOf(u.id)).toMatchObject({ styleStatus: 'READY', stylePendingAt: null });
+    // The same on a published photo.
+    const w = await upload();
+    await publish([w]);
+    await setStyleResult(t.db, { uploadId: w.id }, { status: 'PENDING' });
+    expect((await imageOf(w.id)).stylePendingAt).toBeInstanceOf(Date);
+    await setStyleResult(t.db, { uploadId: w.id }, { status: 'FAILED' });
+    expect((await imageOf(w.id)).stylePendingAt).toBeNull();
+    // NONE (the queue was down) clears it too.
+    const v = await upload();
+    await setStyleResult(t.db, { uploadId: v.id }, { status: 'PENDING' });
+    await setStyleResult(t.db, { uploadId: v.id }, { status: 'NONE' });
+    expect(await upOf(v.id)).toMatchObject({ styleStatus: 'NONE', stylePendingAt: null });
+  });
+
+  it('a photo PENDING for more than 10 minutes becomes FAILED', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await setUp(u.id, { stylePendingAt: ago(STYLE_PENDING_LIMIT_MS + 1_000) });
+    const w = await upload({ status: 'PENDING' });
+    const { code } = await publish([w]);
+    await setImg(w.id, { stylePendingAt: ago(STYLE_PENDING_LIMIT_MS + 1_000) });
+
+    const r = await expireStaleStyling(t.db, now);
+    expect(r.uploads).toBeGreaterThanOrEqual(1);
+    expect(r.images).toBe(1);
+    expect(await upOf(u.id)).toMatchObject({ styleStatus: 'FAILED', stylePendingAt: null });
+    expect(await imageOf(w.id)).toMatchObject({ styleStatus: 'FAILED', stylePendingAt: null });
+    const audits = await staleAudits(code);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({
+      userId: null,
+      entity: 'product',
+      diff: { status: 'FAILED', reason: 'stale' },
+    });
+    // A second sweep finds nothing more to do.
+    expect(await expireStaleStyling(t.db, now)).toEqual({ uploads: 0, images: 0 });
+    expect(await staleAudits(code)).toHaveLength(1);
+  });
+
+  it('a photo PENDING for less than 10 minutes is left alone', async () => {
+    const u = await upload({ status: 'PENDING' });
+    const w = await upload({ status: 'PENDING' });
+    const { code } = await publish([w]);
+    const recent = ago(STYLE_PENDING_LIMIT_MS - 1_000);
+    await setUp(u.id, { stylePendingAt: recent });
+    await setImg(w.id, { stylePendingAt: recent });
+    await expireStaleStyling(t.db, now);
+    expect(await upOf(u.id)).toMatchObject({ styleStatus: 'PENDING', stylePendingAt: recent });
+    expect(await imageOf(w.id)).toMatchObject({ styleStatus: 'PENDING', stylePendingAt: recent });
+    expect(await staleAudits(code)).toHaveLength(0);
+  });
+
+  it('a deleted photo is not touched', async () => {
+    const u = await upload({ status: 'PENDING' });
+    const { code } = await publish([u]);
+    await setImg(u.id, { stylePendingAt: ago(STYLE_PENDING_LIMIT_MS * 2), deletedAt: new Date() });
+    await expireStaleStyling(t.db, now);
+    expect((await imageOf(u.id)).styleStatus).toBe('PENDING');
+    expect(await staleAudits(code)).toHaveLength(0);
+  });
+
+  it('READY, COLOR_CHANGED and NONE photos are not touched', async () => {
+    const old = ago(STYLE_PENDING_LIMIT_MS * 2);
+    for (const status of ['READY', 'COLOR_CHANGED', 'NONE'] as const) {
+      const styledKey = status === 'READY' ? 's/done.webp' : null; // READY needs its key (0010)
+      const u = await upload();
+      await setUp(u.id, { styleStatus: status, styledKey, stylePendingAt: old });
+      const w = await upload();
+      await publish([w]);
+      await setImg(w.id, { styleStatus: status, styledKey, stylePendingAt: old });
+      await expireStaleStyling(t.db, now);
+      expect((await upOf(u.id)).styleStatus).toBe(status);
+      expect((await imageOf(w.id)).styleStatus).toBe(status);
+    }
+  });
+
+  it('a late result after expiry does not overwrite FAILED', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await publish([u]);
+    const old = ago(STYLE_PENDING_LIMIT_MS + 1_000);
+    await setImg(u.id, { stylePendingAt: old });
+    await expireStaleStyling(t.db, now);
+    // An upload that is still unsaved gets the same.
+    const v = await upload({ status: 'PENDING' });
+    await setUp(v.id, { stylePendingAt: old });
+    await expireStaleStyling(t.db, now);
+    await setStyleResult(t.db, { uploadId: v.id }, { status: 'READY', styledKey: 's/late.webp' });
+    expect(await upOf(v.id)).toMatchObject({ styleStatus: 'FAILED', styledKey: null });
+    await setStyleResult(t.db, { uploadId: u.id }, { status: 'READY', styledKey: 's/late.webp' });
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'FAILED', styledKey: null });
+  });
+
+  it('insertImages carries style_pending_at from the upload', async () => {
+    const u = await upload({ status: 'PENDING' });
+    const at = ago(120_000);
+    await setUp(u.id, { stylePendingAt: at });
+    await publish([u]);
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'PENDING', stylePendingAt: at });
+  });
+});
+
+describe('the rejected styled copy (Task 9b)', () => {
+  const upRow = async (id: string) => (await t.db.select().from(uploads).where(eq(uploads.id, id)))[0]!;
+
+  it('COLOR_CHANGED stores rejected_key on the upload, the save copies it, and the site never shows it', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await setStyleResult(
+      t.db,
+      { uploadId: u.id },
+      { status: 'COLOR_CHANGED', colorDelta: 14, rejectedKey: `rejected/${u.id}.webp` },
+    );
+    expect(await upRow(u.id)).toMatchObject({
+      styleStatus: 'COLOR_CHANGED',
+      styledKey: null,
+      rejectedKey: `rejected/${u.id}.webp`,
+    });
+
+    const { code } = await publish([u]);
+    const img = await imageOf(u.id);
+    expect(img).toMatchObject({ styleStatus: 'COLOR_CHANGED', rejectedKey: `rejected/${u.id}.webp` });
+    // The site: the product page and the card both show the clean copy.
+    expect((await getListedProduct(t.db, code))!.variants[0]!.imageKeys).toEqual([img.processedKey]);
+    const card = (await newArrivals(t.db, 100)).find((c) => c.code === code)!;
+    expect(card.coverKey).toBe(img.processedKey);
+    // The admin carries it for StateBadImage, and still shows the clean copy as the photo.
+    const [shown] = (await getAdminProduct(t.db, code))!.variants[0]!.images;
+    expect(shown).toMatchObject({
+      publicKey: img.processedKey,
+      styleStatus: 'COLOR_CHANGED',
+      rejectedKey: `rejected/${u.id}.webp`,
+    });
+  });
+
+  it('a late COLOR_CHANGED lands on the published photo; a retry and a later READY clear it', async () => {
+    const u = await upload({ status: 'PENDING' });
+    const { code } = await publish([u]);
+    const img = await imageOf(u.id);
+    await setStyleResult(
+      t.db,
+      { imageId: img.id },
+      { status: 'COLOR_CHANGED', colorDelta: 9, rejectedKey: `rejected/${img.id}.webp` },
+    );
+    expect(await imageOf(u.id)).toMatchObject({ rejectedKey: `rejected/${img.id}.webp` });
+    expect((await getListedProduct(t.db, code))!.variants[0]!.imageKeys).toEqual([img.processedKey]);
+
+    await setStyleResult(t.db, { imageId: img.id }, { status: 'PENDING' });
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'PENDING', rejectedKey: null });
+
+    await setStyleResult(
+      t.db,
+      { imageId: img.id },
+      { status: 'COLOR_CHANGED', rejectedKey: `rejected/${img.id}.webp` },
+    );
+    await t.db.update(productImages).set({ styleStatus: 'PENDING' }).where(eq(productImages.id, img.id));
+    await setStyleResult(t.db, { imageId: img.id }, { status: 'READY', styledKey: 's/good.webp' });
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'READY', rejectedKey: null });
+  });
+
+  it('only COLOR_CHANGED may carry a rejected key, and FAILED clears it', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await expect(
+      setStyleResult(
+        t.db,
+        { uploadId: u.id },
+        { status: 'READY', styledKey: 's/a.webp', rejectedKey: 'rejected/a.webp' },
+      ),
+    ).rejects.toThrow(/COLOR_CHANGED/);
+    await t.db.update(uploads).set({ rejectedKey: 'rejected/old.webp' }).where(eq(uploads.id, u.id));
+    await setStyleResult(t.db, { uploadId: u.id }, { status: 'FAILED' });
+    expect(await upRow(u.id)).toMatchObject({ styleStatus: 'FAILED', rejectedKey: null });
+  });
+
+  it('isRejectedKey: only the rejected key of a live photo', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await setStyleResult(
+      t.db,
+      { uploadId: u.id },
+      { status: 'COLOR_CHANGED', rejectedKey: `rejected/${u.id}.webp` },
+    );
+    // Still an upload, on no product: not a photo the admin shows.
+    expect(await isRejectedKey(t.db, `rejected/${u.id}.webp`)).toBe(false);
+    await publish([u]);
+    const img = await imageOf(u.id);
+    expect(await isRejectedKey(t.db, `rejected/${u.id}.webp`)).toBe(true);
+    // Unknown, and the photo's other keys (they are not served by this).
+    for (const key of ['rejected/nothing.webp', img.originalKey, img.processedKey!, ''])
+      expect(await isRejectedKey(t.db, key), key).toBe(false);
+    // A deleted photo, or a deleted colour.
+    await t.db.update(variants).set({ deletedAt: new Date() }).where(eq(variants.id, img.variantId));
+    expect(await isRejectedKey(t.db, `rejected/${u.id}.webp`)).toBe(false);
+    await t.db.update(variants).set({ deletedAt: null }).where(eq(variants.id, img.variantId));
+    await t.db.update(productImages).set({ deletedAt: new Date() }).where(eq(productImages.id, img.id));
+    expect(await isRejectedKey(t.db, `rejected/${u.id}.webp`)).toBe(false);
+  });
+});
+
+describe('READY needs a styled key (0010)', () => {
+  /** The Postgres error under drizzle's wrapper. */
+  const pgError = async (p: Promise<unknown>) => {
+    const e = (await p.then(
+      () => null,
+      (err: unknown) => err,
+    )) as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } } | null;
+    const pg = e?.cause ?? e;
+    return pg ? { code: pg.code, constraint: pg.constraint } : null;
+  };
+
+  it('a raw update to READY with a null styled_key is rejected, on uploads and product_images', async () => {
+    const u = await upload();
+    expect(
+      await pgError(
+        t.db.execute(sql`UPDATE uploads SET style_status = 'READY', styled_key = NULL WHERE id = ${u.id}`),
+      ),
+    ).toEqual({ code: '23514', constraint: 'uploads_ready_needs_styled_key' });
+
+    const v = await upload();
+    await publish([v]);
+    const img = await imageOf(v.id);
+    expect(
+      await pgError(
+        t.db.execute(
+          sql`UPDATE product_images SET style_status = 'READY', styled_key = NULL WHERE id = ${img.id}`,
+        ),
+      ),
+    ).toEqual({ code: '23514', constraint: 'product_images_ready_needs_styled_key' });
+    // Clearing the key of a READY photo is the same mistake.
+    await t.db.execute(
+      sql`UPDATE product_images SET style_status = 'READY', styled_key = 's/r.webp' WHERE id = ${img.id}`,
+    );
+    expect(
+      await pgError(t.db.execute(sql`UPDATE product_images SET styled_key = NULL WHERE id = ${img.id}`)),
+    ).toEqual({ code: '23514', constraint: 'product_images_ready_needs_styled_key' });
+  });
+
+  it('READY with a key, and every other status without one, are allowed', async () => {
+    const u = await upload();
+    for (const status of ['NONE', 'PENDING', 'FAILED', 'COLOR_CHANGED'] as const)
+      await t.db.execute(
+        sql`UPDATE uploads SET style_status = ${status}, styled_key = NULL WHERE id = ${u.id}`,
+      );
+    await t.db.execute(
+      sql`UPDATE uploads SET style_status = 'READY', styled_key = 's/ok.webp' WHERE id = ${u.id}`,
+    );
+    expect((await t.db.select().from(uploads).where(eq(uploads.id, u.id)))[0]).toMatchObject({
+      styleStatus: 'READY',
+      styledKey: 's/ok.webp',
+    });
+  });
+});

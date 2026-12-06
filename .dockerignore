@@ -1,0 +1,13 @@
+# Keeps the build context small and secrets out of it.
+**/node_modules
+**/.next
+.git
+.env
+.env.*
+!.env.example
+*.png
+*.jpg
+*.jpeg
+*.heic
+.superpowers
+**/.DS_Store

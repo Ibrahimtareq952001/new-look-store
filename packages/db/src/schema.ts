@@ -2,15 +2,17 @@
  * New Look database schema (design doc §7, plus sessions and login attempts for auth).
  * Arabic fields are required; English fields are nullable until translated (§9 c).
  */
-import type { OpeningHours } from '@newlook/core';
+import type { AiJobSubject, OpeningHours } from '@newlook/core';
 import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
   pgEnum,
   pgTable,
+  real,
   primaryKey,
   text,
   timestamp,
@@ -26,6 +28,10 @@ export const occasion = pgEnum('occasion', ['WEDDINGS', 'WORK', 'CASUAL', 'WINTE
 export const translationStatus = pgEnum('translation_status', ['COMPLETE', 'MISSING', 'STALE']);
 export const imageStatus = pgEnum('image_status', ['PENDING', 'PROCESSING', 'READY', 'FAILED']);
 export const role = pgEnum('role', ['OWNER', 'EDITOR']);
+export const aiJobKind = pgEnum('ai_job_kind', ['SUGGEST', 'TRANSLATE']);
+export const aiJobStatus = pgEnum('ai_job_status', ['QUEUED', 'RUNNING', 'DONE', 'FAILED']);
+/** Styling of a photo (P6). The site shows styled_key only when READY and not use_original. */
+export const styleStatus = pgEnum('style_status', ['NONE', 'PENDING', 'READY', 'FAILED', 'COLOR_CHANGED']);
 
 /** Size systems are data, editable in the admin (letters S–4XL, numbers 30–54, …). */
 export const sizeSystems = pgTable('size_systems', {
@@ -124,21 +130,49 @@ export const variantSizes = pgTable(
   (t) => [uniqueIndex('variant_sizes_variant_size_uq').on(t.variantId, t.size)],
 );
 
-export const productImages = pgTable('product_images', {
-  id: id(),
-  variantId: uuid('variant_id')
-    .notNull()
-    .references(() => variants.id, { onDelete: 'cascade' }),
-  originalKey: text('original_key').notNull(),
-  processedKey: text('processed_key'),
-  position: integer('position').notNull().default(0),
-  status: imageStatus('status').notNull().default('PENDING'),
-  /** True when the family chose the original over the processed photo. */
-  useOriginal: boolean('use_original').notNull().default(false),
-  createdAt: createdAt(),
-  /** "×" on a photo: gone from the admin and the site; the row and its original stay (decision 2026-12-05). */
-  deletedAt: timestamp('deleted_at', { withTimezone: true }),
-});
+export const productImages = pgTable(
+  'product_images',
+  {
+    id: id(),
+    variantId: uuid('variant_id')
+      .notNull()
+      .references(() => variants.id, { onDelete: 'cascade' }),
+    originalKey: text('original_key').notNull(),
+    processedKey: text('processed_key'),
+    position: integer('position').notNull().default(0),
+    status: imageStatus('status').notNull().default('PENDING'),
+    /** True when the family chose the original over the processed photo. */
+    useOriginal: boolean('use_original').notNull().default(false),
+    styledKey: text('styled_key'),
+    styleStatus: styleStatus('style_status').notNull().default('NONE'),
+    /** Delta E 2000 between the processed and the styled photo. */
+    colorDelta: real('color_delta'),
+    /**
+     * COLOR_CHANGED only: the styled copy the colour check rejected, in the private originals bucket
+     * (`rejected/{id}.webp`), shown beside the original on StateBadImage. Never on the site (Task 9b).
+     */
+    rejectedKey: text('rejected_key'),
+    /** When styling went PENDING; null otherwise. A photo PENDING for over 10 minutes is marked FAILED. */
+    stylePendingAt: timestamp('style_pending_at', { withTimezone: true }),
+    /**
+     * The upload this photo came from, so a late style result finds it. No foreign key: a save
+     * deletes the uploads row in the same transaction that inserts the image.
+     */
+    uploadId: uuid('upload_id'),
+    createdAt: createdAt(),
+    /** "×" on a photo: gone from the admin and the site; the row and its original stay (decision 2026-12-05). */
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('product_images_upload_idx').on(t.uploadId),
+    index('product_images_style_pending_idx').on(t.styleStatus, t.stylePendingAt),
+    // A READY photo is shown from its styled copy, so it must have one (0010).
+    check(
+      'product_images_ready_needs_styled_key',
+      sql`${t.styleStatus} <> 'READY' OR ${t.styledKey} IS NOT NULL`,
+    ),
+  ],
+);
 
 /** Photos uploaded in the admin that aren't attached to a colour yet (P7 cleans up old ones). */
 export const uploads = pgTable(
@@ -150,9 +184,20 @@ export const uploads = pgTable(
     publicKey: text('public_key').notNull(),
     width: integer('width').notNull(),
     height: integer('height').notNull(),
+    styledKey: text('styled_key'),
+    styleStatus: styleStatus('style_status').notNull().default('NONE'),
+    colorDelta: real('color_delta'),
+    /** COLOR_CHANGED only: the rejected styled copy, private (see product_images). */
+    rejectedKey: text('rejected_key'),
+    /** When styling went PENDING; null otherwise (see product_images). */
+    stylePendingAt: timestamp('style_pending_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [index('uploads_user_idx').on(t.userId)],
+  (t) => [
+    index('uploads_user_idx').on(t.userId),
+    index('uploads_style_pending_idx').on(t.styleStatus, t.stylePendingAt),
+    check('uploads_ready_needs_styled_key', sql`${t.styleStatus} <> 'READY' OR ${t.styledKey} IS NOT NULL`),
+  ],
 );
 
 /** Single row (id = 1). */
@@ -232,6 +277,20 @@ export const adminWrites = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.key] })],
 );
+
+/** A slow AI call (suggest, translate) the phone starts and then polls. */
+export const aiJobs = pgTable('ai_jobs', {
+  id: id(),
+  kind: aiJobKind('kind').notNull(),
+  status: aiJobStatus('status').notNull().default('QUEUED'),
+  subject: jsonb('subject').$type<AiJobSubject>().notNull(),
+  result: jsonb('result'),
+  error: text('error'),
+  attempts: integer('attempts').notNull().default(0),
+  createdBy: uuid('created_by'),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const auditLogs = pgTable('audit_logs', {
   id: id(),

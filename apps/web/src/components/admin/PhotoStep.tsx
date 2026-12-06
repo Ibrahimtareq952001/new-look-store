@@ -1,17 +1,24 @@
 'use client';
 
 import Link from 'next/link';
-import type { ChangeEvent } from 'react';
+import type { ChangeEvent, ReactNode } from 'react';
 import { copy } from '@/lib/admin/copy';
 import { PhotoGrid } from './PhotoGrid';
 import { PHOTO_ACCEPT as ACCEPT, type usePhotoUploads } from './usePhotoUploads';
+import { useUploadStyles } from './useUploadStyles';
 import styles from './add.module.css';
 
-type Props = { uploads: ReturnType<typeof usePhotoUploads>; nextHref: string };
+type Props = {
+  uploads: ReturnType<typeof usePhotoUploads>;
+  nextHref: string;
+  /** Under the photos (P6: "بنجهّزلك الاسم والوصف…" while the suggestions are made). */
+  note?: ReactNode;
+};
 
 /** Step 1 (AdminAddPhotos): take or pick photos; each one uploads as soon as it is chosen. */
-export function PhotoStep({ uploads, nextHref }: Props) {
+export function PhotoStep({ uploads, nextHref, note }: Props) {
   const { photos, limitHit, add, retry, remove, move } = uploads;
+  const shown = useUploadStyles(photos); // each photo with its "اتنضّفت" / "بتتنضّف…" tag (P6)
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files?.length) add(e.target.files);
     e.target.value = ''; // the same photo can be picked again after a delete
@@ -42,7 +49,7 @@ export function PhotoStep({ uploads, nextHref }: Props) {
         {photos.length > 0 ? (
           <section className={styles.photosSection}>
             <p className={styles.photosHead}>{copy.add.photosCount(ready)}</p>
-            <PhotoGrid photos={photos} onRetry={retry} onRemove={remove} onMove={move} />
+            <PhotoGrid photos={shown} onRetry={retry} onRemove={remove} onMove={move} />
           </section>
         ) : null}
         {limitHit ? (
@@ -50,6 +57,7 @@ export function PhotoStep({ uploads, nextHref }: Props) {
             {copy.photo.limit}
           </p>
         ) : null}
+        {note}
 
         <section className={styles.tips}>
           <span className={styles.tipsTitle}>{copy.add.tipsTitle}</span>

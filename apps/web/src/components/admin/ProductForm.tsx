@@ -1,11 +1,14 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ErrorKey, ProductField } from '@newlook/core/admin';
+import type { FormField } from '@newlook/core/ai';
 import { copy, digits } from '@/lib/admin/copy';
+import { ENGLISH_FIELDS } from '@/lib/admin/suggestions';
 import { ColourPicker, type Colour } from './ColourPicker';
 import { NewSizeSystemDialog } from './NewSizeSystemDialog';
 import { SizeSystemPicker, type SizeSystem } from './SizeSystemPicker';
+import { SuggestedTag } from './SuggestionNotes';
 import styles from './add.module.css';
 
 /** Everything the form holds, as typed. Saved whole in the draft. */
@@ -58,6 +61,26 @@ export type ProductType = {
 };
 export type FormErrors = Partial<Record<ProductField, ErrorKey>>;
 
+/** Picking a type brings its size system and range (the hint line then says so). */
+export function typePatch(
+  typeKey: string,
+  types: ProductType[],
+  systems: SizeSystem[],
+): Partial<ProductFields> {
+  const t = types.find((x) => x.key === typeKey);
+  const s = t && systems.find((x) => x.key === t.systemKey);
+  return t && s
+    ? {
+        typeKey: t.key,
+        systemKey: s.key,
+        rangeFrom: t.defaultFrom,
+        rangeTo: t.defaultTo,
+        closed: [],
+        autoFilled: true,
+      }
+    : { typeKey };
+}
+
 /** Where focus goes for each error, in the order the fields appear. */
 const FOCUS: readonly (readonly [ProductField, string])[] = [
   ['photos', 'e-photos'],
@@ -85,12 +108,24 @@ type Props = {
   top?: ReactNode;
   /** In place of the English details (the edit screen's translation fields). */
   english?: ReactNode;
+  /** At the end of the add form's English fields: "ترجم تاني من العربي" (P6). */
+  englishEnd?: ReactNode;
   /** The buttons, inside the form. */
   children: ReactNode;
+  /** Fields a suggestion filled and nobody changed since (P6): each shows "اقتراح". */
+  suggested?: readonly FormField[];
 };
 
-const describe = (field: ProductField, errors: FormErrors) =>
-  errors[field] ? { 'aria-invalid': true as const, 'aria-describedby': `e-${field}` } : {};
+/** aria-describedby from what applies: a field's "اقتراح" tag, its error. */
+const describedBy = (...ids: (string | false | undefined)[]) => {
+  const list = ids.filter(Boolean).join(' ');
+  return list ? { 'aria-describedby': list } : {};
+};
+
+const describe = (field: ProductField, errors: FormErrors, tag?: string | false) => ({
+  ...(errors[field] ? { 'aria-invalid': true as const } : {}),
+  ...describedBy(tag, errors[field] && `e-${field}`),
+});
 
 function ErrorLine({ field, errors }: { field: ProductField; errors: FormErrors }) {
   const key = errors[field];
@@ -102,8 +137,8 @@ function ErrorLine({ field, errors }: { field: ProductField; errors: FormErrors 
 }
 
 /**
- * AdminAddReview's fields, in its order, without the AI lines (plan Choice 1). Shared by the
- * add screen and the edit screen (Task 7).
+ * AdminAddReview's fields, in its order. Shared by the add screen and the edit screen (Task 7);
+ * the add screen also passes the fields a suggestion filled (P6), and each shows "اقتراح".
  */
 export function ProductForm({
   mode,
@@ -117,9 +152,22 @@ export function ProductForm({
   onSubmit,
   top,
   english,
+  englishEnd,
   children,
+  suggested = [],
 }: Props) {
   const [otherOpen, setOtherOpen] = useState(false);
+  /** A suggested field's tag id, for its label and its aria-describedby; false when it has none. */
+  const tagId = (f: FormField) => suggested.includes(f) && `t-${f}`;
+  const tag = (f: FormField) => (suggested.includes(f) ? <SuggestedTag id={`t-${f}`} /> : null);
+  const mark = (f: FormField) => (suggested.includes(f) ? styles.suggested : undefined);
+  const autoTranslated = ENGLISH_FIELDS.some((f) => suggested.includes(f));
+  const englishRef = useRef<HTMLDetailsElement>(null);
+  // English the AI wrote is shown, not left folded away (AdminAddReview): the section opens when a
+  // suggestion fills it, and again after a reload. It never folds itself while someone types.
+  useEffect(() => {
+    if (autoTranslated && englishRef.current) englishRef.current.open = true;
+  }, [autoTranslated]);
 
   useEffect(() => {
     if (focusTick === 0) return;
@@ -138,27 +186,16 @@ export function ProductForm({
 
   const typeField = (
     <div className={styles.field}>
-      <label htmlFor="f-type">{copy.add.type}</label>
+      <label htmlFor="f-type" className={styles.labelRow}>
+        {copy.add.type}
+        {tag('typeKey')}
+      </label>
       <select
         id="f-type"
         value={v.typeKey}
-        {...describe('typeKey', errors)}
-        onChange={(e) => {
-          const t = types.find((x) => x.key === e.target.value);
-          const s = t && systems.find((x) => x.key === t.systemKey);
-          onChange(
-            t && s
-              ? {
-                  typeKey: t.key,
-                  systemKey: s.key,
-                  rangeFrom: t.defaultFrom,
-                  rangeTo: t.defaultTo,
-                  closed: [],
-                  autoFilled: true,
-                }
-              : { typeKey: e.target.value },
-          );
-        }}
+        className={mark('typeKey')}
+        {...describe('typeKey', errors, tagId('typeKey'))}
+        onChange={(e) => onChange(typePatch(e.target.value, types, systems))}
       >
         <option value="">{copy.add.chooseType}</option>
         {types.map((t) => (
@@ -197,23 +234,32 @@ export function ProductForm({
       >
         {top}
         <label className={styles.field}>
-          <span>{copy.add.name}</span>
+          <span className={styles.labelRow}>
+            {copy.add.name}
+            {tag('nameAr')}
+          </span>
           <input
             id="f-name"
             type="text"
             value={v.nameAr}
+            className={mark('nameAr')}
             onChange={(e) => onChange({ nameAr: e.target.value })}
-            {...describe('nameAr', errors)}
+            {...describe('nameAr', errors, tagId('nameAr'))}
           />
         </label>
         <ErrorLine field="nameAr" errors={errors} />
 
         <label className={styles.field}>
-          <span>{copy.add.description}</span>
+          <span className={styles.labelRow}>
+            {copy.add.description}
+            {tag('descriptionAr')}
+          </span>
           <textarea
             rows={3}
             value={v.descriptionAr}
+            className={mark('descriptionAr')}
             onChange={(e) => onChange({ descriptionAr: e.target.value })}
+            {...describedBy(tagId('descriptionAr'))}
           />
         </label>
 
@@ -224,6 +270,7 @@ export function ProductForm({
             onChange={(colour) => onChange({ colour })}
             error={errors.colour ? copy.error[errors.colour] : undefined}
             beside={typeField}
+            suggested={suggested.includes('colorNameAr')}
           />
         ) : (
           typeField
@@ -231,9 +278,12 @@ export function ProductForm({
 
         <fieldset
           className={styles.group}
-          {...(errors.occasions ? { 'aria-describedby': 'e-occasions' } : {})}
+          {...describedBy(tagId('occasions'), errors.occasions && 'e-occasions')}
         >
-          <legend className={styles.legendSmall}>{copy.add.occasions}</legend>
+          <legend className={`${styles.legendSmall} ${styles.legendRow}`}>
+            {copy.add.occasions}
+            {tag('occasions')}
+          </legend>
           <div className={styles.chips}>
             {copy.add.occasionNames.map(([key, label], i) => {
               const on = v.occasions.includes(key);
@@ -258,8 +308,11 @@ export function ProductForm({
         </fieldset>
 
         {english ?? (
-          <details className={styles.english}>
-            <summary>{copy.english.title}</summary>
+          <details ref={englishRef} className={styles.english}>
+            <summary>
+              {autoTranslated ? copy.ai.englishTitle : copy.english.title}
+              {autoTranslated ? <span className={styles.tag}>{copy.ai.autoTranslated}</span> : null}
+            </summary>
             <div className={styles.englishFields}>
               <p className={styles.note}>{copy.english.hint}</p>
               <label className={styles.field}>
@@ -269,6 +322,7 @@ export function ProductForm({
                   lang="en"
                   dir="ltr"
                   value={v.nameEn}
+                  className={mark('nameEn')}
                   onChange={(e) => onChange({ nameEn: e.target.value })}
                 />
               </label>
@@ -279,6 +333,7 @@ export function ProductForm({
                   lang="en"
                   dir="ltr"
                   value={v.descriptionEn}
+                  className={mark('descriptionEn')}
                   onChange={(e) => onChange({ descriptionEn: e.target.value })}
                 />
               </label>
@@ -289,6 +344,7 @@ export function ProductForm({
                   lang="en"
                   dir="ltr"
                   value={v.materialEn}
+                  className={mark('materialEn')}
                   onChange={(e) => onChange({ materialEn: e.target.value })}
                 />
               </label>
@@ -299,9 +355,11 @@ export function ProductForm({
                   lang="en"
                   dir="ltr"
                   value={v.colour.nameEn}
+                  className={mark('colorNameEn')}
                   onChange={(e) => onChange({ colour: { ...v.colour, nameEn: e.target.value } })}
                 />
               </label>
+              {englishEnd}
             </div>
           </details>
         )}
@@ -343,7 +401,9 @@ export function ProductForm({
             <ErrorLine field="price" errors={errors} />
           </div>
           <label className={styles.field}>
-            <span>{copy.add.material}</span>
+            <span className={styles.labelRow}>
+              {copy.add.material}
+            </span>
             <input
               type="text"
               value={v.materialAr}

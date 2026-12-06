@@ -2,7 +2,7 @@
  * Direct database access for the admin specs: each spec puts back what it changes in afterAll,
  * so a test that stops halfway does not leave the demo data changed for the next run.
  */
-import { and, asc, eq, inArray, like } from 'drizzle-orm';
+import { and, asc, eq, inArray, like, or } from 'drizzle-orm';
 import {
   createDb,
   productImages,
@@ -86,6 +86,24 @@ export function originalKeysOf(code: string, colourAr: string) {
       .where(and(eq(products.code, code), eq(variants.colorNameAr, colourAr)))
       .orderBy(asc(productImages.position), asc(productImages.createdAt));
     return rows.map((r) => r.key);
+  });
+}
+
+/**
+ * The file names a photo can have on the site: its clean copy, and its styled copy once the worker
+ * made one (P6). The photo is known by the file the admin shows, which is the one the site shows
+ * (imageKeyOf): either of the two. Read it after the site visit: a styled key appears at most once.
+ */
+export function siteNamesOf(file: string) {
+  return withDb(async (db) => {
+    const [row] = await db
+      .select({ processedKey: productImages.processedKey, styledKey: productImages.styledKey })
+      .from(productImages)
+      .where(
+        or(eq(productImages.processedKey, `products/${file}`), eq(productImages.styledKey, `styled/${file}`)),
+      );
+    if (!row) throw new Error(`no photo with the file ${file}`);
+    return [row.processedKey, row.styledKey].flatMap((k) => (k ? [k.split('/').pop()!] : []));
   });
 }
 

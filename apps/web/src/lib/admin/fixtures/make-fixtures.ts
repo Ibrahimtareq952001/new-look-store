@@ -9,6 +9,10 @@
  * broken.heic      a real HEIC's first 64 bytes (a valid ftyp box), then nothing usable.
  * transparent.png  64×64, left half fully transparent.
  * not-an-image.jpg a PDF header with a .jpg name.
+ * ai-white-shirt.jpg 400×500, a pale blue shirt on a pure white wall (the e2e AI stub darkens the
+ *                  cutout of a photo whose top-left pixel is white, so its colour check fails).
+ * ai-dark.jpg      400×500, a charcoal piece on black (the stub's /suggest answers bad_output).
+ *                  Both carry the same GPS (0°N 0°E) as rotated-gps.jpg.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -17,6 +21,14 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
+
+/** EXIF GPS 0°N 0°E: in the ocean, never a real place. */
+const NOWHERE = {
+  GPSLatitudeRef: 'N',
+  GPSLatitude: '0/1 0/1 0/1',
+  GPSLongitudeRef: 'E',
+  GPSLongitude: '0/1 0/1 0/1',
+};
 
 const W = 400;
 const H = 300;
@@ -37,12 +49,7 @@ await sharp(rgb, { raw: { width: W, height: H, channels: 3 } })
   .jpeg({ quality: 90 })
   .withExif({
     IFD0: { Make: 'NewLookTest', Model: 'Fixture' },
-    IFD3: {
-      GPSLatitudeRef: 'N',
-      GPSLatitude: '0/1 0/1 0/1',
-      GPSLongitudeRef: 'E',
-      GPSLongitude: '0/1 0/1 0/1',
-    },
+    IFD3: NOWHERE,
   })
   .withMetadata({ orientation: 6 })
   .toFile(path.join(dir, 'rotated-gps.jpg'));
@@ -65,6 +72,20 @@ writeFileSync(
   path.join(dir, 'broken.heic'),
   Buffer.concat([readFileSync(heic).subarray(0, 64), Buffer.alloc(512, 7)]),
 );
+
+/** A 400×500 photo: `piece` in the middle (a rounded rectangle), `wall` around it. */
+async function garment(name: string, wall: string, piece: string) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500">
+    <rect width="400" height="500" fill="${wall}"/>
+    <rect x="90" y="80" width="220" height="340" rx="30" fill="${piece}"/>
+  </svg>`;
+  await sharp(Buffer.from(svg))
+    .jpeg({ quality: 92 })
+    .withExif({ IFD0: { Make: 'NewLookTest', Model: 'Fixture' }, IFD3: NOWHERE })
+    .toFile(path.join(dir, name));
+}
+await garment('ai-white-shirt.jpg', '#FFFFFF', '#C8D7EB');
+await garment('ai-dark.jpg', '#0A0A0C', '#26262B');
 
 writeFileSync(path.join(dir, 'not-an-image.jpg'), '%PDF-1.4\n%âãÏÓ\n1 0 obj\n<< /Type /Catalog >>\nendobj\n');
 console.log('fixtures written');

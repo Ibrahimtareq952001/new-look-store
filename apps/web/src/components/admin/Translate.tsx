@@ -1,0 +1,45 @@
+/**
+ * Translation on request (P6, Task 10), as on the frozen boards: AdminAddReview's "ترجم تاني من
+ * العربي" with its line, and StateMissingTranslation's "ترجم الناقص". While a translation is on
+ * its way the button is busy (aria-busy) and both are off; a failed one shows StateAIFailed's
+ * block (TranslationFailed, its own line), whose "جرّب تاني" asks again.
+ */
+import { copy } from '@/lib/admin/copy';
+import { SparklesIcon } from './icons';
+import styles from './add.module.css';
+
+type Props = { onTranslate: () => void; waiting: boolean; disabled?: boolean };
+
+/** At the end of the English fields: always there, since the Arabic may change at any time. */
+export function TranslateAgain({ onTranslate, waiting, disabled = false }: Props) {
+  return (
+    <div className={styles.translateAgain}>
+      <button
+        type="button"
+        className={styles.translateAgainButton}
+        onClick={onTranslate}
+        disabled={waiting || disabled}
+        aria-busy={waiting || undefined}
+      >
+        {copy.ai.translateAgain}
+      </button>
+      <p className={styles.translateHint}>{copy.ai.translateAgainHint}</p>
+    </div>
+  );
+}
+
+/** In "الترجمة الإنجليزي ناقصة": fills only the empty English fields. */
+export function TranslateMissing({ onTranslate, waiting, disabled = false }: Props) {
+  return (
+    <button
+      type="button"
+      className={styles.aiRetry}
+      onClick={onTranslate}
+      disabled={waiting || disabled}
+      aria-busy={waiting || undefined}
+    >
+      <SparklesIcon />
+      {copy.ai.translateMissing}
+    </button>
+  );
+}

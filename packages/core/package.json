@@ -12,7 +12,9 @@
     "./catalog": "./src/catalog.ts",
     "./order": "./src/order.ts",
     "./sizes": "./src/sizes.ts",
-    "./product-code": "./src/product-code.ts"
+    "./product-code": "./src/product-code.ts",
+    "./ai": "./src/ai.ts",
+    "./color": "./src/color.ts"
   },
   "scripts": {
     "lint": "eslint src",

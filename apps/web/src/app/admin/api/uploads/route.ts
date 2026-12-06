@@ -5,10 +5,14 @@
  *
  *   401 no session · 403 another origin · 413 over 15 MB · 415 not a JPEG/PNG/WebP/HEIC we can read
  *   429 over 60 uploads in 10 minutes · 200 { id, previewUrl, width, height }
+ *
+ * After storing, the photo is queued for styling (P6). That never changes the answer: with the
+ * queue down the upload is still 200, and the photo simply stays as it is.
  */
 import { NextResponse, type NextRequest } from 'next/server';
 import { getCurrentUser } from '@/lib/auth/current';
 import { reserveInWindow } from '@/lib/auth/rate-limit';
+import { queueStyling } from '@/lib/admin/ai';
 import { sniffImage, storePhoto, UnreadablePhotoError } from '@/lib/admin/photos';
 import { getDb, getRedis, getS3 } from '@/lib/server/clients';
 import { mediaUrl, siteUrl } from '@/lib/site/media';
@@ -90,6 +94,8 @@ export async function POST(req: NextRequest) {
     if (e instanceof UnreadablePhotoError) return answer(415, 'type');
     throw e;
   }
+  // Before answering: a save right after this answer copies the photo's PENDING onto the product.
+  await queueStyling(getDb(), row.id);
   return NextResponse.json(
     { id: row.id, previewUrl: mediaUrl(row.publicKey), width: row.width, height: row.height },
     { headers: { 'Cache-Control': 'no-store' } },

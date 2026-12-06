@@ -1,15 +1,25 @@
 [project]
 name = "newlook-ai"
 version = "0.1.0"
-requires-python = ">=3.12"
+requires-python = "==3.12.*"
 dependencies = [
   "fastapi>=0.115",
-  "uvicorn>=0.30",
+  "uvicorn[standard]>=0.30",
+  "pydantic-settings>=2.4",
+  "httpx>=0.27",
+  "pillow>=10",
+  "rembg[cpu]>=2.0.60",
+  "numpy>=1.26",
   # opentelemetry-api 1.46.0 (2026-12-04) breaks fastapi 0.165.1's native telemetry: every request
   # fails with "get_logger() takes 1 positional argument". Lift this when fastapi supports it.
-  # The Python side has no lock file yet (pnpm has one): P6 adds it, with the real AI service.
   "opentelemetry-api>=1.44,<1.46",
 ]
 
-[project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27"]
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "httpx2"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+markers = ["model: runs the real rembg model; needs AI_MODEL_TESTS=1, never in CI"]

@@ -11,6 +11,7 @@
     "./seed": "./src/seed.ts",
     "./catalog": "./src/catalog.ts",
     "./admin": "./src/admin.ts",
+    "./ai": "./src/ai.ts",
     "./s3": "./src/s3.ts",
     "./demo": "./src/demo.ts",
     "./guard": "./src/guard.ts"

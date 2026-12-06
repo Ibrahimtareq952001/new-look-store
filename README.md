@@ -11,7 +11,7 @@ Website and admin for **New Look**, a menswear shop in Hanoville, Agami, Alexand
 | Data                   | PostgreSQL 16, Drizzle ORM, SQL migrations (`packages/db`)                                        |
 | Sessions and limits    | Redis 7                                                                                           |
 | Files                  | SeaweedFS (S3 API)                                                                                |
-| Background jobs and AI | `apps/worker` (Node, P6), `services/ai` (Python, FastAPI, P6)                                     |
+| Background jobs and AI | `apps/worker` (Node, BullMQ), `services/ai` (Python, FastAPI, rembg), Ollama                      |
 | Edge                   | Caddy (automatic HTTPS)                                                                           |
 | Quality                | Vitest, Playwright (mobile), ESLint, a logical-CSS check, GitHub Actions                          |
 
@@ -19,8 +19,8 @@ Design decisions are in [`docs/adr`](docs/adr).
 
 ```
 apps/web        Next.js: site (/, /en) and admin (/admin)
-apps/worker     background jobs (P6)
-services/ai     AI service (P6)
+apps/worker     background jobs: photo styling, suggestions, translation
+services/ai     AI service: cutout (rembg) and suggestions (OpenAI-compatible model)
 packages/core   domain logic, no I/O
 packages/db     schema, migrations, seed
 scripts/        infra check, design tokens, CSS checks
@@ -53,12 +53,43 @@ The site starts **hidden**: every page has `noindex`, `robots.txt` disallows eve
 
 In production the web container is never published directly: Caddy is the only way in. It sets `X-Real-IP`, which the login rate limit trusts.
 
+## AI: styled photos and suggestions
+
+Status: **built and tested with fake providers and a stub AI server; not yet run end to end** with Ollama and the real models. That bring-up and the acceptance with Ibrahim wait for Task 5 (the model measurements), which needs the 15 eval photos.
+
+What it does, and what it never does:
+
+- On upload, a photo is cut out and put on the shop's background (the **styled** copy). The site keeps showing the P5 clean copy until the styled one passes the colour check; if the colour moved too much (`COLOR_CHANGE_LIMIT`, provisionally ΔE 6) the admin shows "لون القطعة اتغيّر" with the original beside the rejected copy.
+- The rejected styled copy is kept privately in the `originals` bucket under `rejected/`. It is never on the site.
+- A photo stuck on "بتتنضّف…" for more than 10 minutes becomes FAILED and keeps its clean copy (NLK-94).
+- From the first three photos of the first colour, the add form is filled with suggestions (names, descriptions, type, occasions, colour names). The AI **never suggests the material**; it only translates what a person wrote there. Nothing is published by the AI: "انشر على الموقع" is always pressed by a person, and manual entry works with the AI off.
+
+Run it locally (after the steps above):
+
+```bash
+# Ollama natively on the Mac (not in Docker), reachable from containers as host.docker.internal:11434
+ollama serve &                      # skip if it already runs
+ollama pull qwen2.5vl:7b            # provisional AI_MODEL, until Task 5's report
+docker compose --profile ai up -d --wait   # builds and starts `ai` (127.0.0.1:18080) and `worker` too
+pnpm dev
+```
+
+- `ai` and `worker` are under the compose profile `ai`, so a plain `docker compose up -d --wait` starts only Postgres, Redis and SeaweedFS, as before P6. The `--profile ai` command has not been run end to end yet: the first build and bring-up are Task 5's.
+- Set `AI_TOKEN` and `INTERNAL_TOKEN` in `.env` (any values in dev; with `NODE_ENV=production` a value starting with `change-me` is refused by the worker, the AI service and the site). The `worker` container overrides the host addresses in `.env` with the compose service names; the site runs on the host, so the worker reaches it at `host.docker.internal:3000`.
+- The first photo downloads the cutout weights into the `aimodels` volume (`U2NET_HOME=/models`), so it is slow once.
+- `AI_QUEUE_PREFIX` must be the same for the site and the worker. Leave it empty; only the e2e sets it (`e2e`).
+- A hosted OpenAI-compatible API works through `AI_BASE_URL` and `AI_API_KEY`. It is off, and turning it on sends photos out of our server, so it is Ibrahim's decision.
+- On the server (P8), `docker compose --profile server --profile ai up -d` adds an `ollama` container.
+- The Python service's tests: `cd services/ai && uv sync --locked && uv run pytest -q`. No model runs in CI.
+
+See [`docs/adr/0006-ai-pipeline.md`](docs/adr/0006-ai-pipeline.md).
+
 ## Tests
 
 ```bash
 docker compose exec postgres createdb -U newlook newlook_test   # once
 pnpm lint && pnpm typecheck && pnpm test         # unit + integration (real Postgres and Redis)
-pnpm --filter @newlook/web e2e                    # Playwright: mobile, a desktop journey, and a SITE_PUBLIC=true server on :3101
+pnpm --filter @newlook/web e2e                    # (the local e2e command, NLK-97) Playwright: mobile, a desktop journey, and a SITE_PUBLIC=true server on :3101
 ```
 
 `e2e` prepares the e2e data and builds first whenever the build is missing, older than the code, not made right after `e2e:prepare` (a plain `pnpm build` holds dev data), or already used by an e2e run (a used build fails a second run with no real bug). Arguments pass through: `pnpm --filter @newlook/web e2e e2e/admin-add.spec.ts --project=admin`. A bare `playwright test` refuses to start on such a build locally (`E2E_ALLOW_STALE_BUILD=1` overrides it). CI builds right before its single run and is unaffected.

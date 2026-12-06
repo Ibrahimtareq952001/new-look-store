@@ -1,8 +1,10 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, useTransition, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, useTransition, type ChangeEvent, type FormEvent } from 'react';
+import type { FormField, Suggestion } from '@newlook/core/ai';
 import { copy, digits } from '@/lib/admin/copy';
+import { settledUploads, suggestColourName } from '@/lib/admin/suggestions';
 import { addVariantAction } from '@/app/admin/(app)/products/[code]/actions';
 import { AdminHeader } from './AdminHeader';
 import { ColourPicker, type Colour } from './ColourPicker';
@@ -10,6 +12,8 @@ import { PhotoGrid } from './PhotoGrid';
 import { CameraIcon } from './PhotoStep';
 import { useToast } from './Toast';
 import { PHOTO_ACCEPT, usePhotoUploads } from './usePhotoUploads';
+import { useUploadStyles } from './useUploadStyles';
+import { useSuggestions } from './useSuggestions';
 import styles from './add.module.css';
 import { newSaveKey } from '@/lib/admin/save-key';
 
@@ -21,17 +25,59 @@ type Props = {
   sizes: string[];
 };
 
-/** The frozen "لون جديد" screen: photos, the colour, and which of the product's sizes are in. */
+/** The colour as typed, whether its name is a suggestion nobody changed, and what was changed. */
+type ColourState = { colour: Colour; suggested: boolean; touched: FormField[] };
+
+/**
+ * The frozen "لون جديد" screen: photos, the colour, and which of the product's sizes are in. Its
+ * photos also make a suggestion (P6), and only the colour's Arabic name is taken from it.
+ */
 export function AddColour({ code, name, existing, sizes }: Props) {
   const router = useRouter();
   const toast = useToast();
   const uploads = usePhotoUploads();
-  const [colour, setColour] = useState<Colour>({ nameAr: '', nameEn: '', hex: '' });
+  const shownPhotos = useUploadStyles(uploads.photos); // with their cleaning tags (P6)
+  const [state, setState] = useState<ColourState>({
+    colour: { nameAr: '', nameEn: '', hex: '' },
+    suggested: false,
+    touched: [],
+  });
+  const { colour } = state;
+  const { status: aiStatus, start: startSuggestions } = useSuggestions(
+    useCallback(
+      (s: Suggestion) =>
+        setState((st) => {
+          const r = suggestColourName(st.colour, s, st.touched);
+          return { ...st, colour: r.colour, suggested: st.suggested || r.suggested };
+        }),
+      [],
+    ),
+  );
+  /** The person's change: a name they change is theirs from now on; a new Arabic one loses its tag. */
+  const setColour = (next: Colour) =>
+    setState((st) => {
+      const changed: FormField[] = [];
+      if (next.nameAr !== st.colour.nameAr) changed.push('colorNameAr');
+      if (next.nameEn !== st.colour.nameEn) changed.push('colorNameEn');
+      return {
+        colour: next,
+        suggested: st.suggested && !changed.includes('colorNameAr'),
+        touched: [...new Set([...st.touched, ...changed])],
+      };
+    });
   const [closed, setClosed] = useState<string[]>([]);
   const [error, setError] = useState(false);
   const [pending, start] = useTransition();
   /** One key for this screen's save: a retry after a lost answer doesn't add the colour twice. */
   const [saveKey] = useState(newSaveKey);
+
+  // One job, once the uploads settle; later photos start nothing. This screen has no "التالي", so
+  // the add form's start at three photos (2026-12-06) is not used here: a colour's name needs one.
+  useEffect(() => {
+    if (aiStatus !== 'idle') return;
+    const ids = settledUploads(uploads.photos);
+    if (ids) void startSuggestions(ids);
+  }, [uploads.photos, aiStatus, startSuggestions]);
 
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files?.length) uploads.add(e.target.files);
@@ -94,7 +140,7 @@ export function AddColour({ code, name, existing, sizes }: Props) {
           <p className={styles.blockTitle}>{copy.addColour.photos}</p>
           {uploads.photos.length > 0 ? (
             <PhotoGrid
-              photos={uploads.photos}
+              photos={shownPhotos}
               onRetry={uploads.retry}
               onRemove={uploads.remove}
               onMove={uploads.move}
@@ -116,6 +162,7 @@ export function AddColour({ code, name, existing, sizes }: Props) {
           <ColourPicker
             label={copy.addColour.name}
             value={colour}
+            suggested={state.suggested}
             onChange={(c) => {
               setColour(c);
               setError(false);

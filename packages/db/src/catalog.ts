@@ -4,7 +4,7 @@
  * Listed rule: a product shows when it is visible and some colour has at least one available
  * size AND at least one READY photo with a processed_key. A colour with no ready photo is left
  * out entirely. A colour with photos and no available size stays (the sold-out colour state).
- * The display key is always processed_key: P6 writes it, also when the family keeps the original.
+ * The display key is displayKey below: the styled photo only when READY and not use_original, else processed_key.
  * A deleted colour (variants.deleted_at, P5) is never shown and never makes a product sellable.
  */
 import {
@@ -94,6 +94,14 @@ const textArray = (values: readonly string[]): SQL =>
 /** LIKE pattern for "contains", with % and _ taken literally (escape character "!"). */
 const contains = (s: string) => `%${s.replace(/[!%_]/g, '!$&')}%`;
 
+/**
+ * The photo the site shows (the one rule, used by every query that picks an image key; core's
+ * imageKeyOf has the same table): the styled one only when READY and the family did not keep
+ * the original.
+ */
+const displayKey = (i: SQL) =>
+  sql`(CASE WHEN ${i}.style_status = 'READY' AND NOT ${i}.use_original THEN ${i}.styled_key ELSE ${i}.processed_key END)`;
+
 const readyImage = (v: SQL) =>
   sql`EXISTS (SELECT 1 FROM product_images i WHERE i.variant_id = ${v}.id AND i.deleted_at IS NULL AND i.status = 'READY' AND i.processed_key IS NOT NULL)`;
 
@@ -112,6 +120,7 @@ function sellableVariant(v: SQL, f: VariantFilter): SQL {
 }
 
 const V = sql.raw('v');
+const I = sql.raw('i');
 
 /** The listed rule's colour part, for the admin's numbers too (packages/db/src/admin.ts). */
 /** The product (alias p) has a colour the site can show: not deleted, with a ready photo. */
@@ -195,7 +204,7 @@ async function cards(
     SELECT v.product_id AS "productId", v.color_name_ar AS "nameAr", v.color_name_en AS "nameEn",
            v.color_hex AS hex,
            ARRAY(SELECT s.size FROM variant_sizes s WHERE s.variant_id = v.id AND s.available) AS sizes,
-           (SELECT i.processed_key FROM product_images i
+           (SELECT ${displayKey(I)} FROM product_images i
              WHERE i.variant_id = v.id AND i.deleted_at IS NULL AND i.status = 'READY' AND i.processed_key IS NOT NULL
              ORDER BY i.position, i.created_at LIMIT 1) AS cover
     FROM variants v
@@ -395,7 +404,7 @@ export async function getListedProduct(db: Db, code: string): Promise<ProductDet
     SELECT v.id, v.color_name_ar AS "nameAr", v.color_name_en AS "nameEn", v.color_hex AS hex,
            coalesce((SELECT json_agg(json_build_object('size', s.size, 'available', s.available))
                      FROM variant_sizes s WHERE s.variant_id = v.id), '[]'::json) AS sizes,
-           ARRAY(SELECT i.processed_key FROM product_images i
+           ARRAY(SELECT ${displayKey(I)} FROM product_images i
                   WHERE i.variant_id = v.id AND i.deleted_at IS NULL AND i.status = 'READY' AND i.processed_key IS NOT NULL
                   ORDER BY i.position, i.created_at) AS "imageKeys"
     FROM variants v

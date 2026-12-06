@@ -2,7 +2,7 @@
  * Every word of the admin, in one place (P5 plan, Task 4).
  *
  * Sources, word for word:
- * - the frozen admin boards (docs/spec/p2-admin-copy.md), without the AI lines (P6);
+ * - the frozen admin boards (docs/spec/p2-admin-copy.md); the AI lines are in `ai` (P6);
  * - the "New copy" table that Ibrahim approved with the P5 plan.
  *
  * Templates are functions. Numbers are written with Arabic digits, as on the boards.
@@ -248,6 +248,49 @@ export const copy = {
     deleteColourConfirm: (color: string) => `تمسح اللون ${color} وصوره من الموقع؟`,
     visible: 'ظاهر على الموقع',
     save: 'احفظ التعديلات',
+  },
+
+  /** Suggestions from the photos (P6): the (AI, P6) lines of p2-admin-copy.md, at the line given. */
+  ai: {
+    preparing: 'بنجهّزلك الاسم والوصف…', // :37
+    preparingHint: 'ممكن ياخد دقيقة. كمّل عادي، والاقتراحات هتظهر في الخطوة الجاية وإنت تراجعها.', // :37
+    /** :47, either side of the bold tag: "الحقول اللي عليها **اقتراح** اتملت من الصور. …" */
+    filled: ['الحقول اللي عليها', 'اتملت من الصور. راجعها وعدّل اللي مش مظبوط.'],
+    tag: 'اقتراح', // :48, and "اسم اللون" on إضافة لون :74
+    /** :54, the English section once a suggestion filled it (P5's title keeps "(اختياري)"). */
+    englishTitle: 'النسخة الإنجليزي',
+    autoTranslated: 'ترجمة تلقائية', // :54
+    failedTitle: 'الاقتراحات ماشتغلتش المرة دي', // :103
+    failedBody: 'مفيش مشكلة: الصور اتحفظت، واملا البيانات بإيدك عادي. أو جرّب الاقتراحات تاني.', // :103
+    retry: 'جرّب تاني', // :103
+    englishLater: 'الترجمة الإنجليزي هتتعمل لما الاقتراحات ترجع تشتغل، أو اكتبها بإيدك من "الترجمة".', // :106
+    /** :58, the edit screen's English section (approved 2026-12-06): its own line, no title or body. */
+    translationFailed: 'الترجمة ماشتغلتش المرة دي. اكتبها بإيدك، أو جرّب تاني.',
+    translateAgain: 'ترجم تاني من العربي', // :56
+    translateAgainHint: 'مش لازم تعدّل حاجة هنا. لو العربي اتغيّر، دوس "ترجم تاني".', // :57
+    /** :121, on StateMissingTranslation; what it fills is tagged "اقتراح" (`tag`, :123). */
+    translateMissing: 'ترجم الناقص',
+  },
+
+  /** Cleaned photos (P6): the (AI, P6) lines of p2-admin-copy.md, at the line given. */
+  styled: {
+    /** :36, on each photo (lib/admin/styled.ts, photoTag). */
+    tag: { cleaned: 'اتنضّفت', original: 'صورة أصلية', cleaning: 'بتتنضّف…' },
+    /** StateBadImage's header sub-line, :111: "الصور · اللون أبيض". */
+    badSub: (colour: string) => `الصور · اللون ${colour}`,
+    badTitle: 'لون القطعة اتغيّر بعد المعالجة', // :112
+    // :112 without its example sentence (_القميص الأبيض طلع مايل للرمادي._): which way the colour
+    // moved can't be worked out (preflight B9); it waits for NLK-98, after launch (decisions 2026-12-06).
+    badBody: 'استخدم الصورة الأصلية، أو جرّب المعالجة تاني.',
+    original: 'الأصلية', // :113
+    originalHint: 'خلفية المحل، بس اللون صح', // :113
+    // :114 "بعد المعالجة / اللون مش مظبوط" (AI, P6; approved 2026-12-06): the rejected styled copy (Task 9b).
+    rejected: 'بعد المعالجة',
+    rejectedHint: 'اللون مش مظبوط',
+    useOriginal: 'استخدم الأصلية', // :115
+    restyle: 'جرّب المعالجة تاني', // :115
+    delete: 'امسح الصورة دي', // :115
+    note: 'الصورة الأصلية بتتحفظ دايمًا ومابتتمسحش. النظام بيقارن لون القطعة قبل وبعد، ولو الفرق كبير بيظهر التنبيه ده.', // :116
   },
 
   confirm: {
