@@ -730,7 +730,11 @@ test("the edit screen reads each photo's styling, a stale PENDING as FAILED, and
   const { code, rows } = await productWithPhotos(5);
   const [ready, moved, waiting, stale, kept] = rows;
   await styleAs(ready!.id, { styleStatus: 'READY', styledKey: 'styled/ready.webp', colorDelta: 2.5 });
-  await styleAs(moved!.id, { styleStatus: 'COLOR_CHANGED', colorDelta: 14.5 });
+  await styleAs(moved!.id, {
+    styleStatus: 'COLOR_CHANGED',
+    colorDelta: 14.5,
+    rejectedKey: `rejected/${moved!.id}.webp`,
+  });
   await styleAs(waiting!.id, { styleStatus: 'PENDING', stylePendingAt: new Date() });
   await styleAs(stale!.id, {
     styleStatus: 'PENDING',
@@ -755,6 +759,8 @@ test("the edit screen reads each photo's styling, a stale PENDING as FAILED, and
     kept!.processedKey,
   ]);
   expect(imgs[1]!.colorDelta).toBeCloseTo(14.5);
+  // StateBadImage's "بعد المعالجة" photo, private; null on every other photo.
+  expect(imgs.map((i) => i.rejectedKey)).toEqual([null, `rejected/${moved!.id}.webp`, null, null, null]);
   expect((await listAdminProducts(t.db, code)).find((r) => r.code === code)!.coverKey).toBe(
     'styled/ready.webp',
   );
@@ -763,12 +769,22 @@ test("the edit screen reads each photo's styling, a stale PENDING as FAILED, and
 test('setUseOriginal keeps the clean copy on the site, audited, and touches only that photo', async () => {
   const { code, rows } = await productWithPhotos(2);
   const [a, b] = rows;
-  for (const r of rows) await styleAs(r!.id, { styleStatus: 'COLOR_CHANGED', colorDelta: 12 });
+  for (const r of rows)
+    await styleAs(r!.id, {
+      styleStatus: 'COLOR_CHANGED',
+      colorDelta: 12,
+      rejectedKey: `rejected/${r!.id}.webp`,
+    });
   const before = await imageRow(b!.id);
 
   expect(await setUseOriginal(t.db, editor, a!.id, true)).toEqual({ code });
 
-  expect(await imageRow(a!.id)).toMatchObject({ useOriginal: true, styleStatus: 'COLOR_CHANGED' });
+  // The bad-image screen is done with: its rejected copy is let go (the object stays in storage).
+  expect(await imageRow(a!.id)).toMatchObject({
+    useOriginal: true,
+    styleStatus: 'COLOR_CHANGED',
+    rejectedKey: null,
+  });
   expect(await imageRow(b!.id)).toEqual(before);
   const audits = await auditsOf(code, 'image.original');
   expect(audits).toHaveLength(1);
@@ -801,8 +817,17 @@ test('setUseOriginal and retryStyle refuse a deleted, unknown or malformed photo
 test('retryStyle marks the photo PENDING with its clock started, audited, and touches only that photo', async () => {
   const { code, rows } = await productWithPhotos(2);
   const [a, b] = rows;
-  await styleAs(a!.id, { styleStatus: 'COLOR_CHANGED', colorDelta: 12, useOriginal: true });
-  await styleAs(b!.id, { styleStatus: 'COLOR_CHANGED', colorDelta: 9 });
+  await styleAs(a!.id, {
+    styleStatus: 'COLOR_CHANGED',
+    colorDelta: 12,
+    useOriginal: true,
+    rejectedKey: `rejected/${a!.id}.webp`,
+  });
+  await styleAs(b!.id, {
+    styleStatus: 'COLOR_CHANGED',
+    colorDelta: 9,
+    rejectedKey: `rejected/${b!.id}.webp`,
+  });
   const before = await imageRow(b!.id);
   const [{ now }] = (await t.db.execute<{ now: string }>(sql`SELECT now()::text AS now`)).rows as [
     { now: string },
@@ -817,6 +842,7 @@ test('retryStyle marks the photo PENDING with its clock started, audited, and to
     styledKey: null,
     colorDelta: null,
     useOriginal: false,
+    rejectedKey: null,
   });
   expect(after.stylePendingAt).toBeInstanceOf(Date);
   expect(Math.abs(after.stylePendingAt!.getTime() - new Date(now).getTime())).toBeLessThan(5_000);

@@ -22,6 +22,9 @@ describe('styleImage', () => {
     const r = await styleImage({ ai: aiReturning((c) => ellipseCutout(c, { darken: 0.75 })) }, clean);
     expect(r.status).toBe('COLOR_CHANGED');
     expect(r.colorDelta).toBeGreaterThan(COLOR_CHANGE_LIMIT);
+    // The rejected card is returned too, so the admin can show it beside the original (Task 9b).
+    expect(r.data).toBeInstanceOf(Buffer);
+    expect((await sharp(r.data!).metadata()).format).toBe('webp');
   });
 
   it('a near-empty mask fails', async () => {

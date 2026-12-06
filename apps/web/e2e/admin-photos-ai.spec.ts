@@ -1,6 +1,6 @@
 /**
  * Cleaned photos (P6, Task 9): the tag on each photo, and StateBadImage ("لون القطعة اتغيّر") for
- * a photo whose colour moved. The e2e worker styles every upload against the stub (e2e/ai-stub.ts):
+ * a photo whose colour moved, with its rejected styled copy beside the original (Task 9b). The e2e worker styles every upload against the stub (e2e/ai-stub.ts):
  * a photo whose top-left pixel is white (ai-white-shirt.jpg) comes back greyed, so the colour
  * check marks it COLOR_CHANGED; any other photo comes back READY.
  * These specs upload as the owner: the editor's 60 uploads per 10 minutes go to the P5 specs.
@@ -40,6 +40,7 @@ const photosOf = (code: string) =>
         status: productImages.styleStatus,
         useOriginal: productImages.useOriginal,
         processedKey: productImages.processedKey,
+        rejectedKey: productImages.rejectedKey,
       })
       .from(productImages)
       .innerJoin(variants, eq(variants.id, productImages.variantId))
@@ -72,6 +73,31 @@ async function styled(code: string, statuses: string[]) {
 
 const tile = (page: Page, n: string) =>
   page.getByRole('listitem').filter({ has: page.getByRole('img', { name: `صورة ${n}` }) });
+
+/** Both StateBadImage photos: shown, loaded (a 200 and real pixels), and side by side. */
+async function bothPhotos(page: Page) {
+  const figures = page.locator('main figure');
+  await expect(figures).toHaveCount(2);
+  const imgs = [page.getByRole('img', { name: 'بعد المعالجة' }), page.getByRole('img', { name: 'الأصلية' })];
+  for (const img of imgs) {
+    await expect(img).toBeVisible();
+    await expect
+      .poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth))
+      .toBeGreaterThan(0);
+    const src = (await img.getAttribute('src'))!;
+    expect((await page.request.get(src)).status(), src).toBe(200);
+  }
+  // The board's 2-column grid: the two frames on one row, each inside the screen.
+  const [a, b] = [(await figures.nth(0).boundingBox())!, (await figures.nth(1).boundingBox())!];
+  expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(1);
+  const width = page.viewportSize()!.width;
+  for (const box of [a, b]) {
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+  }
+  // RTL: the rejected copy first, at the inline start (the right), as on the board.
+  expect(a.x).toBeGreaterThan(b.x);
+}
 
 /** The photo a customer sees on the product page. */
 async function sitePhoto(page: Page, code: string): Promise<string | null> {
@@ -126,6 +152,9 @@ test('a white shirt whose colour moved shows لون القطعة اتغيّر an
   await expect(status).toContainText('استخدم الصورة الأصلية، أو جرّب المعالجة تاني.');
   await expect(page.getByText('الأصلية', { exact: true })).toBeVisible();
   await expect(page.getByText('خلفية المحل، بس اللون صح')).toBeVisible();
+  await expect(page.getByText('بعد المعالجة', { exact: true })).toBeVisible();
+  await expect(page.getByText('اللون مش مظبوط', { exact: true })).toBeVisible();
+  await bothPhotos(page);
   for (const name of ['استخدم الأصلية', 'جرّب المعالجة تاني', 'امسح الصورة دي'])
     await expect(page.getByRole('button', { name })).toBeVisible();
   await expect(
@@ -138,8 +167,22 @@ test('a white shirt whose colour moved shows لون القطعة اتغيّر an
     'src',
     new RegExp(`${photo!.processedKey}$`),
   );
+  // The rejected copy: private (originals bucket), served only through the admin with a session.
+  expect(photo!.rejectedKey).toMatch(/^rejected\/[0-9a-f-]{36}\.webp$/);
+  const rejectedSrc = (await page.getByRole('img', { name: 'بعد المعالجة' }).getAttribute('src'))!;
+  const served = await page.request.get(rejectedSrc);
+  expect(served.headers()['content-type']).toBe('image/webp');
+  expect(served.headers()['cache-control']).toBe('private, no-store');
+  const anonymous = await page.context().browser()!.newContext();
+  expect((await anonymous.request.get(new URL(rejectedSrc, page.url()).href)).status()).toBe(401);
+  await anonymous.close();
+  const publicUrl = process.env.S3_PUBLIC_URL ?? 'http://localhost:8333/public';
+  expect((await page.request.get(`${publicUrl}/${photo!.rejectedKey}`)).ok()).toBe(false);
 
-  expect(await sitePhoto(page, code)).toMatch(/\/products\/[0-9a-f-]{36}\.webp$/);
+  // The site still shows the clean copy, never the rejected one.
+  const onSite = await sitePhoto(page, code);
+  expect(onSite).toMatch(/\/products\/[0-9a-f-]{36}\.webp$/);
+  expect(onSite).toMatch(new RegExp(`${photo!.processedKey}$`));
 });
 
 test('استخدم الأصلية keeps the clean copy for good', async ({ page, request }) => {
@@ -255,10 +298,28 @@ test('the tags fit a 360px phone', async ({ page }) => {
       expect(tag.y + tag.height, `tag ${n} inside its photo`).toBeLessThanOrEqual(frame.y + frame.height + 1);
     }
   }
-  // The bad-image screen at 360px too.
+  // The bad-image screen at 360px too, with both photos in its 2-column grid.
   await tile(page, '١').getByRole('link', { name: BAD }).click();
   await expect(page.getByRole('button', { name: 'استخدم الأصلية' })).toBeVisible();
+  await bothPhotos(page);
   expect(await smallTargets(page, TOUCH_ADMIN_MIN)).toEqual([]);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+
+  // A photo with no rejected copy (an older row, or the copy failed to store): the original alone.
+  const first = (await photosOf(code))[0]!;
+  await withDb((db) =>
+    db.update(productImages).set({ rejectedKey: null }).where(eq(productImages.id, first.id)),
+  );
+  await page.reload();
+  await expect(page.locator('main figure')).toHaveCount(1);
+  await expect(page.getByRole('img', { name: 'بعد المعالجة' })).toHaveCount(0);
+  await expect(page.getByText('اللون مش مظبوط')).toHaveCount(0);
+  const original = page.getByRole('img', { name: 'الأصلية' });
+  await expect
+    .poll(() => original.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth))
+    .toBeGreaterThan(0);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(0);

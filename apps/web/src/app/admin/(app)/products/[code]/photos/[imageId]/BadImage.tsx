@@ -10,14 +10,23 @@ import { useToast } from '@/components/admin/Toast';
 import styles from '@/components/admin/add.module.css';
 import { deleteImageAction, keepOriginalAction, restyleAction, type EditResult } from '../../actions';
 
-type Props = { edit: string; name: string; colour: string; imageId: string; originalUrl: string };
+type Props = {
+  edit: string;
+  name: string;
+  colour: string;
+  imageId: string;
+  originalUrl: string;
+  /** The rejected styled copy, through the admin-only route; null when none was kept. */
+  rejectedUrl: string | null;
+};
 
 /**
- * The frozen StateBadImage board. Its example sentence is left out until Ibrahim approves a line
- * that can be filled in (preflight B9), and so is the cleaned photo: a photo whose colour moved is
- * not kept (apps/worker, handleStyle), so only the clean copy, "الأصلية", is shown.
+ * The frozen StateBadImage board. Its example sentence is left out until NLK-98 (after launch).
+ * The two photos sit side by side as on the board: "بعد المعالجة", the styled copy the colour check
+ * rejected, in a crimson frame, then "الأصلية", the clean copy the site shows (Task 9b). A photo
+ * with no rejected copy (an older one, or its copy failed to store) shows the original alone.
  */
-export function BadImage({ edit, name, colour, imageId, originalUrl }: Props) {
+export function BadImage({ edit, name, colour, imageId, originalUrl, rejectedUrl }: Props) {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
@@ -60,6 +69,18 @@ export function BadImage({ edit, name, colour, imageId, originalUrl }: Props) {
           <div className={styles.badBody}>{copy.styled.badBody}</div>
         </section>
         <section className={styles.badPhotos}>
+          {rejectedUrl && (
+            <figure className={styles.badFigure}>
+              <div className={`${styles.badFrame} ${styles.badFrameRejected}`}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- a private copy, served by the admin route */}
+                <img src={rejectedUrl} alt={copy.styled.rejected} />
+              </div>
+              <figcaption className={styles.badCaption}>
+                <b>{copy.styled.rejected}</b>
+                <span>{copy.styled.rejectedHint}</span>
+              </figcaption>
+            </figure>
+          )}
           <figure className={styles.badFigure}>
             <div className={styles.badFrame}>
               {/* eslint-disable-next-line @next/next/no-img-element -- a preview from our own storage */}

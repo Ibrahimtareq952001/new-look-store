@@ -278,14 +278,17 @@ export const copy = {
     badSub: (colour: string) => `الصور · اللون ${colour}`,
     badTitle: 'لون القطعة اتغيّر بعد المعالجة', // :112
     // :112 without its example sentence (_القميص الأبيض طلع مايل للرمادي._): which way the colour
-    // moved can't be worked out (preflight B9); a candidate line waits for Ibrahim in the plan's New copy.
+    // moved can't be worked out (preflight B9); it waits for NLK-98, after launch (decisions 2026-12-06).
     badBody: 'استخدم الصورة الأصلية، أو جرّب المعالجة تاني.',
     original: 'الأصلية', // :113
     originalHint: 'خلفية المحل، بس اللون صح', // :113
-    useOriginal: 'استخدم الأصلية', // :114
-    restyle: 'جرّب المعالجة تاني', // :114
-    delete: 'امسح الصورة دي', // :114
-    note: 'الصورة الأصلية بتتحفظ دايمًا ومابتتمسحش. النظام بيقارن لون القطعة قبل وبعد، ولو الفرق كبير بيظهر التنبيه ده.', // :115
+    // :114 "بعد المعالجة / اللون مش مظبوط" (AI, P6; approved 2026-12-06): the rejected styled copy (Task 9b).
+    rejected: 'بعد المعالجة',
+    rejectedHint: 'اللون مش مظبوط',
+    useOriginal: 'استخدم الأصلية', // :115
+    restyle: 'جرّب المعالجة تاني', // :115
+    delete: 'امسح الصورة دي', // :115
+    note: 'الصورة الأصلية بتتحفظ دايمًا ومابتتمسحش. النظام بيقارن لون القطعة قبل وبعد، ولو الفرق كبير بيظهر التنبيه ده.', // :116
   },
 
   confirm: {

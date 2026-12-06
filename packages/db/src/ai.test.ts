@@ -3,10 +3,19 @@ import { NUMBERS, STYLE_PENDING_LIMIT_MS, validateProductForm, type ProductDraft
 import { and, eq } from 'drizzle-orm';
 import { createTestDb, type TestDb } from './test-utils';
 import { seed } from './seed';
-import { getListedProduct } from './catalog';
-import { createProduct, type Actor } from './admin';
-import { createJob, expireStaleStyling, failJob, finishJob, getJob, setStyleResult, startJob } from './ai';
-import { aiJobs, auditLogs, productImages, uploads, users } from './schema';
+import { getListedProduct, newArrivals } from './catalog';
+import { createProduct, getAdminProduct, type Actor } from './admin';
+import {
+  createJob,
+  expireStaleStyling,
+  failJob,
+  finishJob,
+  getJob,
+  isRejectedKey,
+  setStyleResult,
+  startJob,
+} from './ai';
+import { aiJobs, auditLogs, productImages, uploads, users, variants } from './schema';
 
 let t: TestDb;
 let editor: Actor;
@@ -365,5 +374,100 @@ describe('photos stuck on PENDING', () => {
     await setUp(u.id, { stylePendingAt: at });
     await publish([u]);
     expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'PENDING', stylePendingAt: at });
+  });
+});
+
+describe('the rejected styled copy (Task 9b)', () => {
+  const upRow = async (id: string) => (await t.db.select().from(uploads).where(eq(uploads.id, id)))[0]!;
+
+  it('COLOR_CHANGED stores rejected_key on the upload, the save copies it, and the site never shows it', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await setStyleResult(
+      t.db,
+      { uploadId: u.id },
+      { status: 'COLOR_CHANGED', colorDelta: 14, rejectedKey: `rejected/${u.id}.webp` },
+    );
+    expect(await upRow(u.id)).toMatchObject({
+      styleStatus: 'COLOR_CHANGED',
+      styledKey: null,
+      rejectedKey: `rejected/${u.id}.webp`,
+    });
+
+    const { code } = await publish([u]);
+    const img = await imageOf(u.id);
+    expect(img).toMatchObject({ styleStatus: 'COLOR_CHANGED', rejectedKey: `rejected/${u.id}.webp` });
+    // The site: the product page and the card both show the clean copy.
+    expect((await getListedProduct(t.db, code))!.variants[0]!.imageKeys).toEqual([img.processedKey]);
+    const card = (await newArrivals(t.db, 100)).find((c) => c.code === code)!;
+    expect(card.coverKey).toBe(img.processedKey);
+    // The admin carries it for StateBadImage, and still shows the clean copy as the photo.
+    const [shown] = (await getAdminProduct(t.db, code))!.variants[0]!.images;
+    expect(shown).toMatchObject({
+      publicKey: img.processedKey,
+      styleStatus: 'COLOR_CHANGED',
+      rejectedKey: `rejected/${u.id}.webp`,
+    });
+  });
+
+  it('a late COLOR_CHANGED lands on the published photo; a retry and a later READY clear it', async () => {
+    const u = await upload({ status: 'PENDING' });
+    const { code } = await publish([u]);
+    const img = await imageOf(u.id);
+    await setStyleResult(
+      t.db,
+      { imageId: img.id },
+      { status: 'COLOR_CHANGED', colorDelta: 9, rejectedKey: `rejected/${img.id}.webp` },
+    );
+    expect(await imageOf(u.id)).toMatchObject({ rejectedKey: `rejected/${img.id}.webp` });
+    expect((await getListedProduct(t.db, code))!.variants[0]!.imageKeys).toEqual([img.processedKey]);
+
+    await setStyleResult(t.db, { imageId: img.id }, { status: 'PENDING' });
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'PENDING', rejectedKey: null });
+
+    await setStyleResult(
+      t.db,
+      { imageId: img.id },
+      { status: 'COLOR_CHANGED', rejectedKey: `rejected/${img.id}.webp` },
+    );
+    await t.db.update(productImages).set({ styleStatus: 'PENDING' }).where(eq(productImages.id, img.id));
+    await setStyleResult(t.db, { imageId: img.id }, { status: 'READY', styledKey: 's/good.webp' });
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'READY', rejectedKey: null });
+  });
+
+  it('only COLOR_CHANGED may carry a rejected key, and FAILED clears it', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await expect(
+      setStyleResult(
+        t.db,
+        { uploadId: u.id },
+        { status: 'READY', styledKey: 's/a.webp', rejectedKey: 'rejected/a.webp' },
+      ),
+    ).rejects.toThrow(/COLOR_CHANGED/);
+    await t.db.update(uploads).set({ rejectedKey: 'rejected/old.webp' }).where(eq(uploads.id, u.id));
+    await setStyleResult(t.db, { uploadId: u.id }, { status: 'FAILED' });
+    expect(await upRow(u.id)).toMatchObject({ styleStatus: 'FAILED', rejectedKey: null });
+  });
+
+  it('isRejectedKey: only the rejected key of a live photo', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await setStyleResult(
+      t.db,
+      { uploadId: u.id },
+      { status: 'COLOR_CHANGED', rejectedKey: `rejected/${u.id}.webp` },
+    );
+    // Still an upload, on no product: not a photo the admin shows.
+    expect(await isRejectedKey(t.db, `rejected/${u.id}.webp`)).toBe(false);
+    await publish([u]);
+    const img = await imageOf(u.id);
+    expect(await isRejectedKey(t.db, `rejected/${u.id}.webp`)).toBe(true);
+    // Unknown, and the photo's other keys (they are not served by this).
+    for (const key of ['rejected/nothing.webp', img.originalKey, img.processedKey!, ''])
+      expect(await isRejectedKey(t.db, key), key).toBe(false);
+    // A deleted photo, or a deleted colour.
+    await t.db.update(variants).set({ deletedAt: new Date() }).where(eq(variants.id, img.variantId));
+    expect(await isRejectedKey(t.db, `rejected/${u.id}.webp`)).toBe(false);
+    await t.db.update(variants).set({ deletedAt: null }).where(eq(variants.id, img.variantId));
+    await t.db.update(productImages).set({ deletedAt: new Date() }).where(eq(productImages.id, img.id));
+    expect(await isRejectedKey(t.db, `rejected/${u.id}.webp`)).toBe(false);
   });
 });

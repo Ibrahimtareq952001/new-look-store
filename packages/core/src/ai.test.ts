@@ -105,6 +105,12 @@ describe('imageKeyOf', () => {
       expect(imageKeyOf({ ...base, styleStatus })).toBe('p.webp');
     }
   });
+  it('never picks the rejected copy of a photo whose colour moved (Task 9b)', () => {
+    const row = { ...base, styledKey: null, rejectedKey: 'rejected/r.webp' };
+    for (const styleStatus of ['COLOR_CHANGED', 'READY', 'FAILED'] as const)
+      expect(imageKeyOf({ ...row, styleStatus })).not.toBe('rejected/r.webp');
+    expect(imageKeyOf({ ...row, styleStatus: 'COLOR_CHANGED' })).toBe('p.webp');
+  });
   it('is null when there is nothing to show', () => {
     expect(
       imageKeyOf({ processedKey: null, styledKey: null, styleStatus: 'NONE', useOriginal: false }),
@@ -120,10 +126,14 @@ describe('effectiveStyleStatus', () => {
     expect(STYLE_PENDING_LIMIT_MS).toBe(600_000);
   });
   it('PENDING for 9 min 59 s is still PENDING', () => {
-    expect(effectiveStyleStatus({ styleStatus: 'PENDING', stylePendingAt: ago(599_000) }, now)).toBe('PENDING');
+    expect(effectiveStyleStatus({ styleStatus: 'PENDING', stylePendingAt: ago(599_000) }, now)).toBe(
+      'PENDING',
+    );
   });
   it('PENDING for 10 min 1 s is FAILED', () => {
-    expect(effectiveStyleStatus({ styleStatus: 'PENDING', stylePendingAt: ago(601_000) }, now)).toBe('FAILED');
+    expect(effectiveStyleStatus({ styleStatus: 'PENDING', stylePendingAt: ago(601_000) }, now)).toBe(
+      'FAILED',
+    );
   });
   it('PENDING with no start time is FAILED', () => {
     expect(effectiveStyleStatus({ styleStatus: 'PENDING', stylePendingAt: null }, now)).toBe('FAILED');

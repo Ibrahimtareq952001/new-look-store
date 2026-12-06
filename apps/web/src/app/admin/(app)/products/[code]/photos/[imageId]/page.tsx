@@ -31,6 +31,12 @@ export default async function BadImagePage({ params }: PageProps<'/admin/product
       imageId={image.id}
       // COLOR_CHANGED: the site shows the clean copy, so this is it.
       originalUrl={image.publicKey ? mediaUrl(image.publicKey) : ''}
+      // The rejected copy is private: only through the admin route, which checks the session (Task 9b).
+      rejectedUrl={
+        image.rejectedKey
+          ? `/admin/api/photos/rejected?${new URLSearchParams({ key: image.rejectedKey })}`
+          : null
+      }
     />
   );
 }

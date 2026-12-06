@@ -1,5 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { DeleteObjectsCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+} from '@aws-sdk/client-s3';
 import { validateProductForm, type ProductDraft } from '@newlook/core/admin';
 import { NUMBERS } from '@newlook/core/sizes';
 import { aiJobs, productImages, uploads, users } from '@newlook/db';
@@ -65,6 +70,7 @@ function makeDeps(aiUrl: string): Deps {
     db: t.db,
     s3,
     publicBucket: s3cfg.publicBucket,
+    originalsBucket: s3cfg.originalsBucket,
     ai: createAiClient({ baseUrl: aiUrl, token: AI_TOKEN, timeoutMs: 5_000 }),
     siteUrl: site.url,
     internalToken: INTERNAL_TOKEN,
@@ -272,10 +278,10 @@ function draft(uploadIds: string[]): ProductDraft {
   return r.value;
 }
 
-async function pendingUpload() {
+async function pendingUpload(rgb?: [number, number, number]) {
   const k = randomBytes(6).toString('hex');
   const publicKey = `${run}/clean-${k}.webp`;
-  await put(publicKey, await photo());
+  await put(publicKey, await photo(rgb));
   const [u] = await t.db
     .insert(uploads)
     .values({
@@ -353,6 +359,78 @@ describe('handleStyle', () => {
     expect(site.seen).toHaveLength(0);
   });
 
+  describe('a colour that moved', () => {
+    const WHITE: [number, number, number] = [240, 238, 232];
+    /** A cutout that greys a white shirt: the colour check rejects the card. */
+    const greying: Fake['handler'] = async (req, res) => {
+      res.setHeader('Content-Type', 'image/png');
+      res.end(await ellipseCutout(req.body, { darken: 0.75 }));
+    };
+    /** Every PutObject the handler sends, as { Bucket, Key, ContentType }. */
+    async function puts(call: () => Promise<void>) {
+      const spy = vi.spyOn(s3, 'send');
+      try {
+        await call();
+        return spy.mock.calls
+          .map(([c]) => c)
+          .filter((c) => c instanceof PutObjectCommand)
+          .map((c) => {
+            const { Bucket, Key, ContentType } = (c as PutObjectCommand).input;
+            return { Bucket, Key, ContentType };
+          });
+      } finally {
+        spy.mockRestore();
+      }
+    }
+    const originalsHas = (key: string) =>
+      s3.send(new GetObjectCommand({ Bucket: s3cfg.originalsBucket, Key: key })).then(
+        async (o) => ({ type: o.ContentType, bytes: (await o.Body!.transformToByteArray()).length }),
+        () => null,
+      );
+
+    it('keeps the rejected card privately, under rejected/, and never in the public bucket', async () => {
+      const u = await pendingUpload(WHITE);
+      ai.handler = greying;
+      const sent = await puts(() => handleStyle(deps, { uploadId: u.id }));
+
+      const key = `rejected/${u.id}.webp`;
+      expect(sent).toEqual([{ Bucket: s3cfg.originalsBucket, Key: key, ContentType: 'image/webp' }]);
+      expect(await uploadRow(u.id)).toMatchObject({
+        styleStatus: 'COLOR_CHANGED',
+        styledKey: null,
+        rejectedKey: key,
+      });
+      expect(await originalsHas(key)).toMatchObject({ type: 'image/webp', bytes: expect.any(Number) });
+      expect(await exists(key)).toBe(false); // not in the public bucket
+    });
+
+    it('a published photo styled by image id keeps it under its own id', async () => {
+      const u = await pendingUpload(WHITE);
+      await createProduct(t.db, editor, draft([u.id]), 'hidden');
+      const img = await imageOf(u.id);
+      ai.handler = greying;
+      const sent = await puts(() => handleStyle(deps, { imageId: img.id }));
+
+      const key = `rejected/${img.id}.webp`;
+      expect(sent).toEqual([{ Bucket: s3cfg.originalsBucket, Key: key, ContentType: 'image/webp' }]);
+      expect(await imageOf(u.id)).toMatchObject({
+        styleStatus: 'COLOR_CHANGED',
+        styledKey: null,
+        rejectedKey: key,
+      });
+    });
+
+    it('a READY photo puts nothing in the originals bucket', async () => {
+      const u = await pendingUpload();
+      ai.handler = cutoutOk;
+      const sent = await puts(() => handleStyle(deps, { uploadId: u.id }));
+      const row = await uploadRow(u.id);
+      putKeys.push(row.styledKey!);
+      expect(sent.map((p) => p.Bucket)).toEqual([s3cfg.publicBucket]);
+      expect(row).toMatchObject({ styleStatus: 'READY', rejectedKey: null });
+    });
+  });
+
   it('an empty mask writes FAILED and does not throw', async () => {
     const u = await pendingUpload();
     ai.handler = async (req, res) => {
@@ -360,7 +438,11 @@ describe('handleStyle', () => {
       res.end(await ellipseCutout(req.body, { fraction: 0 }));
     };
     await handleStyle(deps, { uploadId: u.id });
-    expect(await uploadRow(u.id)).toMatchObject({ styleStatus: 'FAILED', styledKey: null });
+    expect(await uploadRow(u.id)).toMatchObject({
+      styleStatus: 'FAILED',
+      styledKey: null,
+      rejectedKey: null,
+    });
   });
 
   it('a photo with no source is dropped quietly', async () => {

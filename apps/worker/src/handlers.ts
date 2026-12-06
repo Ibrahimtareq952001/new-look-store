@@ -13,6 +13,8 @@ export type Deps = {
   db: Db;
   s3: S3Client;
   publicBucket: string;
+  /** Private: the rejected styled copies go here, under `rejected/` (Task 9b). */
+  originalsBucket: string;
   ai: AiClient;
   siteUrl: string;
   internalToken: string;
@@ -129,8 +131,16 @@ async function tellSite(deps: Deps, code: string): Promise<void> {
 }
 
 /**
+ * Where a rejected styled copy is kept: the private originals bucket, one fixed key per target, so
+ * a later rejection overwrites it. Originals are `{yyyy}/{mm}/{uuid}.{ext}`, so `rejected/` can't collide.
+ */
+const rejectedKeyOf = (target: StyleTarget) =>
+  `rejected/${'uploadId' in target ? target.uploadId : target.imageId}.webp`;
+
+/**
  * Styles one photo. An AI failure throws, so the queue retries (STYLE has 2 attempts);
  * a result the colour check or the mask rejects is a result, written as FAILED or COLOR_CHANGED.
+ * A COLOR_CHANGED card is stored privately (never in the public bucket) for StateBadImage.
  */
 export async function handleStyle(deps: Deps, target: StyleTarget): Promise<void> {
   const key = await sourceKey(deps.db, target);
@@ -139,6 +149,18 @@ export async function handleStyle(deps: Deps, target: StyleTarget): Promise<void
   const r = await styleImage(deps, clean);
 
   let styledKey: string | undefined;
+  let rejectedKey: string | undefined;
+  if (r.status === 'COLOR_CHANGED' && r.data) {
+    rejectedKey = rejectedKeyOf(target);
+    await deps.s3.send(
+      new PutObjectCommand({
+        Bucket: deps.originalsBucket,
+        Key: rejectedKey,
+        Body: r.data,
+        ContentType: 'image/webp',
+      }),
+    );
+  }
   if (r.status === 'READY') {
     styledKey = `styled/${randomUUID()}.webp`;
     await deps.s3.send(
@@ -154,6 +176,7 @@ export async function handleStyle(deps: Deps, target: StyleTarget): Promise<void
   const { code } = await setStyleResult(deps.db, target, {
     status: r.status,
     ...(styledKey ? { styledKey } : {}),
+    ...(rejectedKey ? { rejectedKey } : {}),
     ...(r.colorDelta !== undefined ? { colorDelta: r.colorDelta } : {}),
   });
   if (code) await tellSite(deps, code);

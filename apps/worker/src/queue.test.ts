@@ -58,6 +58,7 @@ beforeAll(async () => {
     db: t.db,
     s3,
     publicBucket: s3cfg.publicBucket,
+    originalsBucket: s3cfg.originalsBucket,
     ai: createAiClient({ baseUrl: ai.url, token: 'x', timeoutMs: 5_000 }),
     siteUrl: site.url,
     internalToken: 'y',

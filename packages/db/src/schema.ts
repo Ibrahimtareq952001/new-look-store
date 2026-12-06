@@ -146,6 +146,11 @@ export const productImages = pgTable(
     styleStatus: styleStatus('style_status').notNull().default('NONE'),
     /** Delta E 2000 between the processed and the styled photo. */
     colorDelta: real('color_delta'),
+    /**
+     * COLOR_CHANGED only: the styled copy the colour check rejected, in the private originals bucket
+     * (`rejected/{id}.webp`), shown beside the original on StateBadImage. Never on the site (Task 9b).
+     */
+    rejectedKey: text('rejected_key'),
     /** When styling went PENDING; null otherwise. A photo PENDING for over 10 minutes is marked FAILED. */
     stylePendingAt: timestamp('style_pending_at', { withTimezone: true }),
     /**
@@ -176,6 +181,8 @@ export const uploads = pgTable(
     styledKey: text('styled_key'),
     styleStatus: styleStatus('style_status').notNull().default('NONE'),
     colorDelta: real('color_delta'),
+    /** COLOR_CHANGED only: the rejected styled copy, private (see product_images). */
+    rejectedKey: text('rejected_key'),
     /** When styling went PENDING; null otherwise (see product_images). */
     stylePendingAt: timestamp('style_pending_at', { withTimezone: true }),
     createdAt: createdAt(),

@@ -905,6 +905,10 @@ button.next {
   justify-content: center;
   overflow: hidden;
 }
+/* "بعد المعالجة": the board's 2px crimson frame on the rejected styled copy (Task 9b). */
+.badFrameRejected {
+  border: 2px solid var(--color-crimson);
+}
 .badFrame img {
   inline-size: 100%;
   block-size: 100%;

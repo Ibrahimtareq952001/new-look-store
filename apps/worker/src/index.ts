@@ -19,6 +19,7 @@ const worker = createAiWorker({
     db,
     s3: createS3Client(cfg.s3),
     publicBucket: cfg.s3.publicBucket,
+    originalsBucket: cfg.s3.originalsBucket,
     ai: createAiClient({ baseUrl: cfg.aiServiceUrl, token: cfg.aiToken, timeoutMs: cfg.aiTimeoutMs }),
     siteUrl: cfg.siteUrl,
     internalToken: cfg.internalToken,

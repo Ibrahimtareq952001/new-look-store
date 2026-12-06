@@ -8,6 +8,10 @@ import { COLOR_CHANGE_LIMIT, deltaE2000, rgbToLab, type Lab } from '@newlook/cor
 import tokens from '../../../brand/tokens.json' with { type: 'json' };
 import type { AiClient } from './ai-client';
 
+/**
+ * `data` is the 4:5 card: on READY the photo the site may show; on COLOR_CHANGED the card the colour
+ * check rejected, kept privately so the admin can show it beside the original (Task 9b).
+ */
 export type StyleResult = {
   status: 'READY' | 'FAILED' | 'COLOR_CHANGED';
   data?: Buffer;
@@ -124,7 +128,5 @@ export async function styleImage(
   if (!before || !after) return { status: 'FAILED' };
 
   const colorDelta = deltaE2000(before, after);
-  return colorDelta > COLOR_CHANGE_LIMIT
-    ? { status: 'COLOR_CHANGED', colorDelta }
-    : { status: 'READY', data, colorDelta };
+  return { status: colorDelta > COLOR_CHANGE_LIMIT ? 'COLOR_CHANGED' : 'READY', data, colorDelta };
 }

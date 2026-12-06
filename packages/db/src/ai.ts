@@ -83,16 +83,21 @@ export async function getJob(
  * are still PENDING, so a late result never overwrites a photo that was reset or already finished;
  * a PENDING write always applies. Returns the product code when a listed product's photo changed,
  * so the caller can refresh the site.
+ * `rejectedKey` is COLOR_CHANGED's private copy for StateBadImage (Task 9b); every other status
+ * clears it, so a retry (PENDING) or a later READY lets it go. The object itself is never deleted.
  */
 export async function setStyleResult(
   db: Db,
   target: { uploadId: string } | { imageId: string },
-  r: { status: StyleStatus; styledKey?: string; colorDelta?: number },
+  r: { status: StyleStatus; styledKey?: string; rejectedKey?: string; colorDelta?: number },
 ): Promise<{ code: string | null }> {
   if (r.status === 'READY' && !r.styledKey) throw new Error('a READY style result needs a styledKey');
+  if (r.rejectedKey && r.status !== 'COLOR_CHANGED')
+    throw new Error('only a COLOR_CHANGED style result keeps a rejectedKey');
   const set = {
     styleStatus: r.status,
     styledKey: r.styledKey ?? null,
+    rejectedKey: r.rejectedKey ?? null,
     colorDelta: r.colorDelta ?? null,
     // PENDING starts the clock; any other status (a result, or a reset to NONE) stops it.
     stylePendingAt: r.status === 'PENDING' ? sql`now()` : null,
@@ -133,6 +138,23 @@ export async function setStyleResult(
   });
 
   return { code: changed && (await isListedCode(db, changed)) ? changed : null };
+}
+
+/**
+ * Whether `key` is the rejected styled copy of a live product photo (not deleted, on a live colour):
+ * the only keys /admin/api/photos/rejected serves from the private originals bucket (Task 9b).
+ */
+export async function isRejectedKey(db: Db, key: string): Promise<boolean> {
+  if (!key) return false;
+  const rows = await db
+    .select({ id: productImages.id })
+    .from(productImages)
+    .innerJoin(variants, eq(variants.id, productImages.variantId))
+    .where(
+      and(eq(productImages.rejectedKey, key), isNull(productImages.deletedAt), isNull(variants.deletedAt)),
+    )
+    .limit(1);
+  return rows.length === 1;
 }
 
 /**

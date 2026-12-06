@@ -231,7 +231,10 @@ async function insertImages(
   variantId: string,
   ups: (Pick<typeof uploads.$inferSelect, 'id' | 'originalKey' | 'publicKey'> &
     Partial<
-      Pick<typeof uploads.$inferSelect, 'styledKey' | 'styleStatus' | 'colorDelta' | 'stylePendingAt'>
+      Pick<
+        typeof uploads.$inferSelect,
+        'styledKey' | 'rejectedKey' | 'styleStatus' | 'colorDelta' | 'stylePendingAt'
+      >
     >)[],
   from: number,
 ) {
@@ -245,6 +248,7 @@ async function insertImages(
       status: 'READY' as const,
       uploadId: u.id,
       styledKey: u.styledKey ?? null,
+      rejectedKey: u.rejectedKey ?? null,
       styleStatus: u.styleStatus ?? ('NONE' as const),
       colorDelta: u.colorDelta ?? null,
       stylePendingAt: u.stylePendingAt ?? null,
@@ -280,6 +284,8 @@ export type AdminProductRow = {
 /**
  * A photo on the edit screen. `publicKey` is the photo the site shows (imageKeyOf), and
  * `styleStatus` the one to show (effectiveStyleStatus: a PENDING past its limit is FAILED).
+ * `rejectedKey` is the private styled copy the colour check rejected, for StateBadImage only: a
+ * key in the originals bucket, served by /admin/api/photos/rejected, never a public URL (Task 9b).
  */
 export type AdminImage = {
   id: string;
@@ -288,6 +294,7 @@ export type AdminImage = {
   styleStatus: StyleStatus;
   useOriginal: boolean;
   colorDelta: number | null;
+  rejectedKey: string | null;
 };
 
 /** As liveVariants reads a photo: the stored status and keys, before the two rules above. */
@@ -296,6 +303,7 @@ type ImageRow = {
   position: number;
   processedKey: string | null;
   styledKey: string | null;
+  rejectedKey: string | null;
   styleStatus: StyleStatus;
   stylePendingAt: string | null;
   useOriginal: boolean;
@@ -303,16 +311,18 @@ type ImageRow = {
 };
 
 function adminImage(i: ImageRow, now: Date): AdminImage {
+  const styleStatus = effectiveStyleStatus(
+    { styleStatus: i.styleStatus, stylePendingAt: i.stylePendingAt ? new Date(i.stylePendingAt) : null },
+    now,
+  );
   return {
     id: i.id,
     position: i.position,
     publicKey: imageKeyOf(i),
-    styleStatus: effectiveStyleStatus(
-      { styleStatus: i.styleStatus, stylePendingAt: i.stylePendingAt ? new Date(i.stylePendingAt) : null },
-      now,
-    ),
+    styleStatus,
     useOriginal: i.useOriginal,
     colorDelta: i.colorDelta,
+    rejectedKey: styleStatus === 'COLOR_CHANGED' && !i.useOriginal ? i.rejectedKey : null,
   };
 }
 
@@ -377,6 +387,7 @@ async function liveVariants(db: Db, productIds: string[]): Promise<VariantRow[]>
                      FROM variant_sizes s WHERE s.variant_id = v.id), '[]'::json) AS sizes,
            coalesce((SELECT json_agg(json_build_object('id', i.id, 'position', i.position,
                                        'processedKey', i.processed_key, 'styledKey', i.styled_key,
+                                       'rejectedKey', i.rejected_key,
                                        'styleStatus', i.style_status, 'stylePendingAt', i.style_pending_at,
                                        'useOriginal', i.use_original, 'colorDelta', i.color_delta)
                                      ORDER BY i.position, i.created_at)
@@ -888,7 +899,8 @@ async function imageForUpdate(tx: Tx, imageId: string) {
 
 /**
  * "استخدم الأصلية" (StateBadImage, P6): with `true` the site keeps this photo's clean copy, even if
- * a styled one lands later (imageKeyOf). The caller refreshes the site with the code.
+ * a styled one lands later (imageKeyOf), and the rejected copy is let go: the screen that showed it
+ * is done (Task 9b; the object stays in storage). The caller refreshes the site with the code.
  */
 export async function setUseOriginal(
   db: Db,
@@ -899,7 +911,10 @@ export async function setUseOriginal(
   return db.transaction(async (tx) => {
     const { img, code } = await imageForUpdate(tx, imageId);
     if (img.useOriginal === value) return { code };
-    await tx.update(productImages).set({ useOriginal: value }).where(eq(productImages.id, imageId));
+    await tx
+      .update(productImages)
+      .set(value ? { useOriginal: true, rejectedKey: null } : { useOriginal: false })
+      .where(eq(productImages.id, imageId));
     await audit(tx, actor, 'image.original', 'product', code, {
       variantId: img.variantId,
       imageId,
@@ -923,6 +938,7 @@ export async function retryStyle(db: Db, actor: Actor, imageId: string): Promise
       .set({
         styleStatus: 'PENDING',
         styledKey: null,
+        rejectedKey: null,
         colorDelta: null,
         stylePendingAt: sql`now()`,
         useOriginal: false,
