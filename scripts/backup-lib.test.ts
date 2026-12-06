@@ -5,8 +5,13 @@ import {
   compareManifest,
   daysToDelete,
   needsDownload,
+  waitUntil,
   type Manifest,
 } from './backup-lib';
+import { hasBackupFor } from './backup';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 const range = (start: string, n: number): string[] =>
   Array.from({ length: n }, (_, i) =>
@@ -146,5 +151,77 @@ describe('checkObjects', () => {
   });
   test('an extra file on disk is fine', async () => {
     expect(await checkObjects(index, disk({ ...all, 'public/extra.webp': 9 }))).toEqual([]);
+  });
+});
+
+describe('waitUntil', () => {
+  // A fake clock: sleep() moves time forward instead of waiting.
+  const clock = () => {
+    let t = 0;
+    return { now: () => t, sleep: async (ms: number) => void (t += ms) };
+  };
+
+  test('ready at once: one probe, true', async () => {
+    let calls = 0;
+    const c = clock();
+    const ok = await waitUntil(async () => (calls++, true), { timeoutMs: 300_000, intervalMs: 5_000, ...c });
+    expect(ok).toBe(true);
+    expect(calls).toBe(1);
+  });
+  test('ready on the third probe (Docker waking up): true', async () => {
+    let calls = 0;
+    const c = clock();
+    const ok = await waitUntil(async () => ++calls >= 3, { timeoutMs: 300_000, intervalMs: 5_000, ...c });
+    expect(ok).toBe(true);
+    expect(calls).toBe(3);
+    expect(c.now()).toBe(10_000);
+  });
+  test('never ready: false once the timeout has passed, not before', async () => {
+    let calls = 0;
+    const c = clock();
+    const ok = await waitUntil(async () => (calls++, false), { timeoutMs: 300_000, intervalMs: 5_000, ...c });
+    expect(ok).toBe(false);
+    expect(c.now()).toBeGreaterThanOrEqual(300_000);
+    expect(calls).toBe(61);
+  });
+  test('a probe that throws counts as not ready', async () => {
+    let calls = 0;
+    const c = clock();
+    const ok = await waitUntil(
+      async () => {
+        if (++calls < 2) throw new Error('docker: connection refused');
+        return true;
+      },
+      { timeoutMs: 300_000, intervalMs: 5_000, ...c },
+    );
+    expect(ok).toBe(true);
+  });
+});
+
+describe('hasBackupFor', () => {
+  let root: string;
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), 'nl-backup-'));
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  test('a day folder with a manifest is a backup', async () => {
+    await mkdir(path.join(root, '2026-12-06'));
+    await writeFile(path.join(root, '2026-12-06', 'manifest.json'), '{}');
+    expect(await hasBackupFor(root, '2026-12-06')).toBe(true);
+  });
+  test('a day folder without a manifest is not', async () => {
+    await mkdir(path.join(root, '2026-12-06'));
+    expect(await hasBackupFor(root, '2026-12-06')).toBe(false);
+  });
+  test('another day does not count', async () => {
+    await mkdir(path.join(root, '2026-12-05'));
+    await writeFile(path.join(root, '2026-12-05', 'manifest.json'), '{}');
+    expect(await hasBackupFor(root, '2026-12-06')).toBe(false);
+  });
+  test('a missing root is no backup, not an error', async () => {
+    expect(await hasBackupFor(path.join(root, 'nope'), '2026-12-06')).toBe(false);
   });
 });

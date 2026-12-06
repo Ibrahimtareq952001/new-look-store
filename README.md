@@ -73,7 +73,9 @@ Integration tests create a throwaway database per test file and drop it afterwar
 - **Retention:** the last 14 days plus the oldest backup of each month.
 - **Disk:** it refuses to run with less than 2 GB free plus the size of the new photos.
 - **Check:** `pnpm backup:check` restores the newest backup into a scratch database `newlook_restore_check`, compares row and photo counts with the manifest, drops the scratch database, prints `OK` or the differences (non-zero exit).
-- **Daily at 03:00:** `pnpm backup:schedule` fills in the launchd template and prints the two commands to install it (it does not run them). Output goes to `<backup dir>/backup.log`. If Docker is not running, the run fails with "Docker isn't running" and writes nothing.
+- **Daily at 03:00:** `pnpm backup:schedule` fills in the launchd template and prints the two commands to install it (it does not run them). Output goes to `<backup dir>/backup.log`.
+  - **Asleep at 03:00:** launchd runs the missed backup as soon as the Mac wakes. The backup waits up to 5 minutes for Docker and its Postgres to be ready; after that it fails with "Docker isn't running" and writes nothing.
+  - **Off at 03:00:** the job also runs at login, with `--if-missing`, so it backs up only when today has no backup yet.
 
 Restore by hand:
 

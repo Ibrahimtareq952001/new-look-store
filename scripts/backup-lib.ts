@@ -120,3 +120,28 @@ export function cairoDate(d: Date): string {
   const get = (t: string) => parts.find((p) => p.type === t)!.value;
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
+
+/**
+ * Polls `probe` until it answers true or `timeoutMs` has passed. A probe that throws counts as
+ * "not ready". Used after the Mac wakes up: launchd starts the 03:00 backup at once, while
+ * Docker Desktop may still be resuming.
+ */
+export async function waitUntil(
+  probe: () => Promise<boolean>,
+  opts: {
+    timeoutMs: number;
+    intervalMs: number;
+    now?: () => number;
+    sleep?: (ms: number) => Promise<void>;
+  },
+): Promise<boolean> {
+  const now = opts.now ?? Date.now;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const deadline = now() + opts.timeoutMs;
+  for (;;) {
+    if (await probe().catch(() => false)) return true;
+    if (now() >= deadline) return false;
+    await sleep(opts.intervalMs);
+  }
+}
+
