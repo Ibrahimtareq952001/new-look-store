@@ -19,6 +19,35 @@ FORBIDDEN_WORDS_EN = (
 FORBIDDEN_CURRENCY_EN = ("LE", "L.E")  # upper case only: "le" is an ordinary string
 FORBIDDEN_WORDS = FORBIDDEN_WORDS_AR + FORBIDDEN_WORDS_EN + FORBIDDEN_CURRENCY_EN
 
+# Brand names (Ibrahim, 2026-12-06): a field that names one comes back None, like a forbidden word.
+# The prompt still says not to write them; this catches the model when it does. A name that is also
+# an ordinary garment or English/Arabic word is left out on purpose: polo/بولو, gap, guess, boss
+# alone, mango/مانجو, diesel, concrete, active, columbia, free, dice/دايس (Dice), بربري ("Berber";
+# بيربري stays), "de facto" with a space (DeFacto stays as one word), Hugo, Lauren, Waikiki alone.
+BRANDS_EN = (
+    "Zara", "H&M", "LC Waikiki", "DeFacto", "Massimo Dutti", "Pull&Bear", "Bershka", "Nike",
+    "Adidas", "Puma", "Reebok", "Lacoste", "Ralph Lauren", "Tommy Hilfiger", "Calvin Klein",
+    "Hugo Boss", "Armani", "Gucci", "Prada", "Versace", "Burberry", "Louis Vuitton",
+    "Dolce & Gabbana", "Levi's", "Uniqlo", "Timberland", "Skechers", "Clarks", "New Balance",
+    "Under Armour", "Under Armor", "The North Face", "Hackett", "Gant", "Pierre Cardin",
+    "Jack & Jones", "Celio", "Benetton",
+    # Egyptian
+    "Town Team", "Cottonil", "Mobaco", "Ravin", "Andora",
+)  # fmt: skip
+BRANDS_AR = (
+    "زارا", "اتش اند ام", "اتش ام", "ال سي وايكيكي", "ديفاكتو", "دي فاكتو", "ماسيمو دوتي",
+    "بول اند بير", "بول بير", "بيرشكا", "نايكي", "نايك", "أديداس", "بوما", "ريبوك", "لاكوست",
+    "رالف لورين", "تومي هيلفيغر", "تومي هيلفيجر", "كالفن كلاين", "هوجو بوس", "هيوجو بوس",
+    "هوغو بوس", "أرماني", "جوتشي", "غوتشي", "قوتشي", "برادا", "فيرساتشي", "فرزاتشي", "فيرزاتشي",
+    "بيربري", "لويس فيتون", "دولتشي اند غابانا", "دولتشي اند جابانا", "دولتشي غابانا",
+    "دولتشي جابانا", "ليفايز", "ليفيز", "يونيكلو", "تمبرلاند", "تيمبرلاند", "سكيتشرز", "كلاركس",
+    "نيو بالانس", "أندر آرمور", "نورث فيس", "هاكيت", "جانت", "بيير كاردان", "جاك اند جونز",
+    "سيليو", "بينيتون",
+    # Egyptian
+    "تاون تيم", "كوتونيل", "موباكو", "رافين", "أندورا",
+)  # fmt: skip
+
+
 NAME_MAX, DESCRIPTION_MAX, SHORT_MAX = 60, 400, 30
 
 _ARABIC_LETTER = re.compile(r"[ء-يٱ-ۓݐ-ݿﭐ-﷿ﹰ-﻿]")
@@ -57,6 +86,44 @@ def _has_forbidden_arabic(text: str) -> bool:
     return False
 
 
+def _brand_en(name: str) -> str:
+    """A brand as a pattern: any run of spaces between words, & or "and", an optional apostrophe."""
+    out = ""
+    for ch in name:
+        if ch == " ":
+            out += r"\s+"
+        elif ch == "&":
+            out += r"\s*(?:&|and)\s*"
+        elif ch == "'":
+            out += "['’]?"
+        else:
+            out += re.escape(ch)
+    return out.replace(r"\s+\s*", r"\s*").replace(r"\s*\s+", r"\s*")
+
+
+_EN_BRAND = re.compile(
+    r"\b(?:" + "|".join(_brand_en(b) for b in BRANDS_EN) + r")s?\b", re.IGNORECASE | re.ASCII
+)
+_AR_BRANDS = {tuple(_ARABIC_WORD.findall(_normalise(b))) for b in BRANDS_AR}
+
+
+def _has_brand_arabic(text: str) -> bool:
+    """Whole normalised words; a name of several words as a phrase. The first word may carry the
+    same attached prefixes as a forbidden word (ال, و, ف, ب, ل)."""
+    tokens = _ARABIC_WORD.findall(_normalise(text))
+    for i, token in enumerate(tokens):
+        for head, *rest in _AR_BRANDS:
+            if not token.endswith(head) or not _PREFIX.fullmatch(token[: len(token) - len(head)]):
+                continue
+            if tokens[i + 1 : i + 1 + len(rest)] == rest:
+                return True
+    return False
+
+
+def has_brand(text: str) -> bool:
+    return bool(_EN_BRAND.search(text)) or _has_brand_arabic(text)
+
+
 def has_forbidden_word(text: str) -> bool:
     return bool(_EN_FORBIDDEN.search(text) or _EN_CURRENCY.search(text)) or _has_forbidden_arabic(text)
 
@@ -83,7 +150,7 @@ def _clean(v: Any, *, arabic: bool, max_len: int) -> str | None:
         return None
     if not _script_ok(v, arabic):
         return None
-    return None if has_forbidden_word(v) else v
+    return None if has_forbidden_word(v) or has_brand(v) else v
 
 
 class Suggestion(BaseModel):

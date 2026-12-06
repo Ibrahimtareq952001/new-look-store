@@ -1,6 +1,6 @@
 import pytest
 
-from app.rules import FORBIDDEN_WORDS, clean_suggestion, clean_translation
+from app.rules import BRANDS_AR, BRANDS_EN, FORBIDDEN_WORDS, clean_suggestion, clean_translation
 
 TYPES = ["shirt", "trousers"]
 OCC = ["WORK", "WEDDINGS", "CASUAL", "WINTER"]
@@ -132,8 +132,74 @@ def test_forbidden_word_list_is_the_brief_list() -> None:
     assert {"sale", "discount", "offer", "deal", "cheap", "gift", "price", "EGP"} <= set(FORBIDDEN_WORDS)
 
 
-def test_no_brand_detector() -> None:
-    assert clean(nameEn="Nike shirt").nameEn == "Nike shirt"
+# Brands are filtered after the model (Ibrahim, 2026-12-06; replaces ruling B3, prompt only).
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("nameAr", "قميص زارا"),
+        ("nameEn", "Lacoste polo shirt"),
+        ("nameEn", "Ralph Lauren shirt"),
+        ("descriptionEn", "In the style of RALPH   LAUREN."),
+        ("nameAr", "تيشيرت تاون تيم"),
+        ("descriptionAr", "قميص بلاكوست الأصلي"),
+        ("descriptionAr", "قميص واديداس"),
+        ("descriptionAr", "شبه أديداس"),
+        ("descriptionAr", "قميص جوتشى"),
+        ("descriptionAr", "قميص ال سي وايكيكي"),
+        ("descriptionAr", "قميص إل سى وايكيكى"),
+        ("nameEn", "H&M shirt"),
+        ("nameEn", "Pull&Bear jacket"),
+        ("nameEn", "Levi's jeans"),
+        ("nameEn", "Dolce & Gabbana blazer"),
+        ("nameEn", "Hugo Boss suit"),
+        ("nameEn", "Nike shirt"),
+        ("nameEn", "LC Waikiki shirt"),
+        ("colorNameEn", "Zara blue"),
+    ],
+)
+def test_brand_names_drop_the_field(field: str, text: str) -> None:
+    assert getattr(clean(**{field: text}), field) is None
+
+
+@pytest.mark.parametrize(
+    ("field", "text"),
+    [
+        ("nameAr", "تيشيرت بولو"),
+        ("nameEn", "Polo shirt"),
+        ("descriptionEn", "A boss of a jacket, the de facto office shirt"),
+        ("descriptionEn", "Mango-coloured, active wear, a gap at the collar"),
+        ("descriptionAr", "قميص لون مانجو"),
+        ("descriptionAr", "قميص كوتون"),
+    ],
+)
+def test_ordinary_words_that_are_also_brands_are_kept(field: str, text: str) -> None:
+    assert getattr(clean(**{field: text}), field) == text
+
+
+def test_brand_lists_name_the_brief_brands() -> None:
+    assert {"Zara", "Lacoste", "Ralph Lauren", "Town Team", "Cottonil", "Mobaco"} <= set(BRANDS_EN)
+    assert {"زارا", "لاكوست", "تاون تيم", "كوتونيل", "موباكو"} <= set(BRANDS_AR)
+    for ordinary in ("Polo", "Gap", "Guess", "Boss", "Mango", "Diesel", "Concrete", "Active", "Columbia", "Free"):
+        assert ordinary not in BRANDS_EN
+    assert "بولو" not in BRANDS_AR and "مانجو" not in BRANDS_AR
+
+
+def test_a_translation_with_a_brand_drops_that_field() -> None:
+    t = clean_translation(
+        {
+            "nameEn": "Adidas track jacket",
+            "descriptionEn": "A jacket with a zip.",
+            "materialEn": "Lacoste pique",
+            "colorNamesEn": ["Navy", "Burberry beige"],
+        },
+        descriptionAr="جاكيت بسوستة",
+        materialAr="بيكيه",
+        colorNamesAr=["كحلي", "بيج"],
+    )
+    assert t.nameEn is None
+    assert t.descriptionEn == "A jacket with a zip."
+    assert t.materialEn is None
+    assert t.colorNamesEn == ["Navy", None]
 
 
 def test_long_name_is_dropped() -> None:
