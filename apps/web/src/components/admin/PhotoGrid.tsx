@@ -12,8 +12,13 @@ type Props = {
   onRetry: (key: string) => void;
   onRemove: (key: string) => void;
   onMove: (key: string, to: number) => void;
-  /** The edit screen's photos (P6): "جرّب تاني" on a photo whose styling failed. */
+  /**
+   * The edit screen's photos (P6): "جرّب تاني" on a photo whose styling failed, and "جرّب المعالجة
+   * تاني" on a photo whose clean copy was kept.
+   */
   onRestyle?: (key: string) => void;
+  /** The edit screen's photos: "استخدم الأصلية" on a cleaned photo (final review 2, Important 1). */
+  onKeepOriginal?: (key: string) => void;
   /** The edit screen's photos (P6): StateBadImage for a photo whose colour moved. */
   badImageHref?: (key: string) => string;
 };
@@ -25,7 +30,15 @@ type Step = 'earlier' | 'later' | 'cover';
  * cover), ↓ (one step away) and, unless it is the cover, "خليها الغلاف" (NLK-70: buttons, not a
  * drag, so a finger can move a photo across rows; Ibrahim, 2026-12-06).
  */
-export function PhotoGrid({ photos, onRetry, onRemove, onMove, onRestyle, badImageHref }: Props) {
+export function PhotoGrid({
+  photos,
+  onRetry,
+  onRemove,
+  onMove,
+  onRestyle,
+  onKeepOriginal,
+  badImageHref,
+}: Props) {
   const move = (key: string, to: number, step: Step) => {
     onMove(key, to);
     // Keep the focus on the photo that moved: on the same button, or the other arrow once that
@@ -123,10 +136,22 @@ export function PhotoGrid({ photos, onRetry, onRemove, onMove, onRestyle, badIma
                     {copy.photo.makeCover}
                   </button>
                 ) : null}
-                {/* After ↑ ↓ and "خليها الغلاف", so they stay where they are (NLK-70). */}
+                {/* After ↑ ↓ and "خليها الغلاف", so they stay where they are (NLK-70). One per state. */}
                 {onRestyle && p.styleStatus === 'FAILED' ? (
                   <button type="button" className={styles.retry} onClick={() => onRestyle(p.key)}>
                     {copy.photo.retry}
+                  </button>
+                ) : null}
+                {onKeepOriginal && p.styleStatus === 'READY' && !p.useOriginal ? (
+                  <button type="button" className={styles.retry} onClick={() => onKeepOriginal(p.key)}>
+                    {copy.styled.useOriginal}
+                  </button>
+                ) : null}
+                {onRestyle &&
+                p.useOriginal &&
+                (p.styleStatus === 'READY' || p.styleStatus === 'COLOR_CHANGED') ? (
+                  <button type="button" className={styles.retry} onClick={() => onRestyle(p.key)}>
+                    {copy.styled.restyle}
                   </button>
                 ) : null}
                 {badImageHref && p.styleStatus === 'COLOR_CHANGED' && !p.useOriginal ? (

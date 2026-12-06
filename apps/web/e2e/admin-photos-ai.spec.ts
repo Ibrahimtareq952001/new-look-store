@@ -40,6 +40,7 @@ const photosOf = (code: string) =>
         status: productImages.styleStatus,
         useOriginal: productImages.useOriginal,
         processedKey: productImages.processedKey,
+        styledKey: productImages.styledKey,
         rejectedKey: productImages.rejectedKey,
       })
       .from(productImages)
@@ -194,6 +195,8 @@ test('استخدم الأصلية keeps the clean copy for good', async ({ page,
   await expect(page.getByText('اتحفظ ✓')).toBeVisible();
   await expect(tile(page, '١').getByText('صورة أصلية')).toBeVisible();
   await expect(tile(page, '١').getByRole('link', { name: BAD })).toHaveCount(0);
+  // A kept original can still be cleaned again, from under the photo (final review 2, Important 1).
+  await expect(tile(page, '١').getByRole('button', { name: 'جرّب المعالجة تاني' })).toBeVisible();
   const [photo] = await photosOf(code);
   expect(photo).toMatchObject({ useOriginal: true, status: 'COLOR_CHANGED' });
   const audit = await withDb((db) =>
@@ -246,6 +249,50 @@ test('جرّب المعالجة تاني runs it again', async ({ page }) => {
   expect((await photosOf(code))[0]!.status).toBe('COLOR_CHANGED');
 });
 
+test('a READY photo: استخدم الأصلية under it, then جرّب المعالجة تاني brings the cleaned one back', async ({
+  page,
+}) => {
+  // Spec §8, screen 4: undo a cleaning the family doesn't like (final review 2, Important 1).
+  await page.setViewportSize({ width: 360, height: 800 });
+  const code = await publish(page, 'قميص تجربة رجوع للأصلية', ['rotated-gps.jpg']);
+  await styled(code, ['READY']);
+  const [ready] = await photosOf(code);
+  const endsWith = (key: string | null) => new RegExp(`${key}$`);
+  await expect.poll(() => sitePhoto(page, code), { timeout: 60_000 }).toMatch(endsWith(ready!.styledKey));
+
+  await page.goto(`/admin/products/${code}`);
+  const photo = tile(page, '١');
+  await expect(photo.getByText('اتنضّفت')).toBeVisible();
+  await expect(photo.getByRole('button', { name: 'جرّب المعالجة تاني' })).toHaveCount(0);
+  await photo.getByRole('button', { name: 'استخدم الأصلية' }).click();
+  await expect(photo.getByText('صورة أصلية')).toBeVisible();
+  await expect(photo.getByRole('button', { name: 'استخدم الأصلية' })).toHaveCount(0);
+  expect((await photosOf(code))[0]).toMatchObject({ useOriginal: true, status: 'READY' });
+  await expect.poll(() => sitePhoto(page, code), { timeout: 60_000 }).toMatch(endsWith(ready!.processedKey));
+
+  // Its one button now, at 360px: inside the screen and big enough for a finger.
+  await expect(photo.getByRole('button', { name: 'جرّب المعالجة تاني' })).toBeVisible();
+  expect(await smallTargets(page, TOUCH_ADMIN_MIN)).toEqual([]);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBeLessThanOrEqual(0);
+
+  await hold();
+  try {
+    await photo.getByRole('button', { name: 'جرّب المعالجة تاني' }).click();
+    await expect(photo.getByText('بتتنضّف…')).toBeVisible();
+    expect((await photosOf(code))[0]).toMatchObject({ useOriginal: false, status: 'PENDING' });
+  } finally {
+    await release();
+  }
+  await expect(photo.getByText('اتنضّفت')).toBeVisible({ timeout: 120_000 });
+  await styled(code, ['READY']);
+  const [again] = await photosOf(code);
+  expect(again!.useOriginal).toBe(false);
+  await expect.poll(() => sitePhoto(page, code), { timeout: 60_000 }).toMatch(endsWith(again!.styledKey));
+  await expect(photo.getByRole('button', { name: 'استخدم الأصلية' })).toBeVisible();
+});
+
 test('a failed photo shows صورة أصلية and جرّب تاني, which runs it again', async ({ page }) => {
   const code = await publish(page, 'قميص تجربة فشلت', ['rotated-gps.jpg']);
   await styled(code, ['READY']);
@@ -285,6 +332,14 @@ test('the tags fit a 360px phone', async ({ page }) => {
     await expect(tile(page, '١').getByRole('link', { name: BAD })).toBeVisible();
     await expect(tile(page, '٢').getByText('اتنضّفت')).toBeVisible();
     await expect(tile(page, '٣').getByRole('button', { name: 'جرّب تاني' })).toBeVisible();
+    // A READY photo's "استخدم الأصلية" comes after ↑ ↓ and "خليها الغلاف" (NLK-70).
+    await expect(tile(page, '٢').getByRole('button')).toHaveText([
+      '×',
+      '↑',
+      '↓',
+      'خليها الغلاف',
+      'استخدم الأصلية',
+    ]);
     expect(await smallTargets(page, TOUCH_ADMIN_MIN), `${width}px`).toEqual([]);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `${width}px`).toBeLessThanOrEqual(0);

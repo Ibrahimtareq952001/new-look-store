@@ -9,6 +9,7 @@ import {
   addImagesAction,
   deleteImageAction,
   deleteVariantAction,
+  keepOriginalAction,
   reorderImagesAction,
   restyleAction,
   type EditResult,
@@ -146,9 +147,20 @@ function ColourCard({
     }
   };
 
-  /** "جرّب تاني" on a photo whose styling failed: it shows "بتتنضّف…" once the answer is in. */
+  /**
+   * "جرّب تاني" on a photo whose styling failed, and "جرّب المعالجة تاني" on a kept original: it
+   * shows "بتتنضّف…" once the answer is in (retryStyle also lets go of the kept original).
+   */
   const restyle = async (key: string) => {
     if (await answer(() => restyleAction(key))) router.refresh();
+  };
+
+  /** "استخدم الأصلية" on a cleaned photo: the site shows its clean copy, as from StateBadImage. */
+  const keepOriginal = async (key: string) => {
+    if (await answer(() => keepOriginalAction(key))) {
+      toast(copy.toast.saved);
+      router.refresh();
+    }
   };
 
   const deleteColour = async () => {
@@ -177,6 +189,7 @@ function ColourCard({
           onRemove={(k) => void remove(k)}
           onMove={move}
           onRestyle={(k) => void restyle(k)}
+          onKeepOriginal={(k) => void keepOriginal(k)}
           badImageHref={(k) => `/admin/products/${encodeURIComponent(code)}/photos/${k}`}
         />
       ) : null}
