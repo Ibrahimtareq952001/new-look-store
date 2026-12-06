@@ -61,4 +61,19 @@ describe('the worker Dockerfile', () => {
     expect(outside.map((o) => o.target)).toContain('brand/tokens.json');
     expect(outside.filter((o) => !covered(o.target, copied))).toEqual([]);
   });
+
+  it('the image runs as node, not root', () => {
+    const lines = readFileSync(path.join(repo, 'apps/worker/Dockerfile'), 'utf8')
+      .split('\n')
+      .map((l) => l.trim());
+    const users = lines.flatMap((l, i) => (/^USER\s/i.test(l) ? [i] : []));
+    expect(users.length).toBeGreaterThan(0);
+    const last = users[users.length - 1]!;
+    expect(lines[last]).toBe('USER node');
+    const lastRun = lines.map((l, i) => (/^RUN\s/i.test(l) ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+    expect(last).toBeGreaterThan(lastRun);
+    const cmd = lines.find((l) => /^CMD\s/i.test(l));
+    expect(cmd).toBeDefined();
+    expect(cmd).not.toMatch(/^CMD\s*\[\s*"pnpm"/i);
+  });
 });
