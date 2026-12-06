@@ -1,7 +1,8 @@
 /**
  * Photo styling: cutout from the AI service, then a 4:5 card on the product background.
  * Colours are never touched: the garment's own pixels are resized and encoded, nothing else, and
- * the result is compared with the clean copy before it may be used.
+ * the result is compared with the clean copy before it may be used. The garment's interior is made
+ * fully opaque first, so the background shows only through its soft edge (final review 2).
  */
 import sharp from 'sharp';
 import { COLOR_CHANGE_LIMIT, deltaE2000, rgbToLab, type Lab } from '@newlook/core/color';
@@ -27,8 +28,8 @@ const MARGIN = 0.08;
 const MAX_SIDE = 2000;
 const MIN_SIDE = 400;
 const WEBP_QUALITY = 82;
-/** Output pixels this opaque are the garment itself, not an edge blended with the background. */
-const SOLID_ALPHA = 250;
+/** The garment's soft edge, kept as the model gave it, in px of the card. Inside it the garment is opaque. */
+const EDGE_PX = 3;
 
 const BACKGROUND = tokens.color['product-bg'].value;
 
@@ -57,6 +58,36 @@ function meanLab(px: Raw, keep: (i: number) => boolean): Lab | null {
     n++;
   }
   return n === 0 ? null : { l: l / n, a: a / n, b: b / n };
+}
+
+/** The edge band in px of the cutout, for a cutout resized by `scale` into the card: rounded up, at least 1. */
+export function bandPx(scale: number): number {
+  return Math.max(1, Math.ceil(EDGE_PX / scale));
+}
+
+/**
+ * The garment's interior: its mask (alpha > MASK_ALPHA) eroded by `edge` px, with a square window
+ * as two separable min filters (one pass per axis, each linear in the pixels). Sets alpha 255 there,
+ * in place, and leaves every other pixel's alpha as the model gave it. Returns the interior, 1 or 0
+ * per pixel; outside the photo counts as not garment.
+ */
+export function solidInterior(rgba: Buffer, width: number, height: number, edge: number): Uint8Array {
+  const rows = new Uint8Array(width * height);
+  const zeros = new Int32Array(Math.max(width, height) + 1); // running count of non-mask pixels
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++)
+      zeros[x + 1] = zeros[x]! + (rgba[(y * width + x) * 4 + 3]! > MASK_ALPHA ? 0 : 1);
+    for (let x = edge; x < width - edge; x++)
+      if (zeros[x + edge + 1] === zeros[x - edge]) rows[y * width + x] = 1;
+  }
+  const interior = new Uint8Array(width * height);
+  for (let x = 0; x < width; x++) {
+    for (let y = 0; y < height; y++) zeros[y + 1] = zeros[y]! + (rows[y * width + x] ? 0 : 1);
+    for (let y = edge; y < height - edge; y++)
+      if (zeros[y + edge + 1] === zeros[y - edge]) interior[y * width + x] = 1;
+  }
+  for (let p = 0; p < width * height; p++) if (interior[p]) rgba[p * 4 + 3] = 255;
+  return interior;
 }
 
 export async function styleImage(
@@ -100,6 +131,9 @@ export async function styleImage(
   const rh = Math.max(1, Math.round(gh * scale));
   const offset = { left: Math.round((width - rw) / 2), top: Math.round((height - rh) / 2) };
 
+  // Inside the band the garment is opaque, so nothing there is blended with the background.
+  const interior = solidInterior(cut.data, cut.width, cut.height, bandPx(scale));
+
   const garment = await sharp(cut.data, { raw: { width: cut.width, height: cut.height, channels: 4 } })
     .extract({ left, top, width: gw, height: gh })
     .resize(rw, rh, { kernel: 'lanczos3' })
@@ -110,21 +144,26 @@ export async function styleImage(
   ]);
   const data = await card.webp({ quality: WEBP_QUALITY }).toBuffer(); // no metadata is carried over
 
-  // Where the garment sits in the card, to compare its colour there with the clean copy.
-  const placedPng = await sharp(garment)
-    .extend({
-      top: offset.top,
-      left: offset.left,
-      bottom: height - rh - offset.top,
-      right: width - rw - offset.left,
-      background: { r: 0, g: 0, b: 0, alpha: 0 },
-    })
-    .png()
-    .toBuffer();
-  const placed = await raw(placedPng, 4);
+  // The interior, through the same trim, resize and placement: only pixels that stay fully
+  // interior count, not the resampled pixels at its boundary. "before" and "after" are measured
+  // over the same region, so any blending inside the garment counts.
+  const mask = Buffer.alloc(cut.width * cut.height);
+  for (let p = 0; p < mask.length; p++) mask[p] = interior[p]! * 255;
+  const placed = await sharp(mask, { raw: { width: cut.width, height: cut.height, channels: 1 } })
+    .extract({ left, top, width: gw, height: gh })
+    .resize(rw, rh, { kernel: 'lanczos3' })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const ch = placed.info.channels;
   const out = await raw(data, 3);
-  const before = meanLab(cleanPx, (p) => cut.data[p * 4 + 3]! > MASK_ALPHA);
-  const after = meanLab(out, (p) => placed.data[p * 4 + 3]! > SOLID_ALPHA);
+  const before = meanLab(cleanPx, (p) => interior[p] === 1);
+  const after = meanLab(out, (p) => {
+    const x = (p % width) - offset.left;
+    const y = Math.floor(p / width) - offset.top;
+    return x >= 0 && x < rw && y >= 0 && y < rh && placed.data[(y * rw + x) * ch] === 255;
+  });
+  // No interior (a garment thinner than its band): FAILED, so the clean copy stays and the photo
+  // gets "جرّب تاني", rather than a check over pixels that may be blended.
   if (!before || !after) return { status: 'FAILED' };
 
   const colorDelta = deltaE2000(before, after);

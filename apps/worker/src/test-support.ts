@@ -84,3 +84,40 @@ export async function ellipseCutout(
   const img = sharp(out, { raw: { width, height, channels: 4 } });
   return (exif ? img.withExif({ IFD0: { Copyright: 'someone, 2026' } }) : img).png().toBuffer();
 }
+
+/**
+ * A cutout whose mask is soft, as BiRefNet's can be on a dark piece: the input's own pixels, an
+ * ellipse of `fraction` of the area at alpha `interior`, and, over the last `ramp` px inside the
+ * ellipse's edge (measured along the x axis), alpha falling linearly from `interior` to 0. A small
+ * core, `core` of the radius, is solid (255), as in the review's probe.
+ */
+export async function softCutout(
+  input: Buffer,
+  opts: { fraction?: number; interior?: number; ramp?: number; darken?: number; core?: number } = {},
+): Promise<Buffer> {
+  const { fraction = 0.5, interior = 205, ramp = 0, darken = 1, core = 0.25 } = opts;
+  const { data, info } = await sharp(input).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { width, height } = info;
+  const rx = (width / 2) * Math.sqrt(fraction);
+  const ry = (height / 2) * Math.sqrt(fraction);
+  const out = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      for (let c = 0; c < 3; c++) out[i * 4 + c] = Math.round(data[i * 3 + c]! * darken);
+      const e = Math.sqrt(((x - width / 2) / rx) ** 2 + ((y - height / 2) / ry) ** 2);
+      const inward = (1 - e) * rx; // px to the edge
+      out[i * 4 + 3] =
+        e > 1
+          ? 0
+          : e <= core
+            ? 255
+            : ramp > 0 && inward < ramp
+              ? Math.round((interior * inward) / ramp)
+              : interior;
+    }
+  }
+  return sharp(out, { raw: { width, height, channels: 4 } })
+    .png()
+    .toBuffer();
+}
