@@ -7,11 +7,14 @@
     "lint": "eslint . && tsx check-logical-css.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests --exclude '**/*.infra.test.ts'",
-    "test:infra": "node --env-file-if-exists=../.env ./node_modules/vitest/vitest.mjs run infra",
+    "test:infra": "node --env-file-if-exists=../.env ./node_modules/vitest/vitest.mjs run infra --no-file-parallelism",
     "gen:tokens": "tsx gen-tokens.ts",
     "gen:photos": "tsx gen-site-photos.ts",
     "s3:init": "tsx --env-file-if-exists=../.env ensure-buckets.ts",
-    "seed:demo": "tsx --env-file-if-exists=../.env seed-demo.ts"
+    "seed:demo": "tsx --env-file-if-exists=../.env seed-demo.ts",
+    "backup": "tsx --env-file-if-exists=../.env backup.ts",
+    "backup:check": "tsx --env-file-if-exists=../.env backup-check.ts",
+    "backup:schedule": "tsx --env-file-if-exists=../.env backup-schedule.ts"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",

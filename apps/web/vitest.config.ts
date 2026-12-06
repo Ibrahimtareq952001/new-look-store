@@ -4,7 +4,7 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   test: {
     globals: true,
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'e2e/**/*.vitest.ts'],
     testTimeout: 30_000,
     hookTimeout: 30_000,
     // next-intl imports "next/server" without an extension; let Vite resolve it (proxy.test.ts).

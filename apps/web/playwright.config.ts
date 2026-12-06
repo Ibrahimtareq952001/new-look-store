@@ -1,10 +1,27 @@
 import { defineConfig, devices } from '@playwright/test';
 import { E2E_AI_PORT, E2E_AI_TOKEN, E2E_AI_URL, E2E_INTERNAL_TOKEN, E2E_QUEUE_PREFIX } from './e2e/ai-env';
+import { currentBuildState } from './e2e/build-freshness';
 
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 const PUBLIC_PORT = PORT + 1;
 /** The e2e web servers queue AI jobs under their own prefix and take the worker's site-changed call. */
 const AI_ENV = { INTERNAL_TOKEN: E2E_INTERNAL_TOKEN, AI_QUEUE_PREFIX: E2E_QUEUE_PREFIX };
+
+// NLK-97: a local run on a stale or already-used build fails with no real bug. Playwright loads this
+// file again in every worker, after global-setup has marked the build as used, so only the main
+// process checks (workers have TEST_WORKER_INDEX). CI builds right before its one run.
+if (!process.env.CI && process.env.TEST_WORKER_INDEX === undefined) {
+  const state = currentBuildState();
+  if (state !== 'fresh') {
+    if (process.env.E2E_ALLOW_STALE_BUILD === '1') {
+      console.warn(`WARNING: E2E_ALLOW_STALE_BUILD=1, running on a build that is ${state}.`);
+    } else {
+      throw new Error(
+        `The e2e build is ${state}: run \`pnpm --filter @newlook/web e2e\` (it prepares and builds when needed), or set E2E_ALLOW_STALE_BUILD=1 to run anyway.`,
+      );
+    }
+  }
+}
 
 export default defineConfig({
   testDir: './e2e',

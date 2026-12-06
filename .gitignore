@@ -14,3 +14,4 @@ __pycache__/
 apps/web/test-results/
 apps/web/playwright-report/
 dump.rdb
+apps/web/e2e/.prepared
