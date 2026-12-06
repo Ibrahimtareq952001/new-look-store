@@ -53,7 +53,10 @@ pnpm dev                    # http://localhost:3000, admin at /admin/login
 docker compose exec postgres createdb -U newlook newlook_test   # once, for pnpm test
 pnpm lint && pnpm typecheck && pnpm test
 pnpm --filter @newlook/web e2e   # Playwright; prepares and rebuilds when the build is missing, stale, unprepared or already used
+(cd services/ai && uv sync --locked && uv run pytest -q)   # the Python AI service; no model runs in tests
 ```
+
+AI (P6), not yet run end to end: `docker compose up -d --wait` also builds and starts `ai` (127.0.0.1:18080) and `worker`. Ollama runs natively on the Mac (`ollama serve`, 11434); `docker compose --profile server up -d` adds an `ollama` container, for the server only. See the README's "AI" section and `docs/adr/0006-ai-pipeline.md`.
 
 The host ports are not the defaults on purpose: Ibrahim's Mac also runs another project (Daleelak) and Homebrew Postgres/Redis.
 
@@ -63,4 +66,13 @@ The 33 approved screens are on a Claude Design canvas, version `1796298070-e112`
 
 ## Where we are
 
-P1, P2 and P3 are done. P4 (site and catalog) is merged to `main` (PR #6, from `docs/plans/2026-12-04-p4-site-catalog.md`). Left for P4: the real-phone check and Lighthouse with Ibrahim (NLK-48). **Next: P5 (admin),** plan first.
+P1 to P5 are done and on `main` (P5's acceptance with Abdelrahman, NLK-61, moved to P8 with the server tests). **P6 (photos and AI) is built on branch `nlk-p6-photos-ai`** (plan: `docs/plans/2026-12-05-p6-photos-ai.md`; ADR `docs/adr/0006-ai-pipeline.md`). Next after P6: P7, then P8 (the server).
+
+P6 decisions since the plan (all in `docs/decisions.md`):
+
+- The AI never suggests the material. That field stays with the person; the AI only translates what was written in it.
+- The styled copy that fails the colour check is kept privately in the `originals` bucket under `rejected/` (never public), so the admin can show it beside the original.
+- A photo stuck on "بتتنضّف…" for more than 10 minutes becomes FAILED, keeps the clean copy, and gets "جرّب تاني" (NLK-94).
+- The local e2e command is `pnpm --filter @newlook/web e2e` (NLK-97).
+
+**Not yet done:** the clean-clone bring-up of `ai`, `worker` and Ollama, and the acceptance with Ibrahim (Task 11, steps 2 and 3). Task 11 so far only validated the compose files (`docker compose config -q`, with and without `--profile server`): no image has been built and no model downloaded. These wait for Task 5, which needs Ibrahim's 15 photos and his OK for installing Ollama and downloading the models. Until Task 5's report, `AI_MODEL=qwen2.5vl:7b`, `CUTOUT_MODEL=birefnet-general-lite` and `COLOR_CHANGE_LIMIT=6` are provisional.
