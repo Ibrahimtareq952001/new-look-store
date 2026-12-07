@@ -19,7 +19,7 @@ Tasks live in **Linear**: team `NLK`, project "New Look Website". At the start o
 
 - Ibrahim is the product owner. Talk to him in **Egyptian Arabic**. Code, commits, PRs, plans and ADRs are in English.
 - **One question at a time.** When there are options, give each one with its trade-off and say which you recommend.
-- Never make a product decision alone. Never start a phase before its gate is approved. Never merge to `main` or deploy without his say.
+- Never make a product decision alone. Never start a phase before its gate is approved. Never deploy without his say. Merge a PR yourself only when CI is green and it carries no new product decision and no new words for the customer or the shop; tell him afterwards. A PR with a decision goes back to him (2026-12-07).
 - Brand (P1) and screens (P2) are **frozen**. Any change is a Linear issue titled "طلب تغيير: …" with four lines: what, why, cost, recommendation.
 - If something gets harder than expected, say so right away.
 - Every piece of work has a Linear issue. Close it with a comment that holds the evidence (test output, link, screenshot).
