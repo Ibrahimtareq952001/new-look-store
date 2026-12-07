@@ -19,6 +19,15 @@ import { ShareButton } from './ShareButton';
 
 type Props = PageProps<'/[locale]/p/[code]'>;
 
+/**
+ * The page reads its code outside <Suspense> on purpose, so a navigation to it blocks: the
+ * whole view is that product's, and it must decide 404 before anything is sent (ADR 0005 turned
+ * down streaming it; NLK-77 measured a boundary around the view: LCP 0.9 s → 4.1 s). A narrow
+ * boundary is NLK-110. This only tells `next dev` not to flag it (NLK-117): the page still
+ * prerenders its listed codes and its shell.
+ */
+export const instant = false;
+
 /** Listed products are built ahead; any other code renders on first visit (and 404s if not listed). */
 export async function generateStaticParams() {
   const listed = await codes();
