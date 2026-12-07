@@ -3,7 +3,18 @@ import { acquireLock, objectPath } from './backup-fs';
 import { PruneRefused, runPrune } from './backup-prune';
 import { pruneAfterBackup } from './backup';
 import { existsSync } from 'node:fs';
-import { chmod, utimes, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile, readdir } from 'node:fs/promises';
+import {
+  chmod,
+  utimes,
+  mkdtemp,
+  mkdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+  readdir,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -62,10 +73,12 @@ async function putObject(bucket: string, key: string, body = 'xx'): Promise<void
 async function putDay(day: string, index: unknown | null, manifestObjects?: unknown): Promise<void> {
   const d = path.join(root, day);
   await mkdir(d, { recursive: true });
-  const objects = manifestObjects ?? (index && typeof index === 'object' ? indexStats(index as ObjectIndex) : {});
+  const objects =
+    manifestObjects ?? (index && typeof index === 'object' ? indexStats(index as ObjectIndex) : {});
   await writeFile(path.join(d, 'manifest.json'), JSON.stringify({ objects }));
   await writeFile(path.join(d, 'newlook.dump'), 'dump');
-  if (index !== null) await writeFile(path.join(d, 'objects.json'), typeof index === 'string' ? index : JSON.stringify(index));
+  if (index !== null)
+    await writeFile(path.join(d, 'objects.json'), typeof index === 'string' ? index : JSON.stringify(index));
 }
 const has = (...p: string[]) => existsSync(path.join(root, ...p));
 
@@ -73,7 +86,8 @@ async function threeDays() {
   // Two backups on disk. A third day was removed by retention: its unique photos are orphans.
   await putDay('2026-11-01', { originals: { 'a/1.jpg': 2, 'shared.jpg': 2 }, public: {} });
   await putDay('2026-12-07', { originals: { 'shared.jpg': 2, 'new.jpg': 2 }, public: {} });
-  for (const k of ['a/1.jpg', 'shared.jpg', 'old/only.jpg', 'new.jpg', 'orphan.jpg']) await putObject('originals', k);
+  for (const k of ['a/1.jpg', 'shared.jpg', 'old/only.jpg', 'new.jpg', 'orphan.jpg'])
+    await putObject('originals', k);
   await putObject('public', 'old/p.jpg');
 }
 
@@ -141,7 +155,12 @@ describe('runPrune', () => {
     await putObject('originals', 'a.jpg');
     await putObject('originals', 'b.jpg');
     const manifest = { originals: { count: 2, bytes: 4 } };
-    for (const idx of [{}, { originals: {} }, { originals: { 'a.jpg': 2 } }, { originals: { 'a.jpg': 2, 'b.jpg': 3 } }]) {
+    for (const idx of [
+      {},
+      { originals: {} },
+      { originals: { 'a.jpg': 2 } },
+      { originals: { 'a.jpg': 2, 'b.jpg': 3 } },
+    ]) {
       await putDay('2026-12-07', idx, manifest);
       await expect(runPrune(root, { yes: true, log })).rejects.toThrow(/does not match/);
     }
@@ -159,7 +178,9 @@ describe('runPrune', () => {
 
   test('I1: listed keys with //, ./, ../ and case differences are never deleted', async () => {
     const keys = ['a//b.jpg', 'c/./d.jpg', 'x/../e.jpg'];
-    await putDay('2026-12-07', { originals: { ...Object.fromEntries(keys.map((k) => [k, 2])), 'Photo.JPG': 2 } });
+    await putDay('2026-12-07', {
+      originals: { ...Object.fromEntries(keys.map((k) => [k, 2])), 'Photo.JPG': 2 },
+    });
     for (const k of keys) await putObject('originals', k);
     await putObject('originals', 'photo.jpg'); // stored under another case than listed
     await putObject('originals', 'orphan.jpg');
@@ -194,7 +215,9 @@ describe('runPrune', () => {
     const release = await acquireLock(root, { bootTime: longAgo() });
     await expect(acquireLock(root, { bootTime: longAgo() })).rejects.toThrow(/running/);
     await release();
-    await (await acquireLock(root, { bootTime: longAgo() }))();
+    await (
+      await acquireLock(root, { bootTime: longAgo() })
+    )();
   });
 
   test('N2: a lock older than 6 hours is stale even if its pid is alive (pid reuse, EPERM pid 1)', async () => {
@@ -202,7 +225,9 @@ describe('runPrune', () => {
       await writeFile(path.join(root, '.lock'), pid);
       const old = new Date(Date.now() - 7 * 3_600_000);
       await utimes(path.join(root, '.lock'), old, old);
-      await (await acquireLock(root, { bootTime: longAgo() }))();
+      await (
+        await acquireLock(root, { bootTime: longAgo() })
+      )();
     }
     await writeFile(path.join(root, '.lock'), '1');
     await expect(acquireLock(root, { bootTime: longAgo() })).rejects.toThrow(/running/); // pid 1 alive, lock fresh: held
@@ -214,7 +239,9 @@ describe('runPrune', () => {
     const t = new Date(Date.now() - 3_600_000);
     await utimes(path.join(root, '.lock'), t, t);
     await expect(acquireLock(root, { bootTime: Date.now() - 7_200_000 })).rejects.toThrow(/running/);
-    await (await acquireLock(root, { bootTime: Date.now() - 1_800_000 }))();
+    await (
+      await acquireLock(root, { bootTime: Date.now() - 1_800_000 })
+    )();
   });
 
   test('N1: an empty or unreadable fresh lock is held, not stale; an old one is taken over', async () => {
@@ -224,13 +251,15 @@ describe('runPrune', () => {
     await expect(acquireLock(root, { bootTime: longAgo() })).rejects.toThrow(/running/);
     const old = new Date(Date.now() - 7 * 3_600_000);
     await utimes(path.join(root, '.lock'), old, old);
-    await (await acquireLock(root, { bootTime: longAgo() }))();
+    await (
+      await acquireLock(root, { bootTime: longAgo() })
+    )();
     expect((await readdir(root)).filter((n) => n.startsWith('.lock'))).toEqual([]);
   });
 
   test('N1: the lock is written whole, with the pid, and leaves no temp files', async () => {
     const release = await acquireLock(root, { bootTime: longAgo() });
-    expect(await readFile(path.join(root, '.lock'), 'utf8')).toBe(String(process.pid));
+    expect(await readFile(path.join(root, '.lock'), 'utf8')).toMatch(new RegExp(`^${process.pid} \\S+$`));
     expect((await readdir(root)).filter((n) => n.startsWith('.lock'))).toEqual(['.lock']);
     await release();
   });
@@ -241,12 +270,20 @@ describe('runPrune', () => {
     const sleep = async () => {
       if (++polls === 2) await rm(path.join(root, '.lock'));
     };
-    await (await acquireLock(root, { bootTime: longAgo(), waitMs: 600_000, pollMs: 5_000, sleep }))();
+    await (
+      await acquireLock(root, { bootTime: longAgo(), waitMs: 600_000, pollMs: 5_000, sleep })
+    )();
     expect(polls).toBe(2);
     await writeFile(path.join(root, '.lock'), String(process.pid));
     let t = 0;
     await expect(
-      acquireLock(root, { bootTime: longAgo(), waitMs: 10_000, pollMs: 5_000, sleep: async () => void (t += 5_000), now: () => t }),
+      acquireLock(root, {
+        bootTime: longAgo(),
+        waitMs: 10_000,
+        pollMs: 5_000,
+        sleep: async () => void (t += 5_000),
+        now: () => t,
+      }),
     ).rejects.toThrow(/running/);
     expect(t).toBe(10_000);
     await rm(path.join(root, '.lock'));
@@ -277,6 +314,15 @@ describe('runPrune', () => {
     await rm(path.join(root, '.lock'));
   });
 
+  test("R1b: release leaves another run's lock even when it reuses our inode", async () => {
+    const release = await acquireLock(root, { bootTime: longAgo() });
+    // Same file, same inode, another run's contents: what Linux gives when an inode is reused at once.
+    await writeFile(path.join(root, '.lock'), '4242 other-run');
+    await release();
+    expect(await readFile(path.join(root, '.lock'), 'utf8')).toBe('4242 other-run');
+    await rm(path.join(root, '.lock'));
+  });
+
   test('I2: *.part-* files are neither counted nor deleted', async () => {
     await putDay('2026-12-07', { originals: { 'k.jpg': 2 } });
     await putObject('originals', 'k.jpg');
@@ -294,7 +340,9 @@ describe('runPrune', () => {
     const f = path.join(root, 'prune-2026-12-07.log');
     expect(((await stat(f)).mode & 0o777).toString(8)).toBe('600');
     const lines = (await readFile(f, 'utf8')).trim().split('\n').sort();
-    expect(lines).toEqual(['originals\told/only.jpg\t2', 'originals\torphan.jpg\t2', 'public\told/p.jpg\t2'].sort());
+    expect(lines).toEqual(
+      ['originals\told/only.jpg\t2', 'originals\torphan.jpg\t2', 'public\told/p.jpg\t2'].sort(),
+    );
   });
 
   test('M2: an unlink failure reports how far it got', async () => {

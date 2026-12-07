@@ -107,14 +107,19 @@ async function tryLock(root: string, bootOpt?: number): Promise<(() => Promise<v
   const uniq = `${process.pid}-${randomBytes(4).toString('hex')}`;
   for (let attempt = 0; attempt < 3; attempt++) {
     const tmp = path.join(root, `${LOCK_NAME}.tmp-${uniq}`);
-    await writeFile(tmp, String(process.pid), { flag: 'wx', mode: 0o600 });
+    // "<pid> <token>": the pid tells a dead holder; the token tells our lock from another run's,
+    // even when that one reuses our freed inode (Linux does this at once).
+    const body = `${process.pid} ${uniq}-${attempt}`;
+    await writeFile(tmp, body, { flag: 'wx', mode: 0o600 });
     try {
       await link(tmp, file);
       const mine = await lstat(file);
       return async () => {
         // Only remove the file this run created, never another run's lock.
         const now = await lstat(file).catch(() => null);
-        if (now && now.dev === mine.dev && now.ino === mine.ino) await unlink(file).catch(() => undefined);
+        if (!now || now.dev !== mine.dev || now.ino !== mine.ino) return;
+        if ((await readFile(file, 'utf8').catch(() => '')) !== body) return;
+        await unlink(file).catch(() => undefined);
       };
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
