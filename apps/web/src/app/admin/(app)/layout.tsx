@@ -11,6 +11,10 @@ import styles from '@/components/admin/admin.module.css';
  * it renders anything. Next renders a page beside its layout, not inside the layout's check: a page
  * with no check of its own is prerendered into the static shell and shipped to anyone whose
  * cookie gets past the proxy (admin-shell.spec.ts, "a made-up session cookie …").
+ *
+ * For the same reason every page.tsx here exports `instant = false`: nothing of it can show before
+ * its check, so a navigation to it blocks. Next validates each page on its own, and an `instant`
+ * on a layout covers only that layout (NLK-117; auth-coverage.test.ts checks both rules).
  */
 export default async function AdminAppLayout({ children }: { children: React.ReactNode }) {
   await requireUser();

@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import '../globals.css';
 
-// The whole admin is per-user and dynamic: let its routes block on the session check.
+// The whole admin is per-user and dynamic: let it block on the session check. This covers this
+// layout only; each page under (app) says it again (see (app)/layout.tsx).
 export const instant = false;
 
 export const metadata: Metadata = {

@@ -7,6 +7,9 @@ import { copy } from '@/lib/admin/copy';
 import { mediaUrl } from '@/lib/site/media';
 import { BadImage } from './BadImage';
 
+// It checks the session first, so a navigation here blocks (see the layout).
+export const instant = false;
+
 export const metadata: Metadata = { title: `${copy.styled.badTitle} · لوحة التحكم` };
 
 /**

@@ -5,6 +5,9 @@ import { getDb } from '@/lib/server/clients';
 import { copy } from '@/lib/admin/copy';
 import { AddProduct } from './AddProduct';
 
+// It checks the session first, so a navigation here blocks (see the layout).
+export const instant = false;
+
 export const metadata: Metadata = { title: `${copy.add.title} · لوحة التحكم` };
 
 /** "منتج جديد" in two steps: ?step=2 is the data and sizes, anything else the photos. */

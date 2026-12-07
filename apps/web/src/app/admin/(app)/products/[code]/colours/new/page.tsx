@@ -6,6 +6,9 @@ import { getDb } from '@/lib/server/clients';
 import { copy } from '@/lib/admin/copy';
 import { AddColour } from '@/components/admin/AddColour';
 
+// It checks the session first, so a navigation here blocks (see the layout).
+export const instant = false;
+
 export const metadata: Metadata = { title: `${copy.addColour.title} · لوحة التحكم` };
 
 /** "لون جديد": reached from the toast after publishing, and from "+ لون جديد" on the edit screen. */

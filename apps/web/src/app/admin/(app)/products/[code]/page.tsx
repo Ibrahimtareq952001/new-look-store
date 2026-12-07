@@ -8,6 +8,9 @@ import { copy } from '@/lib/admin/copy';
 import { mediaUrl } from '@/lib/site/media';
 import { EditProduct } from './EditProduct';
 
+// It checks the session first, so a navigation here blocks (see the layout).
+export const instant = false;
+
 export const metadata: Metadata = { title: `${copy.edit.title} · لوحة التحكم` };
 
 /** "تعديل المنتج": its colours and photos, then the product form, shown or hidden. */
