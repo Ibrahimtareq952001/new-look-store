@@ -116,14 +116,18 @@ export function mergeSuggestion<F extends SuggestibleForm>(
   return { form: out, suggested };
 }
 
-/** The photo the site shows: the styled one only when it is ready and the family did not pick the original. */
+/**
+ * The photo the site shows: the styled one whenever there is one and the family did not pick the
+ * original. styledKey only ever holds a READY result (setStyleResult), so a new styling, or one that
+ * fails, leaves the previous styled copy on the site (decision 2026-12-07, 35110ee).
+ */
 export function imageKeyOf(i: {
   processedKey: string | null;
   styledKey: string | null;
-  styleStatus: StyleStatus;
+  styleStatus?: StyleStatus;
   useOriginal: boolean;
 }): string | null {
-  return i.styleStatus === 'READY' && !i.useOriginal ? i.styledKey : i.processedKey;
+  return i.styledKey && !i.useOriginal ? i.styledKey : i.processedKey;
 }
 
 /**

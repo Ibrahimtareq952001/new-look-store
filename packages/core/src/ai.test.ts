@@ -167,11 +167,16 @@ describe('mergeSuggestion', () => {
 
 describe('imageKeyOf', () => {
   const base = { processedKey: 'p.webp', styledKey: 's.webp', useOriginal: false };
-  it('picks styled only when READY and not useOriginal', () => {
+  it('picks the styled copy whenever there is one and the family did not keep the original', () => {
     expect(imageKeyOf({ ...base, styleStatus: 'READY' })).toBe('s.webp');
     expect(imageKeyOf({ ...base, styleStatus: 'READY', useOriginal: true })).toBe('p.webp');
-    for (const styleStatus of ['NONE', 'PENDING', 'FAILED', 'COLOR_CHANGED'] as const) {
-      expect(imageKeyOf({ ...base, styleStatus })).toBe('p.webp');
+    expect(imageKeyOf({ ...base, styledKey: null, styleStatus: 'NONE' })).toBe('p.webp');
+  });
+  it('keeps the previous styled copy while a new styling runs, and when it fails (decision 2026-12-07, 35110ee)', () => {
+    // styled_key only ever holds a READY result: a restyle leaves it until the new one is READY.
+    for (const styleStatus of ['PENDING', 'FAILED', 'COLOR_CHANGED'] as const) {
+      expect(imageKeyOf({ ...base, styleStatus })).toBe('s.webp');
+      expect(imageKeyOf({ ...base, styleStatus, useOriginal: true })).toBe('p.webp');
     }
   });
   it('never picks the rejected copy of a photo whose colour moved (Task 9b)', () => {

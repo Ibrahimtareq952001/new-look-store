@@ -185,14 +185,45 @@ describe('with no worker heartbeat, every AI button fails at once (decision 2026
     expect(await getJob(t.db, r!.jobId)).toMatchObject({ status: 'FAILED', error: 'unavailable' });
   });
 
-  it('"جرّب المعالجة تاني": the photo is FAILED again, with its "جرّب تاني"', async () => {
-    const { actor, code, imageId } = await aPhoto({ styleStatus: 'COLOR_CHANGED', colorDelta: 12 });
-    expect(await restyle(t.db, actor, imageId, q.enqueue)).toEqual({ code, queued: false });
-    const [row] = await t.db
-      .select({ s: productImages.styleStatus })
-      .from(productImages)
-      .where(eq(productImages.id, imageId));
-    expect(row!.s).toBe('FAILED');
+  it('"جرّب المعالجة تاني" touches nothing: the photo, its copies and its clocks stay, and nothing is audited (decision 2026-12-07, 35110ee)', async () => {
+    const photos = [
+      await aPhoto({ styleStatus: 'READY', styledKey: 'styled/kept.webp' }),
+      await aPhoto({
+        styleStatus: 'COLOR_CHANGED',
+        colorDelta: 12,
+        styledKey: 'styled/before.webp',
+        rejectedKey: 'rejected/r.webp',
+      }),
+      await aPhoto({ styleStatus: 'FAILED', styledKey: 'styled/older.webp' }),
+      await aPhoto({ styleStatus: 'READY', styledKey: 'styled/turned-down.webp', useOriginal: true }),
+    ];
+    const row = async (id: string) =>
+      (await t.db.select().from(productImages).where(eq(productImages.id, id)))[0]!;
+    const audits = async (code: string) =>
+      (await t.db.select().from(auditLogs).where(eq(auditLogs.entityId, code))).length;
+    for (const { actor, code, imageId } of photos) {
+      const before = await row(imageId);
+      const logged = await audits(code);
+      const started = Date.now();
+      expect(await restyle(t.db, actor, imageId, q.enqueue, q.alive)).toEqual({ code: null, queued: false });
+      expect(Date.now() - started).toBeLessThan(2_500);
+      expect(await row(imageId)).toEqual(before);
+      expect(await audits(code)).toBe(logged);
+    }
+  });
+
+  it('a Redis that does not answer counts as down: nothing is touched either', async () => {
+    const { actor, imageId } = await aPhoto({ styleStatus: 'READY', styledKey: 'styled/stays.webp' });
+    const before = (await t.db.select().from(productImages).where(eq(productImages.id, imageId)))[0];
+    const mute = async () => new Promise<{ alive: boolean }>(() => undefined);
+    const add = vi.fn(async () => true);
+    const r = await Promise.race([
+      restyle(t.db, actor, imageId, add, mute),
+      new Promise((resolve) => setTimeout(() => resolve('hung'), 3_000)),
+    ]);
+    expect(r).toEqual({ code: null, queued: false });
+    expect(add).not.toHaveBeenCalled();
+    expect((await t.db.select().from(productImages).where(eq(productImages.id, imageId)))[0]).toEqual(before);
   });
 });
 
@@ -313,6 +344,8 @@ async function aPhoto(set: Partial<typeof productImages.$inferInsert>) {
   return { actor, code, imageId };
 }
 describe('restyle ("جرّب المعالجة تاني" and a failed photo\'s "جرّب تاني")', () => {
+  /** The worker's heartbeat is there. */
+  const up = async () => ({ alive: true });
   const imageStyle = async (id: string) =>
     (
       await t.db
@@ -328,7 +361,7 @@ describe('restyle ("جرّب المعالجة تاني" and a failed photo\'s "�
       whenQueued = await imageStyle(imageId);
       return true;
     });
-    expect(await restyle(t.db, actor, imageId, add)).toEqual({ code, queued: true });
+    expect(await restyle(t.db, actor, imageId, add, up)).toEqual({ code, queued: true });
     expect(add).toHaveBeenCalledExactlyOnceWith({ kind: 'STYLE', target: { imageId } });
     expect(whenQueued!.s).toBe('PENDING');
     expect(whenQueued!.at).toBeInstanceOf(Date);
@@ -336,10 +369,12 @@ describe('restyle ("جرّب المعالجة تاني" and a failed photo\'s "�
     expect(rows.filter((r) => r.entityId === code)).toHaveLength(1);
   });
 
-  it('when the queue is down, the photo goes back to FAILED, so its "جرّب تاني" shows again', async () => {
-    const { actor, code, imageId } = await aPhoto({ styleStatus: 'FAILED' });
-    expect(await restyle(t.db, actor, imageId, async () => false)).toEqual({ code, queued: false });
+  it('when the add fails after the heartbeat was seen, the photo goes back to FAILED, keeping its styled copy', async () => {
+    const { actor, code, imageId } = await aPhoto({ styleStatus: 'READY', styledKey: 'styled/kept.webp' });
+    expect(await restyle(t.db, actor, imageId, async () => false, up)).toEqual({ code, queued: false });
     expect(await imageStyle(imageId)).toEqual({ s: 'FAILED', at: null });
+    const [row] = await t.db.select().from(productImages).where(eq(productImages.id, imageId));
+    expect(row!.styledKey).toBe('styled/kept.webp');
   });
 });
 

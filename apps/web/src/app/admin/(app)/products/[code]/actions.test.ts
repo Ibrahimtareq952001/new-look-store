@@ -6,15 +6,17 @@ vi.mock('server-only', () => ({}));
 const h = vi.hoisted(() => ({
   user: null as { id: string; role: 'EDITOR' } | null,
   confirmTranslation: vi.fn(),
+  restyle: vi.fn(),
+  updateTag: vi.fn(),
 }));
 vi.mock('@/lib/auth/current', () => ({ getCurrentUser: async () => h.user }));
 vi.mock('@/lib/server/clients', () => ({ getDb: () => 'db' }));
-vi.mock('@/lib/admin/ai', () => ({ restyle: vi.fn() }));
+vi.mock('@/lib/admin/ai', () => ({ restyle: h.restyle }));
 vi.mock('@newlook/db/admin', async (actual) => ({
   ...(await actual<typeof import('@newlook/db/admin')>()),
   confirmTranslation: h.confirmTranslation,
 }));
-vi.mock('next/cache', () => ({ updateTag: vi.fn() }));
+vi.mock('next/cache', () => ({ updateTag: h.updateTag }));
 vi.mock('next/server', () => ({ after: vi.fn() }));
 vi.mock('@/lib/site/warm-site', () => ({ warmSiteFor: vi.fn() }));
 
@@ -77,4 +79,25 @@ test('the database no longer matches the screen: "changed", nothing more', async
   h.confirmTranslation.mockRejectedValueOnce(new TranslationChangedError());
   expect(await (await confirm())('NL-0001', SEEN, KEY)).toEqual({ ok: false, reason: 'changed' });
   expect(console.error).not.toHaveBeenCalled();
+});
+
+describe('restyleAction ("جرّب المعالجة تاني", decision 2026-12-07, 35110ee)', () => {
+  const restyleAction = async () => (await import('./actions')).restyleAction;
+  beforeEach(() => {
+    h.restyle.mockReset();
+    h.updateTag.mockReset();
+  });
+
+  test('with the worker down nothing was written: "unavailable", and the site is not touched', async () => {
+    h.restyle.mockResolvedValueOnce({ code: null, queued: false });
+    expect(await (await restyleAction())(KEY)).toEqual({ ok: false, reason: 'unavailable' });
+    expect(h.updateTag).not.toHaveBeenCalled();
+  });
+
+  test('queued: ok; the add failing after the heartbeat was seen is "unavailable" too', async () => {
+    h.restyle.mockResolvedValueOnce({ code: 'NL-0001', queued: true });
+    expect(await (await restyleAction())(KEY)).toEqual({ ok: true });
+    h.restyle.mockResolvedValueOnce({ code: 'NL-0001', queued: false });
+    expect(await (await restyleAction())(KEY)).toEqual({ ok: false, reason: 'unavailable' });
+  });
 });

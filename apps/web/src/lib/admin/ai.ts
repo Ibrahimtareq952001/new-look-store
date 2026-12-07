@@ -20,6 +20,8 @@ import { createJob, failJob, setStyleResult } from '@newlook/db/ai';
 import { getRedis } from '@/lib/server/clients';
 
 export type Enqueue = (data: AiQueueData) => Promise<boolean>;
+/** Whether the worker's heartbeat is there; never throws (workerAlive). */
+export type WorkerCheck = () => Promise<{ alive: boolean }>;
 
 /** How long an add, or a look at the worker's heartbeat, may take before the queue counts as down. */
 const ENQUEUE_TIMEOUT_MS = 2_000;
@@ -70,7 +72,7 @@ export async function workerAlive(
 export function createEnqueue(
   connection: Redis,
   opts: { prefix?: string; timeoutMs?: number } = {},
-): { enqueue: Enqueue; close: () => Promise<void> } {
+): { enqueue: Enqueue; alive: WorkerCheck; close: () => Promise<void> } {
   const queue = new Queue<AiQueueData>(AI_QUEUE, {
     connection,
     ...(opts.prefix ? { prefix: opts.prefix } : {}),
@@ -98,7 +100,10 @@ export function createEnqueue(
     }
   }
 
-  return { enqueue, close: () => queue.close() };
+  /** The heartbeat of the worker this queue is for, within the same bound. */
+  const alive: WorkerCheck = async () => ({ alive: await workerAlive(connection, opts.prefix, timeoutMs) });
+
+  return { enqueue, alive, close: () => queue.close() };
 }
 
 const g = globalThis as unknown as { __newlookAiQueue?: ReturnType<typeof createEnqueue> };
@@ -145,9 +150,14 @@ export async function queueStyling(db: Db, uploadId: string, add: Enqueue = enqu
 
 /**
  * "جرّب المعالجة تاني" on StateBadImage, and "جرّب تاني" on a photo whose styling failed: the same
- * path as queueStyling, for a product photo. retryStyle marks it PENDING (audited, as the person),
- * then STYLE is queued for it. If the queue is down the photo goes back to FAILED (unless a result
- * already landed), so it shows its "جرّب تاني" again instead of waiting for a job that never runs.
+ * path as queueStyling, for a product photo.
+ * - With no worker heartbeat (or a Redis that does not answer within the bound), nothing is touched:
+ *   no PENDING, no audit, the copies stay; the answer is `code: null, queued: false`, and the screen
+ *   says the cleaning is not available now (decision 2026-12-07, 35110ee).
+ * - Otherwise retryStyle marks it PENDING (audited, as the person), then STYLE is queued for it. The
+ *   site keeps the photo it showed until the new result is READY (retryStyle, setStyleResult).
+ * - If that add still fails (Redis went away in between), the photo goes back to FAILED (unless a
+ *   result already landed), keeping its styled copy, so it shows its "جرّب تاني" again.
  * Throws what retryStyle throws (an unknown or deleted photo).
  */
 export async function restyle(
@@ -155,7 +165,10 @@ export async function restyle(
   actor: Actor,
   imageId: string,
   add: Enqueue = enqueue,
-): Promise<{ code: string; queued: boolean }> {
+  worker: WorkerCheck = isWorkerAlive,
+): Promise<{ code: string | null; queued: boolean }> {
+  const seen = await bounded(worker(), ENQUEUE_TIMEOUT_MS).catch(() => ({ alive: false }));
+  if (!seen.alive) return { code: null, queued: false };
   const { code } = await retryStyle(db, actor, imageId);
   if (await add({ kind: 'STYLE', target: { imageId } })) return { code, queued: true };
   try {

@@ -51,8 +51,9 @@ export function createAiClient(opts: { baseUrl: string; token: string; timeoutMs
         method: 'POST',
         headers: { Authorization: `Bearer ${opts.token}`, 'Content-Type': init.contentType },
         body: init.body,
-        // Timeouts: /cutout uses AI_TIMEOUT_MS (default 120 s); /suggest and /translate use the
-        // job's remaining budget (150 s from created_at), the same number the service gets as deadline_s.
+        // Timeouts: /cutout uses AI_TIMEOUT_MS (default 120 s, at most MAX_AI_TIMEOUT_MS); /suggest and
+        // /translate use what is left of the job's running limit, counted from the worker's start of it
+        // (decision 2026-12-07), the same number the service gets as deadline_s.
         signal: AbortSignal.timeout(Math.max(1, Math.ceil(timeoutMs))),
       });
     } catch (e) {

@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 import { copy } from '@/lib/admin/copy';
+import { photoFailureLine } from '@/lib/admin/styled';
 import { AdminHeader } from '@/components/admin/AdminHeader';
 import { useConfirm } from '@/components/admin/ConfirmDialog';
 import { BadImageIcon, RetryIcon } from '@/components/admin/icons';
@@ -33,18 +34,18 @@ export function BadImage({ edit, name, colour, imageId, originalUrl, rejectedUrl
   const [pending, start] = useTransition();
 
   /**
-   * Each choice is saved, then back to the edit screen with "اتحفظ ✓", as a P5 photo edit.
-   * `back`: the choice changes the photo even when it answers an error (a restyle with the worker or
-   * the queue down leaves it FAILED, decision 2026-12-07), so it goes back to the edit screen then
-   * too, where the photo shows as stored, with its "جرّب تاني".
+   * Each choice is saved, then back to the edit screen with "اتحفظ ✓", as a P5 photo edit. With the
+   * worker down "جرّب المعالجة تاني" changes nothing: this screen stays, saying the cleaning is not
+   * available now (decision 2026-12-07, 35110ee). It is read again then, so a photo the queue left
+   * FAILED in the meantime goes to the edit screen (the page redirects anything not COLOR_CHANGED).
    */
-  const act = (call: () => Promise<EditResult>, back = false) =>
+  const act = (call: () => Promise<EditResult>) =>
     start(async () => {
       let res: EditResult;
       try {
         res = await call();
       } catch {
-        toast(copy.toast.offline);
+        toast(photoFailureLine('network'));
         return;
       }
       if (res.ok) {
@@ -52,8 +53,8 @@ export function BadImage({ edit, name, colour, imageId, originalUrl, rejectedUrl
         router.replace(edit);
       } else if (res.reason === 'login') router.push('/admin/login');
       else {
-        toast(copy.toast.offline);
-        if (back) router.replace(edit);
+        toast(photoFailureLine(res.reason));
+        if (res.reason === 'unavailable') router.refresh();
       }
     });
 
@@ -113,7 +114,7 @@ export function BadImage({ edit, name, colour, imageId, originalUrl, rejectedUrl
             type="button"
             className={styles.badRetry}
             disabled={pending}
-            onClick={() => act(() => restyleAction(imageId), true)}
+            onClick={() => act(() => restyleAction(imageId))}
           >
             <RetryIcon />
             {copy.styled.restyle}

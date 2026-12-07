@@ -384,6 +384,8 @@ export type AdminProductRow = {
 export type AdminImage = {
   id: string;
   publicKey: string | null;
+  /** The clean copy ("الأصلية"), whatever the site shows: StateBadImage's original. */
+  cleanKey: string | null;
   position: number;
   styleStatus: StyleStatus;
   useOriginal: boolean;
@@ -421,6 +423,7 @@ function adminImage(i: ImageRow, now: Date, queue: AiQueueView): AdminImage {
     id: i.id,
     position: i.position,
     publicKey: imageKeyOf(i),
+    cleanKey: i.processedKey,
     styleStatus,
     useOriginal: i.useOriginal,
     colorDelta: i.colorDelta,
@@ -1203,8 +1206,11 @@ export async function setUseOriginal(
 /**
  * "جرّب المعالجة تاني", and "جرّب تاني" on a photo whose styling failed (P6): the photo is PENDING
  * again, with its clock started as setStyleResult starts it, so the worker's next result lands and
- * a dead worker still ends as FAILED. Asking for the cleaned photo again lets go of a kept original.
- * The caller queues STYLE for `{ imageId }` after this (lib/admin/ai.ts, restyle).
+ * a dead worker still ends as FAILED. What the site shows does not change here (decision 2026-12-07,
+ * 35110ee): a styled copy stays until the new result is READY (setStyleResult replaces it only then).
+ * A kept original stays too: asking for the cleaned photo again lets go of the kept original and of
+ * the styled copy the family turned down, so the site goes on showing the clean copy. The caller
+ * checks the worker's heartbeat first and queues STYLE for `{ imageId }` after this (lib/admin/ai.ts).
  */
 export async function retryStyle(db: Db, actor: Actor, imageId: string): Promise<{ code: string }> {
   return db.transaction(async (tx) => {
@@ -1213,12 +1219,11 @@ export async function retryStyle(db: Db, actor: Actor, imageId: string): Promise
       .update(productImages)
       .set({
         styleStatus: 'PENDING',
-        styledKey: null,
         rejectedKey: null,
         colorDelta: null,
         stylePendingAt: sql`now()`,
         styleStartedAt: null,
-        useOriginal: false,
+        ...(img.useOriginal ? { useOriginal: false, styledKey: null } : {}),
       })
       .where(eq(productImages.id, imageId));
     await audit(tx, actor, 'image.restyle', 'product', code, {

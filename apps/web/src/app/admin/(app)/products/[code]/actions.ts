@@ -36,7 +36,8 @@ import type { FormErrors } from '@/components/admin/ProductForm';
 export type EditResult =
   | { ok: true }
   // 'changed': "الترجمة لسه صح" from a screen the database no longer matches (nothing written).
-  | { ok: false; reason: 'login' | 'error' | 'limit' | 'last' | 'changed' }
+  // 'unavailable': the cleaning can't run now (no worker); nothing on the photo changed (35110ee).
+  | { ok: false; reason: 'login' | 'error' | 'limit' | 'last' | 'changed' | 'unavailable' }
   // "ظاهر" on a product the site wouldn't list: what it still needs.
   | { ok: false; reason: 'needs'; needs: 'photo' | 'size' };
 
@@ -50,11 +51,14 @@ function siteChanged(code: string) {
   after(() => warmSiteFor(code));
 }
 
-/** Run one write; map the errors a person can act on, log the rest. */
-async function write(name: string, run: (actor: Actor) => Promise<{ code: string }>): Promise<EditResult> {
+/** Run one write; map the errors a person can act on, log the rest. A null code wrote nothing. */
+async function write(
+  name: string,
+  run: (actor: Actor) => Promise<{ code: string | null }>,
+): Promise<EditResult> {
   const actor = await asActor();
   if (!actor) return { ok: false, reason: 'login' };
-  let code: string;
+  let code: string | null;
   try {
     ({ code } = await run(actor));
   } catch (error) {
@@ -65,7 +69,7 @@ async function write(name: string, run: (actor: Actor) => Promise<{ code: string
     console.error(name, error);
     return { ok: false, reason: 'error' };
   }
-  siteChanged(code);
+  if (code !== null) siteChanged(code);
   return { ok: true };
 }
 
@@ -203,7 +207,9 @@ export async function keepOriginalAction(imageId: string): Promise<EditResult> {
 
 /**
  * "جرّب المعالجة تاني" (StateBadImage), and "جرّب تاني" on a photo whose styling failed (P6): the
- * photo is cleaned again. With the queue down it is FAILED again, and the answer is "try again".
+ * photo is cleaned again. With the worker down nothing is written and the answer is 'unavailable'
+ * (decision 2026-12-07, 35110ee); so it is if the add fails after the heartbeat was seen (the photo
+ * is then FAILED again, its styled copy kept).
  */
 export async function restyleAction(imageId: string): Promise<EditResult> {
   let queued = true;
@@ -212,5 +218,5 @@ export async function restyleAction(imageId: string): Promise<EditResult> {
     queued = r.queued;
     return { code: r.code };
   });
-  return res.ok && !queued ? { ok: false, reason: 'error' } : res;
+  return res.ok && !queued ? { ok: false, reason: 'unavailable' } : res;
 }

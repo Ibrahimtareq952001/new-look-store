@@ -190,6 +190,8 @@ export async function expireStaleJobs(db: Db, now: Date): Promise<number> {
  * so the caller can refresh the site.
  * `rejectedKey` is COLOR_CHANGED's private copy for StateBadImage (Task 9b); every other status
  * clears it, so a retry (PENDING) or a later READY lets it go. The object itself is never deleted.
+ * `styledKey` changes only on READY: any other result leaves the previous styled copy, which the
+ * site keeps showing (decision 2026-12-07, 35110ee).
  */
 export async function setStyleResult(
   db: Db,
@@ -201,7 +203,7 @@ export async function setStyleResult(
     throw new Error('only a COLOR_CHANGED style result keeps a rejectedKey');
   const set = {
     styleStatus: r.status,
-    styledKey: r.styledKey ?? null,
+    ...(r.status === 'READY' ? { styledKey: r.styledKey! } : {}),
     rejectedKey: r.rejectedKey ?? null,
     colorDelta: r.colorDelta ?? null,
     // PENDING starts the clock; any other status (a result, or a reset to NONE) stops it. Either way

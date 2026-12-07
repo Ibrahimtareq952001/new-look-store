@@ -414,6 +414,139 @@ describe('photo styling under the 2026-12-07 rule', () => {
   });
 });
 
+describe("styling on the database's own clock (review C1), and a restyle keeping the site's photo (C2)", () => {
+  /** A database of its own: its sweeps run 11 minutes ahead and must not touch the other tests' rows. */
+  let own: TestDb;
+  let actor: Actor;
+  beforeAll(async () => {
+    own = await createTestDb();
+    await seed(own.db, {
+      whatsappNumber: '201000000000',
+      ownerUsername: 'owner',
+      ownerPassword: 'not-a-real-password',
+      hashPassword: async (p) => `hashed:${p}`,
+    });
+    const [u] = await own.db
+      .insert(users)
+      .values({ username: 'c1', name: 'c1', role: 'EDITOR', passwordHash: 'x' })
+      .returning();
+    actor = { id: u!.id, role: 'EDITOR' };
+  });
+  afterAll(async () => {
+    await own.close();
+  });
+
+  const anUpload = async () => {
+    const k = randomBytes(6).toString('hex');
+    const [u] = await own.db
+      .insert(uploads)
+      .values({ userId: actor.id, originalKey: `o/${k}.jpg`, publicKey: `p/${k}.webp`, width: 1, height: 1 })
+      .returning();
+    return u!.id;
+  };
+  const upload = async (id: string) => (await own.db.select().from(uploads).where(eq(uploads.id, id)))[0]!;
+  const image = async (id: string) =>
+    (await own.db.select().from(productImages).where(eq(productImages.id, id)))[0]!;
+
+  it('the sweep fails an upload and a restyled photo whose clocks Postgres started, and a late result does not land', async () => {
+    // An upload queued as queueStyling queues it: style_pending_at is the database's now(), in microseconds.
+    const up = await anUpload();
+    await setStyleResult(own.db, { uploadId: up }, { status: 'PENDING' });
+    // A published photo, "جرّب المعالجة تاني" (retryStyle: now() too), then started by the worker's clock.
+    const { code } = await createProduct(own.db, actor, draft([await anUpload()]), 'publish');
+    const imageId = (await getAdminProduct(own.db, code))!.variants[0]!.images[0]!.id;
+    await retryStyle(own.db, actor, imageId);
+    await markStyleStarted(own.db, { imageId }, new Date());
+
+    // 11 minutes on, with the queue never moved: the upload waited too long, the photo ran too long.
+    const later = new Date(Date.now() + 11 * 60_000);
+    expect(await expireStaleStyling(own.db, later)).toEqual({ uploads: 1, images: 1 });
+    expect((await upload(up)).styleStatus).toBe('FAILED');
+    expect((await image(imageId)).styleStatus).toBe('FAILED');
+
+    // The worker's late results find them FAILED and change nothing.
+    await setStyleResult(own.db, { uploadId: up }, { status: 'READY', styledKey: 's/late-up.webp' });
+    await setStyleResult(own.db, { imageId }, { status: 'READY', styledKey: 's/late-img.webp' });
+    expect(await upload(up)).toMatchObject({ styleStatus: 'FAILED', styledKey: null });
+    expect((await image(imageId)).styleStatus).toBe('FAILED');
+    expect((await image(imageId)).styledKey).not.toBe('s/late-img.webp');
+  });
+
+  it('"جرّب المعالجة تاني" with the worker up: the site keeps the old styled copy until the new one is READY (decision 2026-12-07, 35110ee)', async () => {
+    const { code } = await createProduct(own.db, actor, draft([await anUpload()]), 'publish');
+    const imageId = (await getAdminProduct(own.db, code))!.variants[0]!.images[0]!.id;
+    const ready = (styledKey: string) =>
+      own.db
+        .update(productImages)
+        .set({ styleStatus: 'READY', styledKey })
+        .where(eq(productImages.id, imageId));
+    /** What the site shows (the catalog's query), and the edit screen's own copy of the rule. */
+    const shown = async () => {
+      const site = (await getListedProduct(own.db, code))!.variants[0]!.imageKeys[0];
+      const admin = (await getAdminProduct(own.db, code))!.variants[0]!.images[0]!.publicKey;
+      expect(admin).toBe(site);
+      return site;
+    };
+    await ready('s/old.webp');
+    expect(await shown()).toBe('s/old.webp');
+
+    // PENDING, then each way a new attempt can end without a READY copy: the old one stays.
+    for (const end of ['FAILED', 'COLOR_CHANGED', 'timeout'] as const) {
+      await retryStyle(own.db, actor, imageId);
+      expect((await image(imageId)).styleStatus).toBe('PENDING');
+      expect(await shown()).toBe('s/old.webp');
+      if (end === 'timeout') {
+        await markStyleStarted(own.db, { imageId }, new Date());
+        await expireStaleStyling(own.db, new Date(Date.now() + 4 * 60_000));
+        expect((await image(imageId)).styleStatus).toBe('FAILED');
+      } else
+        await setStyleResult(
+          own.db,
+          { imageId },
+          {
+            status: end,
+            ...(end === 'COLOR_CHANGED' ? { colorDelta: 9, rejectedKey: `rejected/${imageId}.webp` } : {}),
+          },
+        );
+      expect(await shown()).toBe('s/old.webp');
+    }
+    // StateBadImage's "الأصلية" is the clean copy, even while the site shows the earlier styled one.
+    const img = (await getAdminProduct(own.db, code))!.variants[0]!.images[0]!;
+    expect(img).toMatchObject({ styleStatus: 'FAILED', publicKey: 's/old.webp' });
+    expect(img.cleanKey).toBe((await image(imageId)).processedKey);
+    // The new copy replaces it only once READY.
+    await retryStyle(own.db, actor, imageId);
+    await setStyleResult(own.db, { imageId }, { status: 'READY', styledKey: 's/new.webp' });
+    expect(await shown()).toBe('s/new.webp');
+  });
+
+  it('a kept original stays on the site while it is cleaned again and if that fails; a new READY copy replaces it', async () => {
+    const { code } = await createProduct(own.db, actor, draft([await anUpload()]), 'publish');
+    const imageId = (await getAdminProduct(own.db, code))!.variants[0]!.images[0]!.id;
+    const clean = (await image(imageId)).processedKey;
+    await own.db
+      .update(productImages)
+      .set({ styleStatus: 'READY', styledKey: 's/rejected-by-family.webp', useOriginal: true })
+      .where(eq(productImages.id, imageId));
+    const site = async () => (await getListedProduct(own.db, code))!.variants[0]!.imageKeys[0];
+    expect(await site()).toBe(clean);
+    await retryStyle(own.db, actor, imageId);
+    // The copy the family turned down goes with the kept original, so the clean copy stays shown.
+    expect(await image(imageId)).toMatchObject({
+      styleStatus: 'PENDING',
+      useOriginal: false,
+      styledKey: null,
+    });
+    expect(await site()).toBe(clean);
+    await setStyleResult(own.db, { imageId }, { status: 'FAILED' });
+    expect(await site()).toBe(clean);
+    await retryStyle(own.db, actor, imageId);
+    await setStyleResult(own.db, { imageId }, { status: 'READY', styledKey: 's/wanted.webp' });
+    expect(await site()).toBe('s/wanted.webp');
+    expect(await image(imageId)).toMatchObject({ useOriginal: false, styledKey: 's/wanted.webp' });
+  });
+});
+
 describe('style results', () => {
   it('a style result before the save lands on the upload, and the photo keeps it', async () => {
     const u = await upload({ status: 'PENDING' });
@@ -499,13 +632,14 @@ describe('style results', () => {
       styleStatus: 'READY',
       styledKey: 's/up.webp',
     });
-    // A PENDING write always applies (a new upload of the same photo starts again).
+    // A PENDING write always applies (a new upload of the same photo starts again); the READY copy
+    // stays until a new READY replaces it (decision 2026-12-07, 35110ee).
     await setStyleResult(t.db, { imageId: img.id }, { status: 'PENDING' });
-    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'PENDING', styledKey: null });
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'PENDING', styledKey: 's/first.webp' });
     expect(code).toBeTruthy();
   });
 
-  it('the site shows the styled key only when READY', async () => {
+  it('the site shows the styled key whenever there is one, unless the family kept the original', async () => {
     const u = await upload();
     const { code } = await publish([u]);
     const img = await imageOf(u.id);
@@ -514,11 +648,14 @@ describe('style results', () => {
     const set = (v: Partial<typeof productImages.$inferInsert>) =>
       t.db.update(productImages).set(v).where(eq(productImages.id, img.id));
 
-    await set({ styledKey: 's/k.webp', styleStatus: 'NONE' });
-    expect(await keys()).toEqual([processed]);
-    for (const styleStatus of ['PENDING', 'FAILED', 'COLOR_CHANGED'] as const) {
-      await set({ styleStatus });
+    for (const styleStatus of ['NONE', 'PENDING', 'FAILED', 'COLOR_CHANGED'] as const) {
+      await set({ styledKey: null, styleStatus });
       expect(await keys()).toEqual([processed]);
+    }
+    // styled_key only ever holds a READY result: a new styling, or one that failed, keeps showing it.
+    for (const styleStatus of ['PENDING', 'FAILED', 'COLOR_CHANGED'] as const) {
+      await set({ styledKey: 's/k.webp', styleStatus });
+      expect(await keys()).toEqual(['s/k.webp']);
     }
     await set({ styleStatus: 'READY' });
     expect(await keys()).toEqual(['s/k.webp']);
