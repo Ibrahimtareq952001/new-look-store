@@ -52,9 +52,12 @@ export interface ObjectRef {
   key: string;
 }
 
+/** NFC and lower case: APFS is case-insensitive, and folding more only protects more files. */
+const fold = (key: string): string => key.normalize('NFC').toLowerCase();
+
 /**
- * On-disk objects that no kept day's index lists (same bucket, same key). Keys are compared in
- * NFC so a filesystem that hands back another unicode form never gets a listed photo deleted.
+ * On-disk objects that no kept day's index lists (same bucket, same key). Keys are compared
+ * in NFC and lower case, so a filesystem that hands back another form never gets a listed photo deleted.
  */
 export function objectsToPrune(onDisk: ObjectRef[], kept: ObjectIndex[]): ObjectRef[] {
   const listed = new Map<string, Set<string>>();
@@ -62,10 +65,10 @@ export function objectsToPrune(onDisk: ObjectRef[], kept: ObjectIndex[]): Object
     for (const [bucket, keys] of Object.entries(index)) {
       let set = listed.get(bucket);
       if (!set) listed.set(bucket, (set = new Set()));
-      for (const key of Object.keys(keys)) set.add(key.normalize('NFC'));
+      for (const key of Object.keys(keys)) set.add(fold(key));
     }
   }
-  return onDisk.filter((o) => !listed.get(o.bucket)?.has(o.key.normalize('NFC')));
+  return onDisk.filter((o) => !listed.get(o.bucket)?.has(fold(o.key)));
 }
 
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;

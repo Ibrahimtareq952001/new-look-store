@@ -1,11 +1,17 @@
-import { objectsToPrune, type ObjectIndex } from './backup-lib';
+import { indexStats, objectsToPrune, type ObjectIndex } from './backup-lib';
+import { acquireLock, objectPath } from './backup-fs';
 import { PruneRefused, runPrune } from './backup-prune';
+import { pruneAfterBackup } from './backup';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile, readdir } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 describe('objectsToPrune', () => {
+  test('compares keys case-insensitively (APFS)', () => {
+    expect(objectsToPrune([{ bucket: 'a', key: 'Photo.JPG' }], [{ a: { 'photo.jpg': 1 } }])).toEqual([]);
+  });
+
   test('returns on-disk objects no kept index lists, per bucket', () => {
     const onDisk = [
       { bucket: 'a', key: 'x.jpg' },
@@ -47,23 +53,23 @@ afterEach(async () => {
 });
 
 async function putObject(bucket: string, key: string, body = 'xx'): Promise<void> {
-  const f = path.join(root, 'objects', bucket, key);
+  const f = objectPath(root, bucket, key);
   await mkdir(path.dirname(f), { recursive: true });
   await writeFile(f, body);
 }
-async function putDay(day: string, index: unknown | null): Promise<void> {
+async function putDay(day: string, index: unknown | null, manifestObjects?: unknown): Promise<void> {
   const d = path.join(root, day);
   await mkdir(d, { recursive: true });
-  await writeFile(path.join(d, 'manifest.json'), '{}');
+  const objects = manifestObjects ?? (index && typeof index === 'object' ? indexStats(index as ObjectIndex) : {});
+  await writeFile(path.join(d, 'manifest.json'), JSON.stringify({ objects }));
   await writeFile(path.join(d, 'newlook.dump'), 'dump');
   if (index !== null) await writeFile(path.join(d, 'objects.json'), typeof index === 'string' ? index : JSON.stringify(index));
 }
 const has = (...p: string[]) => existsSync(path.join(root, ...p));
 
 async function threeDays() {
-  // 11-01: oldest of Nov (kept). 11-15: removed by retention. 12-07: today (kept).
-  await putDay('2026-11-01', { originals: { 'a/1.jpg': 2, 'shared.jpg': 2 } });
-  await putDay('2026-11-15', { originals: { 'old/only.jpg': 2, 'shared.jpg': 2 }, public: { 'old/p.jpg': 2 } });
+  // Two backups on disk. A third day was removed by retention: its unique photos are orphans.
+  await putDay('2026-11-01', { originals: { 'a/1.jpg': 2, 'shared.jpg': 2 }, public: {} });
   await putDay('2026-12-07', { originals: { 'shared.jpg': 2, 'new.jpg': 2 }, public: {} });
   for (const k of ['a/1.jpg', 'shared.jpg', 'old/only.jpg', 'new.jpg', 'orphan.jpg']) await putObject('originals', k);
   await putObject('public', 'old/p.jpg');
@@ -79,8 +85,8 @@ describe('runPrune', () => {
     expect(has('objects/originals/orphan.jpg')).toBe(false);
     expect(has('objects/public/old/p.jpg')).toBe(false);
     for (const k of ['a/1.jpg', 'shared.jpg', 'new.jpg']) expect(has('objects/originals', k)).toBe(true);
-    // days, dumps and manifests are untouched, even the day retention would remove
-    for (const d of ['2026-11-01', '2026-11-15', '2026-12-07']) {
+    // days, dumps and manifests are untouched
+    for (const d of ['2026-11-01', '2026-12-07']) {
       expect(has(d, 'manifest.json')).toBe(true);
       expect(has(d, 'newlook.dump')).toBe(true);
       expect(has(d, 'objects.json')).toBe(true);
@@ -116,11 +122,112 @@ describe('runPrune', () => {
     expect(has('objects/originals/orphan.jpg')).toBe(true);
   });
 
-  test('a day removed by retention with a broken objects.json does not block', async () => {
+  test('C1: every day with a manifest is kept, whatever the date (gap scenario)', async () => {
+    await putDay('2026-11-01', { originals: { 'old.jpg': 2 } });
+    await putDay('2026-11-10', { originals: { 'new.jpg': 2 } });
+    await putObject('originals', 'old.jpg');
+    await putObject('originals', 'new.jpg');
+    await putObject('originals', 'orphan.jpg');
+    const r = await runPrune(root, { yes: true, today: '2026-12-01', log });
+    expect(r.keptDays).toEqual(['2026-11-01', '2026-11-10']);
+    expect(has('objects/originals/new.jpg')).toBe(true);
+    expect(has('objects/originals/old.jpg')).toBe(true);
+    expect(has('objects/originals/orphan.jpg')).toBe(false);
+  });
+
+  test('C2: refuses when an index is empty or partial compared with its manifest', async () => {
+    await putObject('originals', 'a.jpg');
+    await putObject('originals', 'b.jpg');
+    const manifest = { originals: { count: 2, bytes: 4 } };
+    for (const idx of [{}, { originals: {} }, { originals: { 'a.jpg': 2 } }, { originals: { 'a.jpg': 2, 'b.jpg': 3 } }]) {
+      await putDay('2026-12-07', idx, manifest);
+      await expect(runPrune(root, { yes: true, log })).rejects.toThrow(/does not match/);
+    }
+    expect(has('objects/originals/a.jpg')).toBe(true);
+    expect(has('objects/originals/b.jpg')).toBe(true);
+  });
+
+  test('C2: refuses when a bucket folder is in no kept manifest', async () => {
+    await putDay('2026-12-07', { originals: { 'k.jpg': 2 } });
+    await putObject('originals', 'k.jpg');
+    await putObject('mystery', 'x.jpg');
+    await expect(runPrune(root, { yes: true, log })).rejects.toThrow(/mystery/);
+    expect(has('objects/mystery/x.jpg')).toBe(true);
+  });
+
+  test('I1: listed keys with //, ./, ../ and case differences are never deleted', async () => {
+    const keys = ['a//b.jpg', 'c/./d.jpg', 'x/../e.jpg'];
+    await putDay('2026-12-07', { originals: { ...Object.fromEntries(keys.map((k) => [k, 2])), 'Photo.JPG': 2 } });
+    for (const k of keys) await putObject('originals', k);
+    await putObject('originals', 'photo.jpg'); // stored under another case than listed
+    await putObject('originals', 'orphan.jpg');
+    const r = await runPrune(root, { yes: true, log });
+    expect(r.count).toBe(1);
+    expect(has('objects/originals/a/b.jpg')).toBe(true);
+    expect(has('objects/originals/c/d.jpg')).toBe(true);
+    expect(has('objects/originals/e.jpg')).toBe(true);
+    expect(has('objects/originals/photo.jpg')).toBe(true);
+    expect(has('objects/originals/orphan.jpg')).toBe(false);
+  });
+
+  test('I2: refuses while another run holds the lock, and releases its own', async () => {
     await threeDays();
-    await rm(path.join(root, '2026-11-15', 'objects.json'));
-    const r = await runPrune(root, { yes: true, today: TODAY, log });
+    await writeFile(path.join(root, '.lock'), String(process.pid));
+    await expect(runPrune(root, { yes: true, log })).rejects.toThrow(/running/);
+    expect(has('objects/originals/orphan.jpg')).toBe(true);
+    await rm(path.join(root, '.lock'));
+    await runPrune(root, { yes: true, log });
+    expect(has('.lock')).toBe(false);
+  });
+
+  test('I2: a stale lock (dead pid) is taken over', async () => {
+    await threeDays();
+    await writeFile(path.join(root, '.lock'), '999999');
+    const r = await runPrune(root, { yes: true, log });
     expect(r.count).toBe(3);
+    expect(has('.lock')).toBe(false);
+  });
+
+  test('I2: acquireLock is exclusive', async () => {
+    const release = await acquireLock(root);
+    await expect(acquireLock(root)).rejects.toThrow(/running/);
+    await release();
+    await (await acquireLock(root))();
+  });
+
+  test('I2: *.part-* files are neither counted nor deleted', async () => {
+    await putDay('2026-12-07', { originals: { 'k.jpg': 2 } });
+    await putObject('originals', 'k.jpg');
+    await putObject('originals', 'k.jpg.part-4242');
+    const r = await runPrune(root, { yes: true, log });
+    expect(r.count).toBe(0);
+    expect(has('objects/originals/k.jpg.part-4242')).toBe(true);
+  });
+
+  test('I3: real deletions are appended to prune-<day>.log (mode 0600); dry run writes none', async () => {
+    await threeDays();
+    await runPrune(root, { today: TODAY, log });
+    expect(has('prune-2026-12-07.log')).toBe(false);
+    await runPrune(root, { yes: true, today: TODAY, log });
+    const f = path.join(root, 'prune-2026-12-07.log');
+    expect(((await stat(f)).mode & 0o777).toString(8)).toBe('600');
+    const lines = (await readFile(f, 'utf8')).trim().split('\n').sort();
+    expect(lines).toEqual(['originals\told/only.jpg\t2', 'originals\torphan.jpg\t2', 'public\told/p.jpg\t2'].sort());
+  });
+
+  test('M2: an unlink failure reports how far it got', async () => {
+    await putDay('2026-12-07', { originals: { 'k.jpg': 2 } });
+    await putObject('originals', 'k.jpg');
+    await putObject('originals', 'a.jpg');
+    await putObject('originals', 'sub/z.jpg');
+    const sub = path.join(root, 'objects/originals/sub');
+    await chmod(sub, 0o500);
+    try {
+      await expect(runPrune(root, { yes: true, log })).rejects.toThrow(/prune failed after deleting 1 of 2/);
+    } finally {
+      await chmod(sub, 0o700);
+    }
+    expect(has('objects/originals/a.jpg')).toBe(false);
   });
 
   test('refuses while a .tmp-* folder exists', async () => {
@@ -138,7 +245,7 @@ describe('runPrune', () => {
   });
 
   test('removes emptied directories but never objects/ or a bucket folder', async () => {
-    await putDay('2026-12-07', { originals: { 'keep.jpg': 2 } });
+    await putDay('2026-12-07', { originals: { 'keep.jpg': 2 }, public: {} });
     await putObject('originals', 'keep.jpg');
     await putObject('originals', 'deep/er/gone.jpg');
     await putObject('public', 'only/gone.jpg');
@@ -166,5 +273,63 @@ describe('runPrune', () => {
     } finally {
       await rm(outside, { recursive: true, force: true });
     }
+  });
+});
+
+describe('pruneAfterBackup (the automatic run)', () => {
+  const lines: string[] = [];
+  const out = (l: string) => lines.push(l);
+  beforeEach(() => {
+    lines.length = 0;
+  });
+
+  test('prunes and logs one summary line once the day manifest exists', async () => {
+    await putDay('2026-12-07', { originals: { 'k.jpg': 2 } });
+    await putObject('originals', 'k.jpg');
+    await putObject('originals', 'orphan.jpg');
+    await pruneAfterBackup(root, '2026-12-07', out);
+    expect(has('objects/originals/orphan.jpg')).toBe(false);
+    expect(lines).toEqual(['prune: removed 1 photos (0.0 KB) no kept backup lists']);
+  });
+
+  test('does nothing when that day has no manifest', async () => {
+    await putDay('2026-12-06', { originals: { 'k.jpg': 2 } });
+    await putObject('originals', 'orphan.jpg');
+    await pruneAfterBackup(root, '2026-12-07', out);
+    expect(has('objects/originals/orphan.jpg')).toBe(true);
+    expect(lines).toEqual([]);
+  });
+
+  test('a refusal is logged with its reason and never thrown', async () => {
+    await putDay('2026-12-07', { originals: { 'k.jpg': 2 } });
+    await rm(path.join(root, '2026-12-07', 'objects.json'));
+    await putObject('originals', 'orphan.jpg');
+    await expect(pruneAfterBackup(root, '2026-12-07', out)).resolves.toBeUndefined();
+    expect(lines.join('\n')).toMatch(/prune (skipped|failed).*objects\.json/);
+    expect(has('objects/originals/orphan.jpg')).toBe(true);
+  });
+
+  test('never throws, even for a missing folder or a throwing logger', async () => {
+    await expect(pruneAfterBackup(path.join(root, 'nope'), '2026-12-07', out)).resolves.toBeUndefined();
+    await putDay('2026-12-07', { originals: {} });
+    await expect(
+      pruneAfterBackup(root, '2026-12-07', () => {
+        throw new Error('log broke');
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  test('a partial failure is logged as failed', async () => {
+    await putDay('2026-12-07', { originals: { 'k.jpg': 2 } });
+    await putObject('originals', 'k.jpg');
+    await putObject('originals', 'sub/z.jpg');
+    const sub = path.join(root, 'objects/originals/sub');
+    await chmod(sub, 0o500);
+    try {
+      await pruneAfterBackup(root, '2026-12-07', out);
+    } finally {
+      await chmod(sub, 0o700);
+    }
+    expect(lines.join('\n')).toMatch(/prune failed after deleting 0 of 1/);
   });
 });

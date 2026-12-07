@@ -1,14 +1,21 @@
 /**
  * `pnpm backup:prune`: deletes the photos under BACKUP_DIR/objects that no kept backup lists.
- * Kept = every day folder with a manifest that retention (`daysToDelete`) would keep. Dry run by
+ * Kept = every day folder that has a manifest on disk (retention decides which days go, not prune). Dry run by
  * default, `--yes` deletes. It only ever touches files under objects/ (never a day folder, a dump
  * or a manifest), and never follows a symlink. `pnpm backup` runs it with deletion on at the end.
  */
-import { lstat, readdir, readFile, rmdir, unlink } from 'node:fs/promises';
+import { open, lstat, readdir, readFile, rmdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { cairoDate, daysToDelete, objectsToPrune, type ObjectIndex, type ObjectRef } from './backup-lib';
-import { backupRoot, fmtBytes, listBackupDays } from './backup';
+import {
+  cairoDate,
+  indexStats,
+  objectsToPrune,
+  type BucketStats,
+  type ObjectIndex,
+  type ObjectRef,
+} from './backup-lib';
+import { acquireLock, backupRoot, fmtBytes, listBackupDays, objectPath } from './backup-fs';
 
 /** The prune would not be safe: nothing was deleted. */
 export class PruneRefused extends Error {}
@@ -38,6 +45,28 @@ function isIndex(v: unknown): v is ObjectIndex {
   );
 }
 
+async function readManifestObjects(root: string, day: string): Promise<Record<string, BucketStats>> {
+  try {
+    const m = JSON.parse(await readFile(path.join(root, day, 'manifest.json'), 'utf8')) as { objects?: unknown };
+    if (typeof m.objects === 'object' && m.objects !== null && !Array.isArray(m.objects)) {
+      return m.objects as Record<string, BucketStats>;
+    }
+  } catch {
+    // fall through
+  }
+  throw new PruneRefused(`${day}/manifest.json cannot be read or has no photo counts: not pruning anything`);
+}
+
+/** Every kept day's index must match its manifest exactly, or a damaged index would wipe photos. */
+function sameStats(a: Record<string, BucketStats>, b: Record<string, BucketStats>): boolean {
+  const ka = Object.keys(a).sort();
+  const kb = Object.keys(b).sort();
+  return (
+    ka.length === kb.length &&
+    ka.every((k, i) => k === kb[i] && a[k]!.count === b[k]!.count && a[k]!.bytes === b[k]!.bytes)
+  );
+}
+
 async function readIndex(root: string, day: string): Promise<ObjectIndex> {
   const file = path.join(root, day, 'objects.json');
   let parsed: unknown;
@@ -50,6 +79,9 @@ async function readIndex(root: string, day: string): Promise<ObjectIndex> {
   if (!isIndex(parsed)) throw new PruneRefused(`${day}/objects.json is not a photo index: not pruning anything`);
   return parsed;
 }
+
+/** A download in flight (`<key>.part-<pid>`) is not a photo: never counted, never deleted. */
+const PART_RE = /\.part-\d+$/;
 
 interface DiskObject extends ObjectRef {
   size: number;
@@ -70,7 +102,7 @@ async function listDisk(root: string): Promise<DiskObject[]> {
       const st = await lstat(full);
       const key = rel ? `${rel}/${name}` : name;
       if (st.isDirectory()) await walk(full, bucket, key);
-      else if (st.isFile()) out.push({ bucket, key, size: st.size });
+      else if (st.isFile() && !PART_RE.test(name)) out.push({ bucket, key, size: st.size });
     }
   };
   for (const bucket of await readdir(objectsDir)) {
@@ -95,26 +127,69 @@ export async function runPrune(root: string, opts: PruneOptions = {}): Promise<P
   const log = opts.log ?? ((l: string) => console.log(l));
   const today = opts.today ?? cairoDate(new Date());
 
-  let top: string[];
   try {
-    top = await readdir(root);
+    await readdir(root);
   } catch {
     throw new PruneRefused(`no backup folder at ${root}: not pruning anything`);
   }
-  if (top.some((n) => n.startsWith('.tmp-'))) {
+  let release: (() => Promise<void>) | undefined;
+  if (opts.yes) {
+    try {
+      release = await acquireLock(root);
+    } catch (e) {
+      throw new PruneRefused(`${(e as Error).message}: not pruning anything`);
+    }
+  }
+  try {
+    return await prune(root, opts.yes === true, today, log);
+  } finally {
+    await release?.();
+  }
+}
+
+async function prune(root: string, yes: boolean, today: string, log: (l: string) => void): Promise<PruneResult> {
+  if ((await readdir(root)).some((n) => n.startsWith('.tmp-'))) {
     throw new PruneRefused('a backup is running (.tmp-* folder exists): not pruning anything');
   }
 
-  const days = await listBackupDays(root);
-  const doomed = new Set(daysToDelete(days, today));
-  const keptDays = days.filter((d) => !doomed.has(d));
+  const keptDays = await listBackupDays(root);
   if (keptDays.length === 0) throw new PruneRefused('no kept backup days: not pruning anything');
-  const indexes: ObjectIndex[] = [];
-  for (const d of keptDays) indexes.push(await readIndex(root, d));
+  const keptKeys: ObjectIndex[] = [];
+  const keptBuckets = new Set<string>();
+  for (const d of keptDays) {
+    const index = await readIndex(root, d);
+    const expected = await readManifestObjects(root, d);
+    if (!sameStats(indexStats(index), expected)) {
+      throw new PruneRefused(`${d}/objects.json does not match the photo counts in its manifest: not pruning anything`);
+    }
+    for (const b of Object.keys(expected)) keptBuckets.add(b);
+    // Protect by the path backup.ts stores the photo at (objectPath), not by the raw key.
+    const byPath: ObjectIndex = {};
+    for (const [bucket, keys] of Object.entries(index)) {
+      const base = path.join(root, 'objects', bucket);
+      const m: Record<string, number> = (byPath[bucket] = {});
+      for (const [key, size] of Object.entries(keys)) {
+        let full: string;
+        try {
+          full = objectPath(root, bucket, key);
+        } catch (e) {
+          throw new PruneRefused(`${d}: ${(e as Error).message}: not pruning anything`);
+        }
+        m[path.relative(base, full).split(path.sep).join('/')] = size;
+      }
+    }
+    keptKeys.push(byPath);
+  }
 
   const disk = await listDisk(root);
+  const strangers = [...new Set(disk.map((o) => o.bucket))].filter((b) => !keptBuckets.has(b));
+  if (strangers.length > 0) {
+    throw new PruneRefused(`objects/${strangers.join(', objects/')} is in no kept backup's manifest: not pruning anything`);
+  }
   const sizes = new Map(disk.map((o) => [`${o.bucket}\0${o.key}`, o.size]));
-  const doomedObjects = objectsToPrune(disk, indexes);
+  const doomedObjects = objectsToPrune(disk, keptKeys).sort(
+    (a, b) => (a.bucket + '\0' + a.key < b.bucket + '\0' + b.key ? -1 : 1),
+  );
 
   const perBucket: PruneResult['perBucket'] = {};
   const examples: Record<string, string[]> = {};
@@ -135,28 +210,39 @@ export async function runPrune(root: string, opts: PruneOptions = {}): Promise<P
     for (const k of examples[bucket]!) log(`    e.g. ${k}`);
   }
 
-  if (opts.yes) {
-    const bucketDirs = new Map<string, string>();
-    for (const o of doomedObjects) {
-      const bucketDir = path.join(root, 'objects', o.bucket);
-      bucketDirs.set(bucketDir, bucketDir);
-      const file = path.join(bucketDir, ...o.key.split('/'));
-      await unlink(file);
-      await removeEmptyUp(path.dirname(file), bucketDir);
+  if (yes && doomedObjects.length > 0) {
+    // Every deletion is recorded: bucket<TAB>key<TAB>bytes.
+    const record = await open(path.join(root, `prune-${today}.log`), 'a', 0o600);
+    let done = 0;
+    try {
+      for (const o of doomedObjects) {
+        const bucketDir = path.join(root, 'objects', o.bucket);
+        const file = path.join(bucketDir, ...o.key.split('/'));
+        try {
+          await unlink(file);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+            throw new Error(`prune failed after deleting ${done} of ${doomedObjects.length}: ${(e as Error).message}`, {
+              cause: e,
+            });
+          }
+          done += 1; // already gone
+          continue;
+        }
+        done += 1;
+        await record.appendFile(`${o.bucket}\t${o.key}\t${sizes.get(`${o.bucket}\0${o.key}`) ?? 0}\n`);
+        await removeEmptyUp(path.dirname(file), bucketDir);
+      }
+    } finally {
+      await record.close();
     }
-  } else if (doomedObjects.length > 0) {
+  } else if (!yes && doomedObjects.length > 0) {
     log('dry run: nothing deleted. Run `pnpm backup:prune -- --yes` to delete these photos.');
-  } else {
+  } else if (!yes) {
     log('dry run: nothing to prune.');
   }
 
-  return {
-    deleted: Boolean(opts.yes),
-    keptDays,
-    count: doomedObjects.length,
-    bytes,
-    perBucket,
-  };
+  return { deleted: yes, keptDays, count: doomedObjects.length, bytes, perBucket };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
