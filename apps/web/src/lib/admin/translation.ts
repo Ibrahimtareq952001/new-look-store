@@ -4,7 +4,9 @@
  * "ترجم الناقص" fills only the empty ones the person has not touched. Nothing here saves: the
  * person reviews, then presses "احفظ" or "احفظ الترجمة".
  */
+import type { StaleField } from '@newlook/core/admin';
 import type { AiTranslation, FormField, SuggestibleForm } from '@newlook/core/ai';
+import { copy } from './copy';
 import { isReadyColour } from './colour';
 import type { Review } from './suggestions';
 
@@ -211,4 +213,80 @@ export function translationSource(
 ): TranslationSource {
   const same = (['nameAr', 'descriptionAr', 'materialAr'] as const).every((k) => saved[k] === screen[k]);
   return same ? { productId } : { draft: { ...screen, colorNamesAr } };
+}
+
+/** The English fields older than their Arabic (NLK-101): the product's, then each stale colour's. */
+export function staleKeys(p: {
+  staleFields: readonly StaleField[];
+  colours: readonly { id: string; stale: boolean }[];
+}): EnglishKey[] {
+  return [...p.staleFields, ...p.colours.filter((c) => c.stale).map((c) => `colour:${c.id}` as const)];
+}
+
+/**
+ * "الترجمة لسه صح" may vouch for the screen (NLK-101): something is stale, and every stale field,
+ * the colours' names included, shows its saved English (englishTag "stale": not typed over, not
+ * written by a translation) beside its saved Arabic (not changed on screen and not saved).
+ */
+export function confirmable(s: {
+  stale: readonly EnglishKey[];
+  review: EnglishReview;
+  saved: Partial<Record<EnglishKey, string>>;
+  arabic: { shown: ArabicText; saved: ArabicText };
+}): boolean {
+  const arabicKey = { nameEn: 'nameAr', descriptionEn: 'descriptionAr', materialEn: 'materialAr' } as const;
+  const shown = (key: EnglishKey) =>
+    key.startsWith('colour:')
+      ? (s.review.english.colours[key.slice('colour:'.length)] ?? '')
+      : s.review.english[key as StaleField];
+  return (
+    s.stale.length > 0 &&
+    s.stale.every((key) => {
+      const ar = key.startsWith('colour:') ? null : arabicKey[key as StaleField];
+      if (ar && s.arabic.shown[ar] !== s.arabic.saved[ar]) return false;
+      const tag = englishTag({
+        tag: s.review.tags[key],
+        needed: true,
+        value: shown(key),
+        saved: s.saved[key] ?? '',
+        stale: true,
+        reviewed: false,
+      });
+      return tag === 'stale';
+    })
+  );
+}
+
+/**
+ * An English field's tag on the edit screen: how a translation wrote it (its mode), else "ناقصة"
+ * (empty) while it is empty and needed, else, while it shows the saved English, "قديمة" (stale)
+ * when that is older than its Arabic, or "راجعته" (reviewed) after "الترجمة لسه صح".
+ */
+export function englishTag(f: {
+  tag?: TranslateMode;
+  needed: boolean;
+  value: string;
+  saved: string;
+  stale: boolean;
+  reviewed: boolean;
+}): TranslateMode | 'empty' | 'stale' | 'reviewed' | null {
+  if (f.tag) return f.tag;
+  if (f.value.trim() === '') return f.needed ? 'empty' : null;
+  if (f.value !== f.saved) return null;
+  if (f.stale) return 'stale';
+  return f.reviewed ? 'reviewed' : null;
+}
+
+/**
+ * What a refused edit says. "الترجمة لسه صح" from a screen the database no longer matches
+ * (`changed`) tells the person to refresh, so the page must not reload by itself and wipe it.
+ */
+export function editFailure(reason: 'error' | 'limit' | 'last' | 'changed'): {
+  message: string;
+  reload: boolean;
+} {
+  return {
+    message: reason === 'changed' ? copy.toast.translationChanged : copy.toast.offline,
+    reload: false,
+  };
 }

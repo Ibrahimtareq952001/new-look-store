@@ -12,6 +12,7 @@ import {
   translationStatusOf,
   nextSource,
   isStale,
+  staleFieldsOf,
   validateProductEdits,
   validateProductForm,
   type ProductFormInput,
@@ -351,5 +352,75 @@ describe('translation sources', () => {
 
   test('an emptied Arabic text makes its filled English stale', () => {
     expect(isStale('Shirt', 'a', null)).toBe(true);
+  });
+});
+
+describe('a translation older than its Arabic (STALE)', () => {
+  /** A product whose every English text was translated from the Arabic fingerprinted "a". */
+  const p = {
+    nameEn: 'Shirt',
+    nameEnFrom: 'a',
+    descriptionAr: 'وصف',
+    descriptionEn: 'A shirt',
+    descriptionEnFrom: 'a',
+    materialAr: 'قطن',
+    materialEn: 'Cotton',
+    materialEnFrom: 'a',
+  };
+  const colours = [{ colorNameEn: 'White', colorNameEnFrom: 'a' }];
+  const now = { nameAr: 'a', descriptionAr: 'a', materialAr: 'a', colours: ['a'] };
+
+  test('the same Arabic: COMPLETE', () => {
+    expect(translationStatusOf(p, colours, now)).toBe('COMPLETE');
+    expect(staleFieldsOf(p, now)).toEqual([]);
+  });
+
+  test('any English field older than its Arabic: STALE', () => {
+    expect(translationStatusOf(p, colours, { ...now, nameAr: 'b' })).toBe('STALE');
+    expect(staleFieldsOf(p, { ...now, nameAr: 'b' })).toEqual(['nameEn']);
+    expect(translationStatusOf(p, colours, { ...now, descriptionAr: 'b' })).toBe('STALE');
+    expect(translationStatusOf(p, colours, { ...now, materialAr: 'b' })).toBe('STALE');
+    expect(staleFieldsOf(p, { ...now, descriptionAr: 'b', materialAr: 'b' })).toEqual([
+      'descriptionEn',
+      'materialEn',
+    ]);
+  });
+
+  test("a colour's English name older than its Arabic name: STALE", () => {
+    expect(translationStatusOf(p, colours, { ...now, colours: ['b'] })).toBe('STALE');
+    expect(staleFieldsOf(p, { ...now, colours: ['b'] })).toEqual([]);
+  });
+
+  test('MISSING wins over STALE', () => {
+    const stale = { ...now, nameAr: 'b' };
+    expect(translationStatusOf({ ...p, materialEn: null }, colours, stale)).toBe('MISSING');
+    expect(translationStatusOf(p, [...colours, { colorNameEn: null, colorNameEnFrom: null }], stale)).toBe(
+      'MISSING',
+    );
+  });
+
+  test('an emptied English text is MISSING, not STALE', () => {
+    const stale = { ...now, nameAr: 'b' };
+    expect(translationStatusOf({ ...p, nameEn: '' }, colours, stale)).toBe('MISSING');
+    expect(staleFieldsOf({ ...p, nameEn: '' }, stale)).toEqual([]);
+  });
+
+  test('no record (null) is unknown, never stale', () => {
+    const unknown = {
+      ...p,
+      nameEnFrom: null,
+      descriptionEnFrom: null,
+      materialEnFrom: null,
+    };
+    const changed = { nameAr: 'b', descriptionAr: 'b', materialAr: 'b', colours: ['b'] };
+    expect(translationStatusOf(unknown, [{ colorNameEn: 'White', colorNameEnFrom: null }], changed)).toBe(
+      'COMPLETE',
+    );
+    expect(staleFieldsOf(unknown, changed)).toEqual([]);
+  });
+
+  test('without fingerprints only COMPLETE or MISSING, as before', () => {
+    expect(translationStatusOf(p, colours)).toBe('COMPLETE');
+    expect(translationStatusOf({ ...p, nameEn: null }, colours)).toBe('MISSING');
   });
 });

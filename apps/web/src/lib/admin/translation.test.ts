@@ -1,9 +1,14 @@
 import type { AiTranslation, SuggestibleForm } from '@newlook/core/ai';
 import type { Review } from './suggestions';
+import { copy } from './copy';
 import {
   applyTranslation,
   asTranslation,
   colourTargets,
+  confirmable,
+  editFailure,
+  englishTag,
+  staleKeys,
   translateInto,
   formEnglish,
   translationDraft,
@@ -328,5 +333,113 @@ describe("colourTargets: the edit screen never replaces a ready colour's English
 
   test('"ترجم الناقص" fills a ready colour\'s empty name, as any other', () => {
     expect(colourTargets([navy, own], 'missing')).toEqual(['v1', 'v2']);
+  });
+});
+
+describe("the edit screen's field tags with a STALE translation (NLK-101)", () => {
+  const field = { needed: true, value: 'Shirt', saved: 'Shirt', stale: false, reviewed: false };
+
+  test('a field older than its Arabic is "قديمة" while it shows the saved English', () => {
+    expect(englishTag({ ...field, stale: true })).toBe('stale');
+    expect(englishTag({ ...field, stale: true, value: 'New shirt' })).toBeNull(); // being changed
+  });
+
+  test('a translation that wrote it, or an empty needed field, comes first', () => {
+    expect(englishTag({ ...field, stale: true, tag: 'again' })).toBe('again');
+    expect(englishTag({ ...field, stale: true, tag: 'missing' })).toBe('missing');
+    expect(englishTag({ ...field, stale: true, value: '' })).toBe('empty');
+    expect(englishTag({ ...field, needed: false, value: '' })).toBeNull();
+  });
+
+  test('after "الترجمة لسه صح" it is "راجعته", until it changes', () => {
+    expect(englishTag({ ...field, reviewed: true })).toBe('reviewed');
+    expect(englishTag({ ...field, reviewed: true, value: 'Other' })).toBeNull();
+    expect(englishTag(field)).toBeNull();
+  });
+
+  test("staleKeys: the product's stale fields, then each stale colour by its id", () => {
+    expect(
+      staleKeys({
+        staleFields: ['nameEn', 'materialEn'],
+        colours: [
+          { id: 'a', stale: false },
+          { id: 'b', stale: true },
+        ],
+      }),
+    ).toEqual(['nameEn', 'materialEn', 'colour:b']);
+  });
+});
+
+describe('"الترجمة لسه صح" only while the screen shows the saved English (NLK-101)', () => {
+  const saved = {
+    nameEn: 'Old shirt',
+    descriptionEn: 'Old description.',
+    materialEn: '',
+    colours: { c1: 'Old blue' },
+  };
+  const arabic = { nameAr: 'قميص', descriptionAr: 'وصف', materialAr: '' };
+  const screen = (
+    english = saved,
+    tags: EnglishReview['tags'] = {},
+    shownArabic = arabic,
+  ): Parameters<typeof confirmable>[0] => ({
+    stale: ['nameEn', 'colour:c1'],
+    review: { english, tags, touched: [] },
+    // The saved English by field, as the edit screen keeps it (a colour by its key).
+    saved: {
+      nameEn: saved.nameEn,
+      descriptionEn: saved.descriptionEn,
+      materialEn: saved.materialEn,
+      'colour:c1': saved.colours.c1,
+    },
+    arabic: { shown: shownArabic, saved: arabic },
+  });
+
+  test('every stale field as saved: yes', () => {
+    expect(confirmable(screen())).toBe(true);
+  });
+
+  test('a stale field typed over, or a stale colour typed over: no', () => {
+    expect(confirmable(screen({ ...saved, nameEn: 'Typed shirt' }))).toBe(false);
+    expect(confirmable(screen({ ...saved, colours: { c1: 'Navy' } }))).toBe(false);
+  });
+
+  test('written by a translation and not saved: no, even when its words are the same', () => {
+    expect(confirmable(screen({ ...saved, nameEn: 'Translated test shirt' }, { nameEn: 'again' }))).toBe(
+      false,
+    );
+    expect(confirmable(screen(saved, { nameEn: 'again' }))).toBe(false);
+  });
+
+  test('a field that is not stale may change; its Arabic on screen too', () => {
+    expect(
+      confirmable(screen({ ...saved, descriptionEn: 'New description.' }, { descriptionEn: 'again' })),
+    ).toBe(true);
+    expect(confirmable(screen(saved, {}, { ...arabic, descriptionAr: 'وصف تاني' }))).toBe(true);
+  });
+
+  test("a stale field's Arabic changed on screen and not saved: no", () => {
+    expect(confirmable(screen(saved, {}, { ...arabic, nameAr: 'قميص تاني' }))).toBe(false);
+  });
+
+  test('nothing stale: no', () => {
+    expect(confirmable({ ...screen(), stale: [] })).toBe(false);
+  });
+});
+
+describe('what a refused edit says (NLK-101)', () => {
+  test('"الترجمة لسه صح" from a screen the database no longer matches: refresh, and no reload', () => {
+    expect(editFailure('changed')).toEqual({
+      message: 'ماتحفظش. اعمل تحديث للصفحة وجرّب تاني.',
+      reload: false,
+    });
+    expect(editFailure('changed').message).toBe(copy.toast.translationChanged);
+    expect(editFailure('changed').message).not.toBe(copy.toast.offline);
+  });
+
+  test('every other refusal still says offline', () => {
+    for (const reason of ['error', 'limit', 'last'] as const) {
+      expect(editFailure(reason)).toEqual({ message: copy.toast.offline, reload: false });
+    }
   });
 });

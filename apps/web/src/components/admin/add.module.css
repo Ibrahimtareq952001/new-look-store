@@ -801,6 +801,15 @@ button.next {
   flex-direction: column;
   gap: 8px;
 }
+.translateAgainRow {
+  display: flex;
+  gap: 8px;
+}
+.translateAgainRow .translateAgainButton {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  padding-inline: 8px;
+}
 .translateAgainButton {
   min-block-size: var(--touch-admin-min);
   background: transparent;

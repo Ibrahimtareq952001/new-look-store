@@ -61,15 +61,28 @@ const englishOf = (code: string) =>
     };
   });
 
-/** Set the product's English and status straight in the database (STALE has no writer in P6). */
-const setEnglish = (code: string, e: English) =>
+/**
+ * What an English text was translated from, for an Arabic text that has changed since: any
+ * record that is not the fingerprint of the Arabic now (NLK-101).
+ */
+const OLDER_ARABIC = '0'.repeat(64);
+
+/**
+ * Set the product's English and stored status straight in the database. The fields in `older`
+ * were translated from an Arabic that has changed since (STALE); the others have no record.
+ */
+const setEnglish = (code: string, e: English, older: ('nameEn' | 'descriptionEn' | 'materialEn')[] = []) =>
   withDb(async (db) => {
+    const from = (k: (typeof older)[number]) => (older.includes(k) ? OLDER_ARABIC : null);
     const [p] = await db
       .update(products)
       .set({
         nameEn: e.nameEn,
         descriptionEn: e.descriptionEn,
         materialEn: e.materialEn,
+        nameEnFrom: from('nameEn'),
+        descriptionEnFrom: from('descriptionEn'),
+        materialEnFrom: from('materialEn'),
         translationStatus: e.status,
       })
       .where(eq(products.code, code))
@@ -204,12 +217,14 @@ test('ترجم تاني replaces the English and the product leaves STALE after 
     colours: ['Old blue'],
     status: 'STALE',
   };
-  await setEnglish(code, stale);
+  await setEnglish(code, stale, ['nameEn', 'descriptionEn', 'materialEn']);
   await page.goto(`/admin/products/${code}`);
   await expect(page.getByText(AGAIN_HELP)).toBeVisible();
   const f = en(page);
   await expect(f.name).toHaveValue('Old shirt');
 
+  // The one under the fields: while STALE it is the only one.
+  await expect(page.getByRole('button', { name: 'ترجم تاني من العربي' })).toHaveCount(1);
   await page.getByRole('button', { name: 'ترجم تاني من العربي' }).click();
   await expect(f.name).toHaveValue(T.nameEn, AI_WAIT);
   await expect(f.description).toHaveValue(T.descriptionEn);
@@ -239,6 +254,129 @@ test('ترجم تاني replaces the English and the product leaves STALE after 
     materialEn: T.materialEn,
     colours: ['Old blue'],
     status: 'COMPLETE',
+  });
+});
+
+test.describe('a translation older than its Arabic (NLK-101)', () => {
+  /** The approved words (decisions 2026-12-07). */
+  const W = {
+    list: 'الترجمة قديمة',
+    title: 'العربي اتغيّر بعد الترجمة',
+    body: 'راجع الإنجليزي، أو ترجمه تاني من العربي.',
+    tag: 'قديمة',
+    confirm: 'الترجمة لسه صح',
+  };
+  /** Translated from an older Arabic name and description; the material and colour are fine. */
+  const OLD: English = {
+    nameEn: 'Old shirt',
+    descriptionEn: 'Old description.',
+    materialEn: 'Old cotton',
+    colours: ['Old blue'],
+    status: 'STALE',
+  };
+  const card = (page: Page, code: string) => page.getByRole('article').filter({ hasText: code });
+  const block = (page: Page) => page.getByText(W.title, { exact: true }).locator('..');
+
+  /** At the test's width and at 360px: every button big enough, and nothing wider than the phone. */
+  async function fitsPhones(page: Page) {
+    for (const width of [page.viewportSize()!.width, 360]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await smallTargets(page, TOUCH_ADMIN_MIN), `${width}px`).toEqual([]);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow, `${width}px`).toBeLessThanOrEqual(0);
+    }
+  }
+
+  test('the list and the edit screen say so, and "الترجمة لسه صح" makes it COMPLETE', async ({ page }) => {
+    const code = await publish(page, 'قميص تجربة ترجمته قديمة');
+    await setEnglish(code, OLD, ['nameEn', 'descriptionEn']);
+    await page.goto(`/admin?q=${code}`);
+    await expect(card(page, code)).toContainText(W.list);
+    await expect(card(page, code)).not.toContainText('ترجمة ناقصة');
+
+    await page.goto(`/admin/products/${code}`);
+    const section = page.locator('details').filter({ has: page.getByText(W.title) });
+    await expect(section).toHaveAttribute('open', '');
+    await expect(block(page)).toContainText(W.body);
+    await expect(page.getByText('الترجمة الإنجليزي ناقصة')).toHaveCount(0);
+    const f = en(page);
+    await expect(f.name).toHaveAccessibleDescription(W.tag);
+    await expect(f.description).toHaveAccessibleDescription(W.tag);
+    await expect(f.material).toHaveAccessibleDescription('');
+    await expect(f.colour).toHaveAccessibleDescription('');
+    // One "ترجم تاني من العربي", under the English fields, with "الترجمة لسه صح" beside it.
+    const again = page.getByRole('button', { name: 'ترجم تاني من العربي' });
+    await expect(again).toHaveCount(1);
+    await expect(block(page).getByRole('button')).toHaveCount(0);
+    await expect(again).toBeVisible();
+    await expect(page.getByRole('button', { name: W.confirm })).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 800 });
+    const a = (await again.boundingBox())!;
+    const c = (await page.getByRole('button', { name: W.confirm }).boundingBox())!;
+    expect(Math.min(a.height, c.height)).toBeGreaterThanOrEqual(TOUCH_ADMIN_MIN);
+    expect(Math.abs(a.y - c.y)).toBeLessThan(Math.min(a.height, c.height) / 2); // the same row
+    expect(a.x + a.width <= c.x || c.x + c.width <= a.x).toBe(true); // side by side, not over each other
+    expect(Math.min(a.x, c.x)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(a.x + a.width, c.x + c.width)).toBeLessThanOrEqual(360);
+    // It confirms only the English on screen: typed over, it waits; back to the saved English, it is there again.
+    const confirm = page.getByRole('button', { name: W.confirm });
+    await expect(confirm).toBeEnabled();
+    await f.name.fill('Typed shirt');
+    await expect(confirm).toBeDisabled();
+    await f.name.fill(OLD.nameEn!);
+    await expect(confirm).toBeEnabled();
+    await fitsPhones(page);
+
+    await page.getByRole('button', { name: W.confirm }).click();
+    await expect(page.getByText('اتحفظ ✓')).toBeVisible();
+    await expect(page.getByText(W.title)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: W.confirm })).toHaveCount(0);
+    await expect(f.name).toHaveAccessibleDescription('راجعته');
+    await expect(f.description).toHaveAccessibleDescription('راجعته');
+    await expect(f.material).toHaveAccessibleDescription('');
+    // No text changed, Arabic or English.
+    expect(await englishOf(code)).toEqual({ ...OLD, status: 'COMPLETE' });
+    await expect(page.getByRole('textbox', { name: 'اسم المنتج', exact: true })).toHaveValue(
+      'قميص تجربة ترجمته قديمة',
+    );
+
+    await page.goto(`/admin?q=${code}`);
+    await expect(card(page, code)).not.toContainText(W.list);
+  });
+
+  test('"ترجم تاني من العربي" then "احفظ الترجمة" makes it COMPLETE', async ({ page }) => {
+    const code = await publish(page, 'قميص تجربة ترجمته قديمة وتتعاد');
+    await setEnglish(code, OLD, ['nameEn', 'descriptionEn', 'materialEn']);
+    await page.goto(`/admin/products/${code}`);
+    const f = en(page);
+    for (const field of [f.name, f.description, f.material]) {
+      await expect(field).toHaveAccessibleDescription(W.tag);
+    }
+
+    // The stub's English differs from the old one, so every field changes.
+    await page.getByRole('button', { name: 'ترجم تاني من العربي' }).click();
+    await expect(f.name).toHaveValue(T.nameEn, AI_WAIT);
+    await expect(f.description).toHaveValue(T.descriptionEn);
+    await expect(f.material).toHaveValue(T.materialEn);
+    for (const field of [f.name, f.description, f.material]) {
+      await expect(field).toHaveAccessibleDescription('ترجمة تلقائية');
+    }
+    expect((await englishOf(code)).status).toBe('STALE'); // nothing saved yet
+    // The English on screen is not the saved one: "الترجمة لسه صح" can't vouch for it.
+    await expect(page.getByRole('button', { name: W.confirm })).toBeDisabled();
+
+    await saveAndWait(page, () => page.getByRole('button', { name: 'احفظ الترجمة' }).click());
+    await expect(page.getByText('اتحفظ ✓')).toBeVisible();
+    expect(await englishOf(code)).toEqual({
+      nameEn: T.nameEn,
+      descriptionEn: T.descriptionEn,
+      materialEn: T.materialEn,
+      colours: ['Old blue'],
+      status: 'COMPLETE',
+    });
+    await expect(page.getByText(W.title)).toHaveCount(0);
+    await page.goto(`/admin?q=${code}`);
+    await expect(card(page, code)).not.toContainText(W.list);
   });
 });
 
