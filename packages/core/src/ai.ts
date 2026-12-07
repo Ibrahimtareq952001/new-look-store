@@ -117,6 +117,16 @@ export function mergeSuggestion<F extends SuggestibleForm>(
 }
 
 /**
+ * Whether the site shows the styled copy: there is one and the family did not keep the original.
+ * The status does not matter (styledKey only ever holds a READY result, decision 2026-12-07,
+ * 35110ee). The one definition: imageKeyOf, the admin's tags and screens use it, and the SQL
+ * displayKey (packages/db/src/catalog.ts) is pinned to it by a test.
+ */
+export function siteShowsStyled(i: { styledKey: string | null; useOriginal: boolean }): boolean {
+  return !!i.styledKey && !i.useOriginal;
+}
+
+/**
  * The photo the site shows: the styled one whenever there is one and the family did not pick the
  * original. styledKey only ever holds a READY result (setStyleResult), so a new styling, or one that
  * fails, leaves the previous styled copy on the site (decision 2026-12-07, 35110ee).
@@ -127,7 +137,7 @@ export function imageKeyOf(i: {
   styleStatus?: StyleStatus;
   useOriginal: boolean;
 }): string | null {
-  return i.styledKey && !i.useOriginal ? i.styledKey : i.processedKey;
+  return siteShowsStyled(i) ? i.styledKey : i.processedKey;
 }
 
 /**

@@ -395,6 +395,21 @@ describe('photo styling under the 2026-12-07 rule', () => {
     }
   });
 
+  it('the add form tags an upload that still has a styled copy as READY, whatever its status (NLK-114)', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await setUp(u.id, { stylePendingAt: now, styledKey: 's/earlier.webp' });
+    const f = await upload({ status: 'PENDING' });
+    await setUp(f.id, { styleStatus: 'FAILED', styledKey: 's/earlier.webp' });
+    const bare = await upload({ status: 'PENDING' });
+    await setUp(bare.id, { styleStatus: 'FAILED' });
+    const got = await uploadStyles(t.db, editor.id, [u.id, f.id, bare.id], now, { alive: false });
+    expect(Object.fromEntries(got.map((r) => [r.id, r.styleStatus]))).toEqual({
+      [u.id]: 'READY',
+      [f.id]: 'READY',
+      [bare.id]: 'FAILED',
+    });
+  });
+
   it('the edit screen shows a PENDING photo as FAILED when the worker is down', async () => {
     const u = await upload({ status: 'PENDING' });
     await setUp(u.id, { stylePendingAt: now });
@@ -491,8 +506,15 @@ describe("styling on the database's own clock (review C1), and a restyle keeping
     expect(await shown()).toBe('s/old.webp');
 
     // PENDING, then each way a new attempt can end without a READY copy: the old one stays.
+    // retryStyle leaves such a photo alone (NLK-114), so the PENDING is put by hand: an out-of-date
+    // screen or the heartbeat-then-add race.
+    const pending = () =>
+      own.db
+        .update(productImages)
+        .set({ styleStatus: 'PENDING', stylePendingAt: new Date(), styleStartedAt: null })
+        .where(eq(productImages.id, imageId));
     for (const end of ['FAILED', 'COLOR_CHANGED', 'timeout'] as const) {
-      await retryStyle(own.db, actor, imageId);
+      await pending();
       expect((await image(imageId)).styleStatus).toBe('PENDING');
       expect(await shown()).toBe('s/old.webp');
       if (end === 'timeout') {
@@ -512,10 +534,12 @@ describe("styling on the database's own clock (review C1), and a restyle keeping
     }
     // StateBadImage's "الأصلية" is the clean copy, even while the site shows the earlier styled one.
     const img = (await getAdminProduct(own.db, code))!.variants[0]!.images[0]!;
-    expect(img).toMatchObject({ styleStatus: 'FAILED', publicKey: 's/old.webp' });
+    // The admin says what the site shows: the styled copy, so READY, though the stored status is FAILED.
+    expect((await image(imageId)).styleStatus).toBe('FAILED');
+    expect(img).toMatchObject({ styleStatus: 'READY', publicKey: 's/old.webp' });
     expect(img.cleanKey).toBe((await image(imageId)).processedKey);
     // The new copy replaces it only once READY.
-    await retryStyle(own.db, actor, imageId);
+    await pending();
     await setStyleResult(own.db, { imageId }, { status: 'READY', styledKey: 's/new.webp' });
     expect(await shown()).toBe('s/new.webp');
   });

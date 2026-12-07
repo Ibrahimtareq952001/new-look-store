@@ -5,6 +5,7 @@
 import {
   aiItemFailure,
   effectiveStyleStatus,
+  siteShowsStyled,
   type AiJobKind,
   type AiJobSubject,
   type StyleStatus,
@@ -313,6 +314,7 @@ export async function uploadStyles(
     .select({
       id: uploads.id,
       styleStatus: uploads.styleStatus,
+      styledKey: uploads.styledKey,
       stylePendingAt: uploads.stylePendingAt,
       styleStartedAt: uploads.styleStartedAt,
     })
@@ -322,7 +324,13 @@ export async function uploadStyles(
     alive: view.alive,
     movedAt: rows.some((r) => r.styleStatus === 'PENDING') ? await queueMovedAt(db) : null,
   };
-  return rows.map((r) => ({ id: r.id, styleStatus: effectiveStyleStatus(r, now, queue) }));
+  // An upload keeps its styled copy into the photo it becomes (siteShowsStyled), so it is READY here.
+  return rows.map((r) => ({
+    id: r.id,
+    styleStatus: siteShowsStyled({ styledKey: r.styledKey, useOriginal: false })
+      ? ('READY' as const)
+      : effectiveStyleStatus(r, now, queue),
+  }));
 }
 
 /**

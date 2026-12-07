@@ -2,19 +2,27 @@
  * Cleaned photos (P6, Task 9): which words a photo carries, and which uploads the add form still
  * asks about. Pure, so the screens and the tests share it.
  */
-import type { StyleStatus } from '@newlook/core/ai';
+import { siteShowsStyled, type StyleStatus } from '@newlook/core/ai';
 import { copy } from './copy';
 
 /** "بتتنضّف…" / "اتنضّفت" / "صورة أصلية" (AdminAddPhotos, p2-admin-copy.md:36). */
 export type PhotoTag = 'cleaning' | 'cleaned' | 'original';
 
 /**
- * The tag for a photo, from its status to show (effectiveStyleStatus). "اتنضّفت" only when the site
- * shows the cleaned photo (imageKeyOf); everything else shows the clean copy, "صورة أصلية".
- * No tag while the status is not known yet (an upload the form has not asked about).
+ * The tag for a photo: it says what the site shows (siteShowsStyled). "اتنضّفت" when the site shows
+ * the cleaned photo, even if the status says otherwise (a styled copy outlives a failed or running
+ * restyle, NLK-114); otherwise "بتتنضّف…" while PENDING, else the clean copy, "صورة أصلية".
+ * `styledKey` is optional: the screens pass a status that already follows the site (the admin's
+ * views read it as READY), the field is for a caller holding the stored status. No tag while the
+ * status is not known yet (an upload the form has not asked about).
  */
-export function photoTag(p: { styleStatus?: StyleStatus; useOriginal?: boolean }): PhotoTag | null {
+export function photoTag(p: {
+  styleStatus?: StyleStatus;
+  useOriginal?: boolean;
+  styledKey?: string | null;
+}): PhotoTag | null {
   if (!p.styleStatus) return null;
+  if (siteShowsStyled({ styledKey: p.styledKey ?? null, useOriginal: !!p.useOriginal })) return 'cleaned';
   if (p.styleStatus === 'PENDING') return 'cleaning';
   return p.styleStatus === 'READY' && !p.useOriginal ? 'cleaned' : 'original';
 }
