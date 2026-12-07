@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { loginAs, loginWith, saveAndWait } from './helpers';
+import { E2E_INTERNAL_TOKEN } from './ai-env';
 import {
   deleteE2eNewUsers,
   E2E_NEW_USER_PREFIX,
+  holdProductPhotos,
   readShopSettings,
   restoreShopSettings,
 } from './db';
@@ -66,6 +68,50 @@ test("a product page's first visit after a settings save shows the new address a
     'href',
     /^https:\/\/wa\.me\/201001234568(\?|$)/,
   );
+});
+
+// NLK-116: the first visit to / after a save, flaky in CI. A render of / that began before the save
+// (another save's warming, or a customer) was still going when the visit came, and the visit was
+// served that render. Held here in the database, so the overlap happens on every run.
+test('a visit after a settings save shows the new address while a render of the home page from before the save is still going', async ({
+  page,
+  request,
+}) => {
+  await loginAs(page, 'owner');
+  await page.goto('/admin/settings');
+  const address = page.getByLabel('العنوان', { exact: true });
+  const save = () => saveAndWait(page, () => page.getByRole('button', { name: 'احفظ', exact: true }).click());
+  await address.fill('العجمي، الهانوفيل، شارع رضوان، قصاد المخبز');
+  await save();
+  await expect(page.getByText('اتحفظ ✓')).toBeVisible();
+
+  const hold = await holdProductPhotos();
+  try {
+    // A product change (the worker's call after a styled photo) expires the lists. A visit to / starts
+    // a render: it reads the shop details, then waits in the database for the new arrivals.
+    const changed = await request.post('/api/internal/site-changed', {
+      headers: { authorization: `Bearer ${E2E_INTERNAL_TOKEN}` },
+      data: { code: 'NL-0001' },
+    });
+    expect(changed.status()).toBe(200);
+    const early = request.get('/');
+    await expect.poll(() => hold.listsWaiting()).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+
+    await address.fill('العجمي، الهانوفيل، شارع رضوان، جنب الجامع');
+    await save();
+    await expect(page.getByText('اتحفظ ✓')).toBeVisible();
+    const late = request.get('/');
+    await page.waitForTimeout(500);
+    await hold.release();
+    // The render from before the save may show the old address; a visit after the save may not.
+    await early;
+    const html = await (await late).text();
+    expect(html).toContain('جنب الجامع');
+    expect(html).not.toContain('قصاد المخبز');
+  } finally {
+    await hold.release();
+  }
 });
 
 test('the map link must be https', async ({ page }) => {
@@ -164,12 +210,14 @@ test('size systems: the list says which are in use, and a new one can be added',
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('أنظمة المقاسات');
   const letters = page.getByRole('listitem').filter({ hasText: 'S, M, L' });
   await expect(letters).toContainText('النظام ده مستخدم في منتجات، فمش بيتعدّل.');
+  // Its own name each run: the systems it made before stay until global teardown removes them.
+  const name = `مقاسات تجربة ${Date.now().toString(36)}`;
   await page.getByRole('button', { name: '+ نظام جديد' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('اسم النظام').fill('مقاسات تجربة');
+  await dialog.getByLabel('اسم النظام').fill(name);
   await dialog.getByLabel('المقاسات بالترتيب، وبينهم فاصلة').fill('28, 29, 30');
   await dialog.getByRole('button', { name: 'ضيف النظام' }).click();
-  await expect(page.getByRole('listitem').filter({ hasText: 'مقاسات تجربة' })).toContainText('28, 29, 30');
+  await expect(page.getByRole('listitem').filter({ hasText: name })).toContainText('28, 29, 30');
 });
 
 test('logging out from settings goes to the login screen', async ({ page }) => {
