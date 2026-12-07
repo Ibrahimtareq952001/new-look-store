@@ -364,6 +364,42 @@ test('a failed photo shows صورة أصلية and جرّب تاني, which runs
   await expect(tile(page, '١').getByRole('button', { name: 'جرّب تاني' })).toHaveCount(0);
 });
 
+test('a photo the site shows styled is READY on the admin, whatever its stored status (NLK-114)', async ({
+  page,
+}) => {
+  const code = await publish(page, 'قميص تجربة التطابق', ['rotated-gps.jpg', 'rotated-gps.jpg']);
+  await styled(code, ['READY', 'READY']);
+  const [first, second] = await photosOf(code);
+  // Rows as an out-of-date screen or the heartbeat-then-add race leave them: the earlier styled copy
+  // is still there, the status is not READY.
+  await withDb(async (db) => {
+    await db.update(productImages).set({ styleStatus: 'FAILED' }).where(eq(productImages.id, first!.id));
+    await db
+      .update(productImages)
+      .set({ styleStatus: 'COLOR_CHANGED', colorDelta: 12, rejectedKey: `rejected/${second!.id}.webp` })
+      .where(eq(productImages.id, second!.id));
+  });
+  const before = await photosOf(code);
+  await page.goto(`/admin/products/${code}`);
+  for (const n of ['١', '٢']) {
+    const photo = tile(page, n);
+    await expect(photo.getByText('اتنضّفت')).toBeVisible();
+    await expect(photo.getByRole('button', { name: 'استخدم الأصلية' })).toBeVisible();
+    for (const gone of ['صورة أصلية', 'بتتنضّف…'])
+      await expect(photo.getByText(gone, { exact: true })).toHaveCount(0);
+    await expect(photo.getByRole('button', { name: 'جرّب تاني' })).toHaveCount(0);
+    await expect(photo.getByRole('button', { name: 'جرّب المعالجة تاني' })).toHaveCount(0);
+    await expect(photo.getByRole('link', { name: BAD })).toHaveCount(0);
+  }
+  // The site shows that same styled copy.
+  expect(await sitePhoto(page, code)).toMatch(new RegExp(`${first!.styledKey}$`));
+  // StateBadImage for such a photo is the edit screen, as for a READY one.
+  await page.goto(`/admin/products/${code}/photos/${second!.id}`);
+  await expect(page).toHaveURL(new RegExp(`/admin/products/${code}$`));
+  // Nothing was written by looking.
+  expect(await photosOf(code)).toEqual(before);
+});
+
 test('the tags fit a 360px phone', async ({ page }) => {
   const code = await publish(page, 'قميص تجربة ٣٦٠', [
     'ai-white-shirt.jpg',
