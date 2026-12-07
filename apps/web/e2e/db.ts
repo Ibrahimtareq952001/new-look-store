@@ -118,6 +118,38 @@ export function restoreShopSettings(row: ShopRow) {
   return withDb((db) => db.update(shopSettings).set(row).where(eq(shopSettings.id, 1)));
 }
 
+/**
+ * Hold every read of product_images until release(). A render of a page that lists products then
+ * waits in the database, so a spec can keep a render of the home page going across a save (NLK-116).
+ */
+export async function holdProductPhotos() {
+  const { pool } = createDb();
+  const client = await pool.connect();
+  await client.query('BEGIN');
+  await client.query('LOCK TABLE product_images IN ACCESS EXCLUSIVE MODE');
+  let released = false;
+  return {
+    /** How many list queries (the home page's new arrivals, a collection page) wait on the hold. */
+    async listsWaiting(): Promise<number> {
+      const { rows } = await pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%count(*) OVER ()%'`,
+      );
+      return rows[0]!.n;
+    },
+    async release() {
+      if (released) return;
+      released = true;
+      try {
+        await client.query('ROLLBACK');
+      } finally {
+        client.release();
+        await pool.end();
+      }
+    },
+  };
+}
+
 /** Accounts a spec made; their usernames start with this. Sessions go with them (cascade). */
 export const E2E_NEW_USER_PREFIX = 'e2e-new-';
 export function deleteE2eNewUsers() {
