@@ -92,7 +92,7 @@ export function originalKeysOf(code: string, colourAr: string) {
 /**
  * The file names a photo can have on the site: its clean copy, and its styled copy once the worker
  * made one (P6). The photo is known by the file the admin shows, which is the one the site shows
- * (imageKeyOf): either of the two. Read it after the site visit: a styled key appears at most once.
+ * (imageKeyOf): either of the two. Read it after the page (site or admin): a styled key appears at most once.
  */
 export function siteNamesOf(file: string) {
   return withDb(async (db) => {

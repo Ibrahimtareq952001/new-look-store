@@ -109,7 +109,16 @@ test('reordering photos changes the site cover', async ({ page }) => {
   const wanted = file(await second.getAttribute('src'));
   const tile = page.getByRole('listitem').filter({ has: second });
   await saveAndWait(page, () => tile.getByRole('button', { name: 'خليها الغلاف' }).click());
-  await expect(page.getByRole('img', { name: 'صورة ١' })).toHaveAttribute('src', new RegExp(wanted!));
+  // Known by either of its files: the worker styles the photos just published, and a styled copy
+  // that lands after `wanted` was read is what the admin then shows (NLK-115). The file first,
+  // then its names: a styled key is in the database before any screen can show it.
+  const first = page.getByRole('img', { name: 'صورة ١' });
+  await expect
+    .poll(async () => {
+      const shown = file(await first.getAttribute('src'));
+      return (await siteNamesOf(wanted!)).includes(shown!);
+    })
+    .toBe(true);
   const site = await page.context().newPage();
   await site.goto(`/p/${code}`);
   const cover = file(await site.locator('main img').first().getAttribute('src'));
