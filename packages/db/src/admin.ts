@@ -11,14 +11,18 @@ import {
   effectiveStyleStatus,
   expandRange,
   imageKeyOf,
+  isStale,
   nextSource,
   normalizeArabic,
   reconcileSizes,
+  staleFieldsOf,
   translationStatusOf,
+  type ArabicFingerprints,
   type Occasion,
   type ProductDraft,
   type SizeState,
   type SizeSystemDef,
+  type StaleField,
   type StyleStatus,
 } from '@newlook/core';
 import { and, asc, eq, gt, gte, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
@@ -118,6 +122,8 @@ const isUuid = (s: string) => UUID.test(s);
 export type AuditAction =
   | 'product.create'
   | 'product.update'
+  // "الترجمة لسه صح": the English stands for the Arabic as it is now (NLK-101).
+  | 'translation.confirm'
   | 'size.set'
   | 'variant.add'
   | 'variant.delete'
@@ -287,14 +293,58 @@ async function insertImages(
   );
 }
 
-/** Recompute the product's translation status from its live colours. */
+/** A product's texts and the `*_from` records beside them, as products holds them. */
+type ProductTexts = Pick<
+  typeof products.$inferSelect,
+  | 'nameAr'
+  | 'nameEn'
+  | 'nameEnFrom'
+  | 'descriptionAr'
+  | 'descriptionEn'
+  | 'descriptionEnFrom'
+  | 'materialAr'
+  | 'materialEn'
+  | 'materialEnFrom'
+>;
+/** A colour's names and its record. */
+type ColourTexts = { colorNameAr: string; colorNameEn: string | null; colorNameEnFrom: string | null };
+
+/**
+ * How the English stands against the Arabic now: the status, the product's stale fields and each
+ * colour's (in the order given). The fingerprints are taken here, so no caller hashes anything.
+ */
+function freshness(p: ProductTexts, colours: readonly ColourTexts[]) {
+  const now: ArabicFingerprints = {
+    nameAr: arabicFingerprint(p.nameAr),
+    descriptionAr: arabicFingerprint(p.descriptionAr),
+    materialAr: arabicFingerprint(p.materialAr),
+    colours: colours.map((c) => arabicFingerprint(c.colorNameAr)),
+  };
+  return {
+    status: translationStatusOf(p, colours, now),
+    staleFields: staleFieldsOf(p, now),
+    staleColours: colours.map((c, i) => isStale(c.colorNameEn, c.colorNameEnFrom, now.colours[i]!)),
+    now,
+  };
+}
+
+/** The live colours' names and records, for freshness. */
+const colourTexts = (tx: Tx, productId: string) =>
+  tx
+    .select({
+      id: variants.id,
+      colorNameAr: variants.colorNameAr,
+      colorNameEn: variants.colorNameEn,
+      colorNameEnFrom: variants.colorNameEnFrom,
+    })
+    .from(variants)
+    .where(and(eq(variants.productId, productId), isNull(variants.deletedAt)))
+    .orderBy(asc(variants.position), asc(variants.id));
+
+/** Recompute the product's stored translation status from its texts and its live colours. */
 async function refreshTranslation(tx: Tx, productId: string): Promise<void> {
   const [p] = await tx.select().from(products).where(eq(products.id, productId));
-  const colours = await tx
-    .select({ colorNameEn: variants.colorNameEn })
-    .from(variants)
-    .where(and(eq(variants.productId, productId), isNull(variants.deletedAt)));
-  const status = translationStatusOf(p!, colours);
+  const { status } = freshness(p!, await colourTexts(tx, productId));
   if (status !== p!.translationStatus) {
     await tx.update(products).set({ translationStatus: status }).where(eq(products.id, productId));
   }
@@ -302,12 +352,15 @@ async function refreshTranslation(tx: Tx, productId: string): Promise<void> {
 
 // ── reads ───────────────────────────────────────────────────────────────────
 
+/** The translation's state, read from the texts as they are now (never the stored column). */
+export type TranslationStatus = 'COMPLETE' | 'MISSING' | 'STALE';
+
 export type AdminProductRow = {
   code: string;
   nameAr: string;
   typeNameAr: string;
   isVisible: boolean;
-  translationStatus: 'COMPLETE' | 'MISSING' | 'STALE';
+  translationStatus: TranslationStatus;
   coverKey: string | null;
   variants: { id: string; nameAr: string; hex: string; sizes: SizeState[] }[];
 };
@@ -372,7 +425,9 @@ export type AdminProduct = {
   price: number | null;
   isNew: boolean;
   isVisible: boolean;
-  translationStatus: 'COMPLETE' | 'MISSING' | 'STALE';
+  translationStatus: TranslationStatus;
+  /** The product's English fields older than their Arabic ("قديمة"). */
+  staleFields: StaleField[];
   systemKey: string;
   systemValues: string[];
   rangeFrom: string;
@@ -384,6 +439,8 @@ export type AdminProduct = {
     hex: string;
     sizes: SizeState[];
     images: AdminImage[];
+    /** Its English name is older than its Arabic name ("قديمة"). */
+    stale: boolean;
   }[];
 };
 
@@ -403,6 +460,7 @@ type VariantRow = {
   productId: string;
   nameAr: string;
   nameEn: string | null;
+  nameEnFrom: string | null;
   hex: string;
   sizes: SizeState[];
   images: AdminImage[];
@@ -413,7 +471,7 @@ async function liveVariants(db: Db, productIds: string[]): Promise<VariantRow[]>
   if (productIds.length === 0) return [];
   const { rows } = await db.execute<Omit<VariantRow, 'images'> & { images: ImageRow[] }>(sql`
     SELECT v.id, v.product_id AS "productId", v.color_name_ar AS "nameAr", v.color_name_en AS "nameEn",
-           v.color_hex AS hex,
+           v.color_name_en_from AS "nameEnFrom", v.color_hex AS hex,
            coalesce((SELECT json_agg(json_build_object('size', s.size, 'available', s.available))
                      FROM variant_sizes s WHERE s.variant_id = v.id), '[]'::json) AS sizes,
            coalesce((SELECT json_agg(json_build_object('id', i.id, 'position', i.position,
@@ -430,6 +488,12 @@ async function liveVariants(db: Db, productIds: string[]): Promise<VariantRow[]>
   return rows.map((v) => ({ ...v, images: v.images.map((i) => adminImage(i, now)) }));
 }
 
+const colourOf = (v: VariantRow): ColourTexts => ({
+  colorNameAr: v.nameAr,
+  colorNameEn: v.nameEn,
+  colorNameEnFrom: v.nameEnFrom,
+});
+
 /** The products screen: newest first, searched by name or code. Two queries, whatever the count. */
 export async function listAdminProducts(db: Db, q?: string): Promise<AdminProductRow[]> {
   const typed = q?.trim() ?? '';
@@ -439,17 +503,23 @@ export async function listAdminProducts(db: Db, q?: string): Promise<AdminProduc
     const name = sql`nl_normalize(p.name_ar) LIKE ${contains(normalizeArabic(typed))} ESCAPE '!'`;
     where = code ? sql`(${name} OR p.code = ${code})` : name;
   }
-  const { rows } = await db.execute<{
-    id: string;
-    code: string;
-    nameAr: string;
-    typeNameAr: string;
-    isVisible: boolean;
-    translationStatus: AdminProductRow['translationStatus'];
-    systemValues: string[];
-  }>(sql`
+  const { rows } = await db.execute<
+    Omit<ProductTexts, 'nameAr'> & {
+      id: string;
+      code: string;
+      nameAr: string;
+      typeNameAr: string;
+      isVisible: boolean;
+      systemValues: string[];
+    }
+  >(sql`
     SELECT p.id, p.code, p.name_ar AS "nameAr", pt.name_ar AS "typeNameAr", p.is_visible AS "isVisible",
-           p.translation_status AS "translationStatus", ss.values AS "systemValues"
+           p.name_en AS "nameEn", p.name_en_from AS "nameEnFrom",
+           p.description_ar AS "descriptionAr", p.description_en AS "descriptionEn",
+           p.description_en_from AS "descriptionEnFrom",
+           p.material_ar AS "materialAr", p.material_en AS "materialEn",
+           p.material_en_from AS "materialEnFrom",
+           ss.values AS "systemValues"
     FROM products p
     JOIN product_types pt ON pt.id = p.type_id
     JOIN size_systems ss ON ss.id = p.size_system_id
@@ -459,16 +529,20 @@ export async function listAdminProducts(db: Db, q?: string): Promise<AdminProduc
     db,
     rows.map((r) => r.id),
   );
-  return rows.map(({ id, systemValues, ...r }) => {
-    const own = vs.filter((v) => v.productId === id);
+  return rows.map((r) => {
+    const own = vs.filter((v) => v.productId === r.id);
     return {
-      ...r,
+      code: r.code,
+      nameAr: r.nameAr,
+      typeNameAr: r.typeNameAr,
+      isVisible: r.isVisible,
+      translationStatus: freshness(r, own.map(colourOf)).status,
       coverKey: own.flatMap((v) => v.images).find((i) => i.publicKey)?.publicKey ?? null,
       variants: own.map((v) => ({
         id: v.id,
         nameAr: v.nameAr,
         hex: v.hex,
-        sizes: inSystemOrder(systemValues, v.sizes),
+        sizes: inSystemOrder(r.systemValues, v.sizes),
       })),
     };
   });
@@ -485,6 +559,7 @@ export async function getAdminProduct(db: Db, code: string): Promise<AdminProduc
   if (!row) return null;
   const { p, system } = row;
   const vs = await liveVariants(db, [p.id]);
+  const fresh = freshness(p, vs.map(colourOf));
   return {
     id: p.id,
     code: p.code,
@@ -500,18 +575,20 @@ export async function getAdminProduct(db: Db, code: string): Promise<AdminProduc
     price: p.price,
     isNew: p.isNew,
     isVisible: p.isVisible,
-    translationStatus: p.translationStatus,
+    translationStatus: fresh.status,
+    staleFields: fresh.staleFields,
     systemKey: system.key,
     systemValues: system.values,
     rangeFrom: p.rangeFrom,
     rangeTo: p.rangeTo,
-    variants: vs.map((v) => ({
+    variants: vs.map((v, i) => ({
       id: v.id,
       nameAr: v.nameAr,
       nameEn: v.nameEn,
       hex: v.hex,
       sizes: inSystemOrder(system.values, v.sizes),
       images: v.images,
+      stale: fresh.staleColours[i]!,
     })),
   };
 }
@@ -879,6 +956,44 @@ export async function saveTranslation(db: Db, actor: Actor, code: string, t: Tra
     await refreshTranslation(tx, p.id);
     await audit(tx, actor, 'product.update', 'product', code, diff);
   });
+}
+
+/**
+ * "الترجمة لسه صح": the person read the English and it still says what the Arabic says now. Every
+ * stale field, the colours' names included, records the Arabic as it is now; no text changes. With
+ * nothing stale it writes nothing. A repeat of the same key gets the first answer.
+ */
+export async function confirmTranslation(
+  db: Db,
+  actor: Actor,
+  code: string,
+  key?: string,
+): Promise<{ code: string }> {
+  return db.transaction(async (tx) =>
+    once(tx, actor, key, async () => {
+      const { p } = await productForUpdate(tx, code);
+      const colours = await colourTexts(tx, p.id);
+      const { staleFields, staleColours, now } = freshness(p, colours);
+      const confirmed: string[] = [];
+      const record: Partial<Record<'nameEnFrom' | 'descriptionEnFrom' | 'materialEnFrom', string | null>> =
+        {};
+      const arabicOf = { nameEn: now.nameAr, descriptionEn: now.descriptionAr, materialEn: now.materialAr };
+      for (const field of staleFields) {
+        record[`${field}From`] = arabicOf[field];
+        confirmed.push(field);
+      }
+      if (staleFields.length) await tx.update(products).set(record).where(eq(products.id, p.id));
+      for (const [i, c] of colours.entries()) {
+        if (!staleColours[i]) continue;
+        await tx.update(variants).set({ colorNameEnFrom: now.colours[i]! }).where(eq(variants.id, c.id));
+        confirmed.push(`colour:${c.colorNameAr}`);
+      }
+      if (confirmed.length === 0) return { code };
+      await refreshTranslation(tx, p.id);
+      await audit(tx, actor, 'translation.confirm', 'product', code, { confirmed });
+      return { code };
+    }),
+  );
 }
 
 // ── photo writes ────────────────────────────────────────────────────────────

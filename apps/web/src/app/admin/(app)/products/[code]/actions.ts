@@ -6,6 +6,7 @@ import { validateProductEdits, type ProductEditInput } from '@newlook/core/admin
 import {
   addImages,
   addVariant,
+  confirmTranslation,
   deleteImage,
   deleteVariant,
   LastColourError,
@@ -101,6 +102,15 @@ export async function saveTranslationAction(code: string, t: Translation): Promi
     });
     return { code };
   });
+}
+
+/**
+ * "الترجمة لسه صح": the English still says what the Arabic says now. No text changes; the key
+ * makes a retry of the same press write nothing more.
+ */
+export async function confirmTranslationAction(code: string, key?: string): Promise<EditResult> {
+  const k = typeof key === 'string' ? key : undefined;
+  return write('confirmTranslationAction', (actor) => confirmTranslation(getDb(), actor, String(code), k));
 }
 
 export type NewColour = {

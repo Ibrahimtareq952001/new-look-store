@@ -42,6 +42,8 @@ export const copy = {
     sizeAvailable: (size: string) => `${size} متوفر`,
     sizeClosed: (size: string) => `${size} خلصان`,
     translationMissing: 'ترجمة ناقصة',
+    /** NLK-101 (approved 2026-12-07): the English is older than the Arabic; "ترجمة ناقصة" wins. */
+    translationStale: 'الترجمة قديمة',
     searchPlaceholder: 'ابحث بالاسم أو الكود',
     noResults: 'مفيش منتج بالاسم ده',
     empty: 'لسه مفيش منتجات. دوس "منتج جديد" وابدأ.',
@@ -120,6 +122,13 @@ export const copy = {
     reviewed: 'راجعته',
     missing: 'ناقصة',
     save: 'احفظ الترجمة',
+    /** NLK-101 (approved 2026-12-07): the block when the English is older than the Arabic. */
+    staleTitle: 'العربي اتغيّر بعد الترجمة',
+    staleBody: 'راجع الإنجليزي، أو ترجمه تاني من العربي.',
+    /** Its field tag, beside راجعته · ناقصة · اقتراح. */
+    stale: 'قديمة',
+    /** Its button, beside "ترجم تاني من العربي": the English still says what the Arabic says. */
+    confirm: 'الترجمة لسه صح',
   },
 
   settings: {

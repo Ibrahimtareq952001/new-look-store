@@ -6,12 +6,19 @@ import { SizeButton } from './SizeButton';
 import { EditIcon } from './icons';
 import styles from './admin.module.css';
 
+/** The translation's word on the card: none when it is complete (MISSING wins over STALE in the status). */
+const TRANSLATION_TAG: Record<AdminProductRow['translationStatus'], string[]> = {
+  COMPLETE: [],
+  MISSING: [copy.list.translationMissing],
+  STALE: [copy.list.translationStale],
+};
+
 const meta = (p: AdminProductRow) =>
   [
     p.code,
     p.typeNameAr,
     p.isVisible ? copy.list.visible : copy.list.hidden,
-    ...(p.translationStatus === 'COMPLETE' ? [] : [copy.list.translationMissing]),
+    ...TRANSLATION_TAG[p.translationStatus],
   ].join(' · ');
 
 /** The product cards: each colour with one button per size. */

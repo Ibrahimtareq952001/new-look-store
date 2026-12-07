@@ -17,6 +17,7 @@ import {
   addImages,
   addVariant,
   closeUser,
+  confirmTranslation,
   countListedProducts,
   countWalkIns,
   createProduct,
@@ -529,8 +530,6 @@ test('changing only the Arabic afterwards keeps the record', async () => {
   const after = await sourceOf(code);
   expect(after.nameEnFrom).toBe(before.nameEnFrom);
   expect(isStale(after.nameEn, after.nameEnFrom, arabicFingerprint(after.nameAr))).toBe(true);
-  // The status stays what it was: never STALE.
-  expect((await getAdminProduct(t.db, code))!.translationStatus).toBe('COMPLETE');
 });
 
 test('editing Arabic and English together records the new Arabic', async () => {
@@ -642,18 +641,167 @@ test("the edit form's colours record the Arabic name, and keep the record when o
   expect(renewed.colorNameEnFrom).toBe(arabicFingerprint('أبيض ناصع'));
 });
 
-test('the status never becomes STALE', async () => {
+// ── the translation is older than its Arabic (STALE, NLK-101 part 2) ──
+
+/** Translated in full: the name, the description, the material and the colour. */
+const translateEverything = async (code: string) => {
+  const p = (await getAdminProduct(t.db, code))!;
+  await updateProduct(t.db, editor, code, {
+    ...(await edits(code)),
+    descriptionAr: 'قماش ناعم',
+    materialAr: 'قطن',
+  });
+  await saveTranslation(t.db, editor, code, {
+    nameEn: 'Test shirt',
+    descriptionEn: 'Soft fabric',
+    materialEn: 'Cotton',
+    colours: [{ variantId: p.variants[0]!.id, nameEn: 'White' }],
+  });
+  return p.variants[0]!.id;
+};
+const statusOf = async (code: string) => ({
+  read: (await getAdminProduct(t.db, code))!.translationStatus,
+  list: (await listAdminProducts(t.db, code))[0]!.translationStatus,
+  stored: (await sourceOf(code)).translationStatus,
+});
+
+test('after changing only the Arabic name, the product is STALE and only its name is', async () => {
   const { code } = await publishedProduct(['40']);
-  await translateAll(code);
-  const row = await sourceOf(code);
-  const [v] = await t.db.select().from(variants).where(eq(variants.productId, row.id));
+  await translateEverything(code);
+  expect(await statusOf(code)).toEqual({ read: 'COMPLETE', list: 'COMPLETE', stored: 'COMPLETE' });
   await updateProduct(t.db, editor, code, { ...(await edits(code)), nameAr: 'قميص جديد' });
-  await t.db.update(variants).set({ colorNameAr: 'أبيض ناصع' }).where(eq(variants.id, v!.id));
+  const p = (await getAdminProduct(t.db, code))!;
+  expect(p.staleFields).toEqual(['nameEn']);
+  expect(p.variants.map((v) => v.stale)).toEqual([false]);
+  expect(await statusOf(code)).toEqual({ read: 'STALE', list: 'STALE', stored: 'STALE' });
+});
+
+test('a colour whose Arabic name changed is flagged, even with no write since', async () => {
+  const { code } = await publishedProduct(['40']);
+  const id = await translateEverything(code);
+  // No screen edits a colour's Arabic name yet: straight in the database, so nothing refreshed the stored status.
+  await t.db.update(variants).set({ colorNameAr: 'أبيض ناصع' }).where(eq(variants.id, id));
+  const p = (await getAdminProduct(t.db, code))!;
+  expect(p.variants.map((v) => v.stale)).toEqual([true]);
+  expect(p.staleFields).toEqual([]);
+  expect((await statusOf(code)).read).toBe('STALE');
+  expect((await statusOf(code)).list).toBe('STALE');
+});
+
+test('MISSING wins over STALE', async () => {
+  const { code } = await publishedProduct(['40']);
+  await translateEverything(code);
+  await updateProduct(t.db, editor, code, {
+    ...(await edits(code)),
+    nameAr: 'قميص جديد',
+    materialEn: null,
+  });
+  const p = (await getAdminProduct(t.db, code))!;
+  expect(p.staleFields).toEqual(['nameEn']);
+  expect(await statusOf(code)).toEqual({ read: 'MISSING', list: 'MISSING', stored: 'MISSING' });
+});
+
+test('saving with no change keeps it STALE', async () => {
+  const { code } = await publishedProduct(['40']);
+  const id = await translateEverything(code);
+  await updateProduct(t.db, editor, code, { ...(await edits(code)), nameAr: 'قميص جديد' });
+  const audits = await auditCount();
+  await saveTranslation(t.db, editor, code, {
+    nameEn: 'Test shirt',
+    descriptionEn: 'Soft fabric',
+    materialEn: 'Cotton',
+    colours: [{ variantId: id, nameEn: 'White' }],
+  });
   await updateProduct(t.db, editor, code, await edits(code));
+  expect(await auditCount()).toBe(audits);
+  expect((await getAdminProduct(t.db, code))!.staleFields).toEqual(['nameEn']);
+  expect(await statusOf(code)).toEqual({ read: 'STALE', list: 'STALE', stored: 'STALE' });
+});
+
+test('a new English text clears its own field; the same English leaves it stale', async () => {
+  const { code } = await publishedProduct(['40']);
+  const id = await translateEverything(code);
+  await updateProduct(t.db, editor, code, {
+    ...(await edits(code)),
+    nameAr: 'قميص جديد',
+    descriptionAr: 'قماش ناعم جدًا',
+  });
+  expect((await getAdminProduct(t.db, code))!.staleFields).toEqual(['nameEn', 'descriptionEn']);
+  await saveTranslation(t.db, editor, code, {
+    nameEn: 'New shirt',
+    descriptionEn: 'Soft fabric',
+    materialEn: 'Cotton',
+    colours: [{ variantId: id, nameEn: 'White' }],
+  });
+  expect((await getAdminProduct(t.db, code))!.staleFields).toEqual(['descriptionEn']);
+  expect((await statusOf(code)).stored).toBe('STALE');
+  await saveTranslation(t.db, editor, code, {
+    nameEn: 'New shirt',
+    descriptionEn: 'Very soft fabric',
+    materialEn: 'Cotton',
+    colours: [{ variantId: id, nameEn: 'White' }],
+  });
+  expect((await getAdminProduct(t.db, code))!.staleFields).toEqual([]);
+  expect(await statusOf(code)).toEqual({ read: 'COMPLETE', list: 'COMPLETE', stored: 'COMPLETE' });
+});
+
+test('"الترجمة لسه صح" records the Arabic now for every stale field, and changes no text', async () => {
+  const { code } = await publishedProduct(['40']);
+  const id = await translateEverything(code);
+  await updateProduct(t.db, editor, code, {
+    ...(await edits(code)),
+    nameAr: 'قميص جديد',
+    descriptionAr: 'قماش ناعم جدًا',
+  });
+  await t.db.update(variants).set({ colorNameAr: 'أبيض ناصع' }).where(eq(variants.id, id));
+  const before = await sourceOf(code);
+  const [vBefore] = await t.db.select().from(variants).where(eq(variants.id, id));
+  const key = randomUUID();
+
+  await confirmTranslation(t.db, editor, code, key);
+
   const after = await sourceOf(code);
-  // The English is stale by now, yet the status is still only COMPLETE.
-  expect(isStale(after.nameEn, after.nameEnFrom, arabicFingerprint(after.nameAr))).toBe(true);
-  expect((await getAdminProduct(t.db, code))!.translationStatus).toBe('COMPLETE');
+  const [v] = await t.db.select().from(variants).where(eq(variants.id, id));
+  expect(after.nameEnFrom).toBe(arabicFingerprint('قميص جديد'));
+  expect(after.descriptionEnFrom).toBe(arabicFingerprint('قماش ناعم جدًا'));
+  expect(after.materialEnFrom).toBe(before.materialEnFrom); // it was not stale
+  expect(v!.colorNameEnFrom).toBe(arabicFingerprint('أبيض ناصع'));
+  // The texts, Arabic and English, are as they were.
+  const text = (r: typeof before) => [
+    r.nameAr,
+    r.nameEn,
+    r.descriptionAr,
+    r.descriptionEn,
+    r.materialAr,
+    r.materialEn,
+  ];
+  expect(text(after)).toEqual(text(before));
+  expect([v!.colorNameAr, v!.colorNameEn]).toEqual([vBefore!.colorNameAr, vBefore!.colorNameEn]);
+
+  const p = (await getAdminProduct(t.db, code))!;
+  expect(p.staleFields).toEqual([]);
+  expect(p.variants.map((c) => c.stale)).toEqual([false]);
+  expect(await statusOf(code)).toEqual({ read: 'COMPLETE', list: 'COMPLETE', stored: 'COMPLETE' });
+
+  const rows = await auditRows(code, 'translation.confirm');
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    userId: editor.id,
+    entity: 'product',
+    diff: { confirmed: ['nameEn', 'descriptionEn', 'colour:أبيض ناصع'] },
+  });
+
+  // The same press again (a lost answer): the first answer, nothing new.
+  const audits = await auditCount();
+  await confirmTranslation(t.db, editor, code, key);
+  // Nothing stale any more: a new press writes nothing.
+  await confirmTranslation(t.db, editor, code, randomUUID());
+  expect(await auditCount()).toBe(audits);
+  expect(await sourceOf(code)).toEqual(after);
+});
+
+test('"الترجمة لسه صح" on an unknown product is NotFound', async () => {
+  await expect(confirmTranslation(t.db, editor, 'NL-0000', randomUUID())).rejects.toThrow(NotFoundError);
 });
 
 // ── the list ──

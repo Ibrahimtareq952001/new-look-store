@@ -4,6 +4,8 @@ import {
   applyTranslation,
   asTranslation,
   colourTargets,
+  englishTag,
+  staleKeys,
   translateInto,
   formEnglish,
   translationDraft,
@@ -328,5 +330,39 @@ describe("colourTargets: the edit screen never replaces a ready colour's English
 
   test('"ترجم الناقص" fills a ready colour\'s empty name, as any other', () => {
     expect(colourTargets([navy, own], 'missing')).toEqual(['v1', 'v2']);
+  });
+});
+
+describe("the edit screen's field tags with a STALE translation (NLK-101)", () => {
+  const field = { needed: true, value: 'Shirt', saved: 'Shirt', stale: false, reviewed: false };
+
+  test('a field older than its Arabic is "قديمة" while it shows the saved English', () => {
+    expect(englishTag({ ...field, stale: true })).toBe('stale');
+    expect(englishTag({ ...field, stale: true, value: 'New shirt' })).toBeNull(); // being changed
+  });
+
+  test('a translation that wrote it, or an empty needed field, comes first', () => {
+    expect(englishTag({ ...field, stale: true, tag: 'again' })).toBe('again');
+    expect(englishTag({ ...field, stale: true, tag: 'missing' })).toBe('missing');
+    expect(englishTag({ ...field, stale: true, value: '' })).toBe('empty');
+    expect(englishTag({ ...field, needed: false, value: '' })).toBeNull();
+  });
+
+  test('after "الترجمة لسه صح" it is "راجعته", until it changes', () => {
+    expect(englishTag({ ...field, reviewed: true })).toBe('reviewed');
+    expect(englishTag({ ...field, reviewed: true, value: 'Other' })).toBeNull();
+    expect(englishTag(field)).toBeNull();
+  });
+
+  test("staleKeys: the product's stale fields, then each stale colour by its id", () => {
+    expect(
+      staleKeys({
+        staleFields: ['nameEn', 'materialEn'],
+        colours: [
+          { id: 'a', stale: false },
+          { id: 'b', stale: true },
+        ],
+      }),
+    ).toEqual(['nameEn', 'materialEn', 'colour:b']);
   });
 });

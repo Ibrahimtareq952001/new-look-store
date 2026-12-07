@@ -4,6 +4,7 @@
  * "ترجم الناقص" fills only the empty ones the person has not touched. Nothing here saves: the
  * person reviews, then presses "احفظ" or "احفظ الترجمة".
  */
+import type { StaleField } from '@newlook/core/admin';
 import type { AiTranslation, FormField, SuggestibleForm } from '@newlook/core/ai';
 import { isReadyColour } from './colour';
 import type { Review } from './suggestions';
@@ -211,4 +212,32 @@ export function translationSource(
 ): TranslationSource {
   const same = (['nameAr', 'descriptionAr', 'materialAr'] as const).every((k) => saved[k] === screen[k]);
   return same ? { productId } : { draft: { ...screen, colorNamesAr } };
+}
+
+/** The English fields older than their Arabic (NLK-101): the product's, then each stale colour's. */
+export function staleKeys(p: {
+  staleFields: readonly StaleField[];
+  colours: readonly { id: string; stale: boolean }[];
+}): EnglishKey[] {
+  return [...p.staleFields, ...p.colours.filter((c) => c.stale).map((c) => `colour:${c.id}` as const)];
+}
+
+/**
+ * An English field's tag on the edit screen: how a translation wrote it (its mode), else "ناقصة"
+ * (empty) while it is empty and needed, else, while it shows the saved English, "قديمة" (stale)
+ * when that is older than its Arabic, or "راجعته" (reviewed) after "الترجمة لسه صح".
+ */
+export function englishTag(f: {
+  tag?: TranslateMode;
+  needed: boolean;
+  value: string;
+  saved: string;
+  stale: boolean;
+  reviewed: boolean;
+}): TranslateMode | 'empty' | 'stale' | 'reviewed' | null {
+  if (f.tag) return f.tag;
+  if (f.value.trim() === '') return f.needed ? 'empty' : null;
+  if (f.value !== f.saved) return null;
+  if (f.stale) return 'stale';
+  return f.reviewed ? 'reviewed' : null;
 }

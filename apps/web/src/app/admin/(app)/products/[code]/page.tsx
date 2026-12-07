@@ -22,6 +22,7 @@ export default async function EditProductPage({ params }: PageProps<'/admin/prod
     <EditProduct
       product={{
         ...rest,
+        staleColours: variants.filter((v) => v.stale).map((v) => v.id),
         colours: variants.map((v) => ({
           id: v.id,
           nameAr: v.nameAr,

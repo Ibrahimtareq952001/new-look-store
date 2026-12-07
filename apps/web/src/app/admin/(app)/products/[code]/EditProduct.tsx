@@ -6,8 +6,11 @@ import { validateProductEdits, type ProductEditInput } from '@newlook/core/admin
 import type { AiTranslation } from '@newlook/core/ai';
 import type { AdminProduct } from '@newlook/db/admin';
 import { copy } from '@/lib/admin/copy';
+import { newSaveKey } from '@/lib/admin/save-key';
 import {
   colourTargets,
+  englishTag,
+  staleKeys,
   translateInto,
   translationSource,
   typedEnglish,
@@ -28,12 +31,21 @@ import {
 import type { SizeSystem } from '@/components/admin/SizeSystemPicker';
 import { TranslationFailed } from '@/components/admin/SuggestionNotes';
 import { useToast } from '@/components/admin/Toast';
-import { TranslateAgain, TranslateMissing } from '@/components/admin/Translate';
+import { TranslateAgain, TranslateMissing, TranslateStale } from '@/components/admin/Translate';
 import { useTranslation } from '@/components/admin/useTranslation';
 import styles from '@/components/admin/add.module.css';
-import { saveTranslationAction, updateProductAction, type EditResult } from './actions';
+import {
+  confirmTranslationAction,
+  saveTranslationAction,
+  updateProductAction,
+  type EditResult,
+} from './actions';
 
-export type EditableProduct = Omit<AdminProduct, 'variants'> & { colours: EditColour[] };
+/** `staleColours`: the ids of the colours whose English name is older than their Arabic name. */
+export type EditableProduct = Omit<AdminProduct, 'variants'> & {
+  colours: EditColour[];
+  staleColours: string[];
+};
 
 /** The form's fields; the English ones live in the English section's own state (englishOf). */
 const fieldsOf = (p: EditableProduct): ProductFields => ({
@@ -76,6 +88,10 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
   const [errors, setErrors] = useState<FormErrors>({});
   const [focusTick, setFocusTick] = useState(0);
   const [pending, start] = useTransition();
+  /** The fields "الترجمة لسه صح" confirmed: tagged "راجعته" while they show the saved English. */
+  const [reviewed, setReviewed] = useState<EnglishKey[]>([]);
+  /** One key per press of "الترجمة لسه صح": a retry after a lost answer writes nothing more. */
+  const confirmKey = useRef<string | null>(null);
 
   const change = (patch: Partial<ProductFields>) => {
     setFields((f) => ({ ...f, ...patch }));
@@ -178,11 +194,47 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
   };
   const waiting = translation.status === 'waiting';
 
-  const missing = p.translationStatus !== 'COMPLETE';
+  const missing = p.translationStatus === 'MISSING';
+  const outdated = p.translationStatus === 'STALE';
+  const stale = staleKeys({
+    staleFields: p.staleFields,
+    colours: p.colours.map((c) => ({ id: c.id, stale: p.staleColours.includes(c.id) })),
+  });
+  /** "الترجمة لسه صح": the stale English stays as it is, and now stands for the Arabic it sits on. */
+  const confirm = () => {
+    const keys = stale;
+    confirmKey.current ??= newSaveKey();
+    send(async () => {
+      const res = await confirmTranslationAction(p.code, confirmKey.current!);
+      if (res.ok) {
+        confirmKey.current = null;
+        setReviewed(keys);
+      }
+      return res;
+    });
+  };
+
   const filled = (s: string) => s.trim() !== '';
   const type = (key: EnglishKey) => (v: string) => setEn((r) => typedEnglish(r, key, v));
+  /** The English as saved, by field: what "قديمة" and "راجعته" stand for. */
+  const saved: Record<EnglishKey, string> = {
+    nameEn: p.nameEn ?? '',
+    descriptionEn: p.descriptionEn ?? '',
+    materialEn: p.materialEn ?? '',
+    ...Object.fromEntries(p.colours.map((c) => [`colour:${c.id}`, c.nameEn ?? ''])),
+  };
+  const tagOf = (key: EnglishKey, value: string, needed: boolean) =>
+    englishTag({
+      tag: en.tags[key],
+      needed,
+      value,
+      saved: saved[key] ?? '',
+      stale: stale.includes(key),
+      reviewed: reviewed.includes(key),
+    });
+  // Open by itself while the translation needs a look, and after "الترجمة لسه صح" so its tags show.
   const englishSection = (
-    <details className={styles.english} open={missing || undefined}>
+    <details className={styles.english} open={missing || outdated || reviewed.length > 0 || undefined}>
       <summary>{copy.english.title}</summary>
       <div className={styles.englishFields}>
         {missing ? (
@@ -191,21 +243,32 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
             <span>{copy.translation.missingBody}</span>
             <TranslateMissing onTranslate={() => translate('missing')} waiting={waiting} />
           </div>
+        ) : outdated ? (
+          <div className={styles.missing}>
+            <strong>{copy.translation.staleTitle}</strong>
+            <span>{copy.translation.staleBody}</span>
+            <TranslateStale
+              onTranslate={() => translate('again')}
+              onConfirm={confirm}
+              waiting={waiting}
+              confirming={pending}
+            />
+          </div>
         ) : null}
         <EnglishField
           id="t-name"
           label={copy.translation.nameEn}
           value={english.nameEn}
-          needed
-          tag={en.tags.nameEn}
+          tag={tagOf('nameEn', english.nameEn, true)}
+          suggested={!!en.tags.nameEn}
           onChange={type('nameEn')}
         />
         <EnglishField
           id="t-description"
           label={copy.translation.descriptionEn}
           value={english.descriptionEn}
-          needed={filled(fields.descriptionAr)}
-          tag={en.tags.descriptionEn}
+          tag={tagOf('descriptionEn', english.descriptionEn, filled(fields.descriptionAr))}
+          suggested={!!en.tags.descriptionEn}
           multiline
           onChange={type('descriptionEn')}
         />
@@ -213,8 +276,8 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
           id="t-material"
           label={copy.translation.materialEn}
           value={english.materialEn}
-          needed={filled(fields.materialAr)}
-          tag={en.tags.materialEn}
+          tag={tagOf('materialEn', english.materialEn, filled(fields.materialAr))}
+          suggested={!!en.tags.materialEn}
           onChange={type('materialEn')}
         />
         {p.colours.map((c) => (
@@ -223,8 +286,8 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
             id={`t-colour-${c.id}`}
             label={`${copy.translation.colourEn} · ${c.nameAr}`}
             value={english.colours[c.id] ?? ''}
-            needed
-            tag={en.tags[`colour:${c.id}`]}
+            tag={tagOf(`colour:${c.id}`, english.colours[c.id] ?? '', true)}
+            suggested={!!en.tags[`colour:${c.id}`]}
             onChange={type(`colour:${c.id}`)}
           />
         ))}
@@ -271,31 +334,39 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
   );
 }
 
-/** A field's tag on StateMissingTranslation's board: how a translation wrote it, or "ناقصة". */
-const TAG_TEXT: Record<TranslateMode, string> = { again: copy.ai.autoTranslated, missing: copy.ai.tag };
+/**
+ * A field's tag (StateMissingTranslation's board, and NLK-101): how a translation wrote it, or
+ * "ناقصة", "قديمة", "راجعته" (englishTag).
+ */
+const TAG_TEXT: Record<NonNullable<ReturnType<typeof englishTag>>, string> = {
+  again: copy.ai.autoTranslated,
+  missing: copy.ai.tag,
+  empty: copy.translation.missing,
+  stale: copy.translation.stale,
+  reviewed: copy.translation.reviewed,
+};
 
 /**
- * One English field, with its tag (StateMissingTranslation): "ترجمة تلقائية" or "اقتراح" when a
- * translation wrote it, else "ناقصة" while it is empty and needed. The tag is the field's
- * description (aria-describedby), not part of its name.
+ * One English field, with its tag. The tag is the field's description (aria-describedby), not
+ * part of its name. `suggested`: a translation wrote it (its own look).
  */
 function EnglishField(p: {
   id: string;
   label: string;
   value: string;
-  needed: boolean;
-  tag?: TranslateMode;
+  tag: ReturnType<typeof englishTag>;
+  suggested: boolean;
   multiline?: boolean;
   onChange: (v: string) => void;
 }) {
-  const tag = p.tag ? TAG_TEXT[p.tag] : p.needed && p.value.trim() === '' ? copy.translation.missing : null;
+  const tag = p.tag ? TAG_TEXT[p.tag] : null;
   const tagId = `${p.id}-tag`;
   const field = {
     id: p.id,
     lang: 'en',
     dir: 'ltr' as const,
     value: p.value,
-    className: p.tag ? styles.suggested : undefined,
+    className: p.suggested ? styles.suggested : undefined,
     ...(tag ? { 'aria-describedby': tagId } : {}),
     onChange: (e: { target: { value: string } }) => p.onChange(e.target.value),
   };

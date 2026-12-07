@@ -248,17 +248,63 @@ export function validateProductEdits(input: ProductEditInput): ProductEditResult
 type Text = string | null;
 const filled = (s: Text): boolean => s !== null && s.trim() !== '';
 
-/** COMPLETE when the English name, every colour's English name, and each set Arabic text's twin are filled. */
+/** The product's English texts that can grow older than their Arabic. */
+export type StaleField = 'nameEn' | 'descriptionEn' | 'materialEn';
+
+/**
+ * The fingerprints of the Arabic as it is now (packages/db's arabicFingerprint): the product's
+ * texts, and each colour's name in the order of the colours given beside them.
+ */
+export type ArabicFingerprints = {
+  nameAr: Text;
+  descriptionAr: Text;
+  materialAr: Text;
+  colours: readonly Text[];
+};
+
+/** A product's texts; the `*From` records (what each English was translated from) are optional. */
+type ProductTexts = {
+  nameEn: Text;
+  nameEnFrom?: Text;
+  descriptionAr: Text;
+  descriptionEn: Text;
+  descriptionEnFrom?: Text;
+  materialAr: Text;
+  materialEn: Text;
+  materialEnFrom?: Text;
+};
+type ColourTexts = { colorNameEn: Text; colorNameEnFrom?: Text };
+
+/** The product's English fields translated from Arabic that has changed since (isStale). */
+export function staleFieldsOf(p: ProductTexts, now: ArabicFingerprints): StaleField[] {
+  const out: StaleField[] = [];
+  if (isStale(p.nameEn, p.nameEnFrom ?? null, now.nameAr)) out.push('nameEn');
+  if (isStale(p.descriptionEn, p.descriptionEnFrom ?? null, now.descriptionAr)) out.push('descriptionEn');
+  if (isStale(p.materialEn, p.materialEnFrom ?? null, now.materialAr)) out.push('materialEn');
+  return out;
+}
+
+/**
+ * COMPLETE when the English name, every colour's English name, and each set Arabic text's twin are
+ * filled. MISSING when one is empty; else STALE when one is older than its Arabic, which needs the
+ * fingerprints of the Arabic now (`now`). MISSING wins over STALE.
+ */
 export function translationStatusOf(
-  p: { nameEn: Text; descriptionAr: Text; descriptionEn: Text; materialAr: Text; materialEn: Text },
-  colours: readonly { colorNameEn: Text }[],
-): 'COMPLETE' | 'MISSING' {
+  p: ProductTexts,
+  colours: readonly ColourTexts[],
+  now?: ArabicFingerprints,
+): 'COMPLETE' | 'MISSING' | 'STALE' {
   const complete =
     filled(p.nameEn) &&
     colours.every((c) => filled(c.colorNameEn)) &&
     (!filled(p.descriptionAr) || filled(p.descriptionEn)) &&
     (!filled(p.materialAr) || filled(p.materialEn));
-  return complete ? 'COMPLETE' : 'MISSING';
+  if (!complete) return 'MISSING';
+  if (!now) return 'COMPLETE';
+  const stale =
+    staleFieldsOf(p, now).length > 0 ||
+    colours.some((c, i) => isStale(c.colorNameEn, c.colorNameEnFrom ?? null, now.colours[i] ?? null));
+  return stale ? 'STALE' : 'COMPLETE';
 }
 
 /**

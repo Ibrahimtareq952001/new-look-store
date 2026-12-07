@@ -28,6 +28,41 @@ export function TranslateAgain({ onTranslate, waiting, disabled = false }: Props
   );
 }
 
+/**
+ * In "العربي اتغيّر بعد الترجمة" (NLK-101): "ترجم تاني من العربي" and, beside it, "الترجمة لسه صح",
+ * which keeps the English as it is. Both in the style of "ترجم الناقص".
+ */
+export function TranslateStale({
+  onTranslate,
+  onConfirm,
+  waiting,
+  confirming,
+}: Props & { onConfirm: () => void; confirming: boolean }) {
+  return (
+    <div className={styles.staleActions}>
+      <button
+        type="button"
+        className={styles.aiRetry}
+        onClick={onTranslate}
+        disabled={waiting || confirming}
+        aria-busy={waiting || undefined}
+      >
+        <SparklesIcon />
+        {copy.ai.translateAgain}
+      </button>
+      <button
+        type="button"
+        className={styles.aiRetry}
+        onClick={onConfirm}
+        disabled={waiting || confirming}
+        aria-busy={confirming || undefined}
+      >
+        {copy.translation.confirm}
+      </button>
+    </div>
+  );
+}
+
 /** In "الترجمة الإنجليزي ناقصة": fills only the empty English fields. */
 export function TranslateMissing({ onTranslate, waiting, disabled = false }: Props) {
   return (
