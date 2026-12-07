@@ -39,6 +39,8 @@ describe('objectsToPrune', () => {
   });
 });
 
+/** An explicit boot time, so no lock test depends on the machine's real uptime. */
+const longAgo = (): number => Date.now() - 24 * 3_600_000;
 const TODAY = '2026-12-07';
 let root: string;
 const logs: string[] = [];
@@ -189,10 +191,10 @@ describe('runPrune', () => {
   });
 
   test('I2: acquireLock is exclusive', async () => {
-    const release = await acquireLock(root);
-    await expect(acquireLock(root)).rejects.toThrow(/running/);
+    const release = await acquireLock(root, { bootTime: longAgo() });
+    await expect(acquireLock(root, { bootTime: longAgo() })).rejects.toThrow(/running/);
     await release();
-    await (await acquireLock(root))();
+    await (await acquireLock(root, { bootTime: longAgo() }))();
   });
 
   test('N2: a lock older than 6 hours is stale even if its pid is alive (pid reuse, EPERM pid 1)', async () => {
@@ -200,10 +202,10 @@ describe('runPrune', () => {
       await writeFile(path.join(root, '.lock'), pid);
       const old = new Date(Date.now() - 7 * 3_600_000);
       await utimes(path.join(root, '.lock'), old, old);
-      await (await acquireLock(root))();
+      await (await acquireLock(root, { bootTime: longAgo() }))();
     }
     await writeFile(path.join(root, '.lock'), '1');
-    await expect(acquireLock(root)).rejects.toThrow(/running/); // pid 1 alive, lock fresh: held
+    await expect(acquireLock(root, { bootTime: longAgo() })).rejects.toThrow(/running/); // pid 1 alive, lock fresh: held
     await rm(path.join(root, '.lock'));
   });
 
@@ -211,23 +213,23 @@ describe('runPrune', () => {
     await writeFile(path.join(root, '.lock'), String(process.ppid));
     const t = new Date(Date.now() - 3_600_000);
     await utimes(path.join(root, '.lock'), t, t);
-    await expect(acquireLock(root)).rejects.toThrow(/running/);
+    await expect(acquireLock(root, { bootTime: Date.now() - 7_200_000 })).rejects.toThrow(/running/);
     await (await acquireLock(root, { bootTime: Date.now() - 1_800_000 }))();
   });
 
   test('N1: an empty or unreadable fresh lock is held, not stale; an old one is taken over', async () => {
     await writeFile(path.join(root, '.lock'), '');
-    await expect(acquireLock(root)).rejects.toThrow(/running/);
+    await expect(acquireLock(root, { bootTime: longAgo() })).rejects.toThrow(/running/);
     await writeFile(path.join(root, '.lock'), 'garbage');
-    await expect(acquireLock(root)).rejects.toThrow(/running/);
+    await expect(acquireLock(root, { bootTime: longAgo() })).rejects.toThrow(/running/);
     const old = new Date(Date.now() - 7 * 3_600_000);
     await utimes(path.join(root, '.lock'), old, old);
-    await (await acquireLock(root))();
+    await (await acquireLock(root, { bootTime: longAgo() }))();
     expect((await readdir(root)).filter((n) => n.startsWith('.lock'))).toEqual([]);
   });
 
   test('N1: the lock is written whole, with the pid, and leaves no temp files', async () => {
-    const release = await acquireLock(root);
+    const release = await acquireLock(root, { bootTime: longAgo() });
     expect(await readFile(path.join(root, '.lock'), 'utf8')).toBe(String(process.pid));
     expect((await readdir(root)).filter((n) => n.startsWith('.lock'))).toEqual(['.lock']);
     await release();
@@ -239,12 +241,12 @@ describe('runPrune', () => {
     const sleep = async () => {
       if (++polls === 2) await rm(path.join(root, '.lock'));
     };
-    await (await acquireLock(root, { waitMs: 600_000, pollMs: 5_000, sleep }))();
+    await (await acquireLock(root, { bootTime: longAgo(), waitMs: 600_000, pollMs: 5_000, sleep }))();
     expect(polls).toBe(2);
     await writeFile(path.join(root, '.lock'), String(process.pid));
     let t = 0;
     await expect(
-      acquireLock(root, { waitMs: 10_000, pollMs: 5_000, sleep: async () => void (t += 5_000), now: () => t }),
+      acquireLock(root, { bootTime: longAgo(), waitMs: 10_000, pollMs: 5_000, sleep: async () => void (t += 5_000), now: () => t }),
     ).rejects.toThrow(/running/);
     expect(t).toBe(10_000);
     await rm(path.join(root, '.lock'));
@@ -264,6 +266,15 @@ describe('runPrune', () => {
     }
     const lines = (await readFile(path.join(root, 'prune-2026-12-07.log'), 'utf8')).trim().split('\n');
     expect(lines).toEqual(['originals\ta.jpg\t2', 'originals\tsub/z.jpg\t2']);
+  });
+
+  test('R1: release leaves a lock that another run created in the meantime', async () => {
+    const release = await acquireLock(root, { bootTime: longAgo() });
+    await rm(path.join(root, '.lock'));
+    await writeFile(path.join(root, '.lock'), '4242');
+    await release();
+    expect(await readFile(path.join(root, '.lock'), 'utf8')).toBe('4242');
+    await rm(path.join(root, '.lock'));
   });
 
   test('I2: *.part-* files are neither counted nor deleted', async () => {

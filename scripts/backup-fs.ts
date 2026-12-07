@@ -1,6 +1,6 @@
 /** Small filesystem helpers shared by backup.ts, backup-prune.ts and the other backup scripts (no imports from them). */
 import { randomBytes } from 'node:crypto';
-import { link, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { link, lstat, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir, uptime } from 'node:os';
 import path from 'node:path';
 
@@ -110,8 +110,11 @@ async function tryLock(root: string, bootOpt?: number): Promise<(() => Promise<v
     await writeFile(tmp, String(process.pid), { flag: 'wx', mode: 0o600 });
     try {
       await link(tmp, file);
+      const mine = await lstat(file);
       return async () => {
-        await unlink(file).catch(() => undefined);
+        // Only remove the file this run created, never another run's lock.
+        const now = await lstat(file).catch(() => null);
+        if (now && now.dev === mine.dev && now.ino === mine.ino) await unlink(file).catch(() => undefined);
       };
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
