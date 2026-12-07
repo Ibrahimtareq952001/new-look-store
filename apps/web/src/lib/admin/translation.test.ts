@@ -4,6 +4,7 @@ import {
   applyTranslation,
   asTranslation,
   colourTargets,
+  confirmable,
   englishTag,
   staleKeys,
   translateInto,
@@ -364,5 +365,62 @@ describe("the edit screen's field tags with a STALE translation (NLK-101)", () =
         ],
       }),
     ).toEqual(['nameEn', 'materialEn', 'colour:b']);
+  });
+});
+
+describe('"الترجمة لسه صح" only while the screen shows the saved English (NLK-101)', () => {
+  const saved = {
+    nameEn: 'Old shirt',
+    descriptionEn: 'Old description.',
+    materialEn: '',
+    colours: { c1: 'Old blue' },
+  };
+  const arabic = { nameAr: 'قميص', descriptionAr: 'وصف', materialAr: '' };
+  const screen = (
+    english = saved,
+    tags: EnglishReview['tags'] = {},
+    shownArabic = arabic,
+  ): Parameters<typeof confirmable>[0] => ({
+    stale: ['nameEn', 'colour:c1'],
+    review: { english, tags, touched: [] },
+    // The saved English by field, as the edit screen keeps it (a colour by its key).
+    saved: {
+      nameEn: saved.nameEn,
+      descriptionEn: saved.descriptionEn,
+      materialEn: saved.materialEn,
+      'colour:c1': saved.colours.c1,
+    },
+    arabic: { shown: shownArabic, saved: arabic },
+  });
+
+  test('every stale field as saved: yes', () => {
+    expect(confirmable(screen())).toBe(true);
+  });
+
+  test('a stale field typed over, or a stale colour typed over: no', () => {
+    expect(confirmable(screen({ ...saved, nameEn: 'Typed shirt' }))).toBe(false);
+    expect(confirmable(screen({ ...saved, colours: { c1: 'Navy' } }))).toBe(false);
+  });
+
+  test('written by a translation and not saved: no, even when its words are the same', () => {
+    expect(confirmable(screen({ ...saved, nameEn: 'Translated test shirt' }, { nameEn: 'again' }))).toBe(
+      false,
+    );
+    expect(confirmable(screen(saved, { nameEn: 'again' }))).toBe(false);
+  });
+
+  test('a field that is not stale may change; its Arabic on screen too', () => {
+    expect(
+      confirmable(screen({ ...saved, descriptionEn: 'New description.' }, { descriptionEn: 'again' })),
+    ).toBe(true);
+    expect(confirmable(screen(saved, {}, { ...arabic, descriptionAr: 'وصف تاني' }))).toBe(true);
+  });
+
+  test("a stale field's Arabic changed on screen and not saved: no", () => {
+    expect(confirmable(screen(saved, {}, { ...arabic, nameAr: 'قميص تاني' }))).toBe(false);
+  });
+
+  test('nothing stale: no', () => {
+    expect(confirmable({ ...screen(), stale: [] })).toBe(false);
   });
 });

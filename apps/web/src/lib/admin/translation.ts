@@ -223,6 +223,40 @@ export function staleKeys(p: {
 }
 
 /**
+ * "الترجمة لسه صح" may vouch for the screen (NLK-101): something is stale, and every stale field,
+ * the colours' names included, shows its saved English (englishTag "stale": not typed over, not
+ * written by a translation) beside its saved Arabic (not changed on screen and not saved).
+ */
+export function confirmable(s: {
+  stale: readonly EnglishKey[];
+  review: EnglishReview;
+  saved: Partial<Record<EnglishKey, string>>;
+  arabic: { shown: ArabicText; saved: ArabicText };
+}): boolean {
+  const arabicKey = { nameEn: 'nameAr', descriptionEn: 'descriptionAr', materialEn: 'materialAr' } as const;
+  const shown = (key: EnglishKey) =>
+    key.startsWith('colour:')
+      ? (s.review.english.colours[key.slice('colour:'.length)] ?? '')
+      : s.review.english[key as StaleField];
+  return (
+    s.stale.length > 0 &&
+    s.stale.every((key) => {
+      const ar = key.startsWith('colour:') ? null : arabicKey[key as StaleField];
+      if (ar && s.arabic.shown[ar] !== s.arabic.saved[ar]) return false;
+      const tag = englishTag({
+        tag: s.review.tags[key],
+        needed: true,
+        value: shown(key),
+        saved: s.saved[key] ?? '',
+        stale: true,
+        reviewed: false,
+      });
+      return tag === 'stale';
+    })
+  );
+}
+
+/**
  * An English field's tag on the edit screen: how a translation wrote it (its mode), else "ناقصة"
  * (empty) while it is empty and needed, else, while it shows the saved English, "قديمة" (stale)
  * when that is older than its Arabic, or "راجعته" (reviewed) after "الترجمة لسه صح".

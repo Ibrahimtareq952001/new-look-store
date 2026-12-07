@@ -9,6 +9,7 @@ import { copy } from '@/lib/admin/copy';
 import { newSaveKey } from '@/lib/admin/save-key';
 import {
   colourTargets,
+  confirmable,
   englishTag,
   staleKeys,
   translateInto,
@@ -110,6 +111,11 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
       router.refresh();
     } else if ('errors' in res) fail(res.errors);
     else if (res.reason === 'login') router.push('/admin/login');
+    // "الترجمة لسه صح" from a screen the database no longer matches: nothing was written; read it again.
+    else if (res.reason === 'changed') {
+      toast(copy.toast.offline);
+      router.refresh();
+    }
     // The add form's own words for what a shown product needs; the switch stays as typed.
     else if (res.reason === 'needs') toast(copy.error[res.needs]);
     else toast(copy.toast.offline);
@@ -200,20 +206,6 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
     staleFields: p.staleFields,
     colours: p.colours.map((c) => ({ id: c.id, stale: p.staleColours.includes(c.id) })),
   });
-  /** "الترجمة لسه صح": the stale English stays as it is, and now stands for the Arabic it sits on. */
-  const confirm = () => {
-    const keys = stale;
-    confirmKey.current ??= newSaveKey();
-    send(async () => {
-      const res = await confirmTranslationAction(p.code, confirmKey.current!);
-      if (res.ok) {
-        confirmKey.current = null;
-        setReviewed(keys);
-      }
-      return res;
-    });
-  };
-
   const filled = (s: string) => s.trim() !== '';
   const type = (key: EnglishKey) => (v: string) => setEn((r) => typedEnglish(r, key, v));
   /** The English as saved, by field: what "قديمة" and "راجعته" stand for. */
@@ -232,6 +224,42 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
       stale: stale.includes(key),
       reviewed: reviewed.includes(key),
     });
+  /** "الترجمة لسه صح" only while every stale field shows its saved English beside its saved Arabic. */
+  const canConfirm = confirmable({
+    stale,
+    review: en,
+    saved,
+    arabic: {
+      shown: { nameAr: fields.nameAr, descriptionAr: fields.descriptionAr, materialAr: fields.materialAr },
+      saved: { nameAr: p.nameAr, descriptionAr: p.descriptionAr ?? '', materialAr: p.materialAr ?? '' },
+    },
+  });
+  /**
+   * "الترجمة لسه صح": the stale English stays as it is, and now stands for the Arabic it sits on.
+   * It sends what the screen shows (canConfirm: the saved English and Arabic of each stale field);
+   * the server writes nothing when the database no longer matches.
+   */
+  const confirm = () => {
+    if (!canConfirm) return;
+    const keys = stale;
+    const arabicOf = { nameEn: p.nameAr, descriptionEn: p.descriptionAr, materialEn: p.materialAr };
+    const seen = {
+      fields: p.staleFields.map((field) => ({ field, en: english[field], ar: arabicOf[field] ?? '' })),
+      colours: p.colours
+        .filter((c) => p.staleColours.includes(c.id))
+        .map((c) => ({ variantId: c.id, en: english.colours[c.id] ?? '', ar: c.nameAr })),
+    };
+    confirmKey.current ??= newSaveKey();
+    send(async () => {
+      const res = await confirmTranslationAction(p.code, seen, confirmKey.current!);
+      if (res.ok) {
+        confirmKey.current = null;
+        setReviewed(keys);
+      }
+      return res;
+    });
+  };
+
   // Open by itself while the translation needs a look, and after "الترجمة لسه صح" so its tags show.
   const englishSection = (
     <details className={styles.english} open={missing || outdated || reviewed.length > 0 || undefined}>
@@ -252,6 +280,7 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
               onConfirm={confirm}
               waiting={waiting}
               confirming={pending}
+              canConfirm={canConfirm}
             />
           </div>
         ) : null}

@@ -45,6 +45,7 @@ import {
   setProductFlags,
   setSizeAvailable,
   setUseOriginal,
+  TranslationChangedError,
   undoWalkIn,
   updateProduct,
   updateSettings,
@@ -757,8 +758,16 @@ test('"الترجمة لسه صح" records the Arabic now for every stale field,
   const before = await sourceOf(code);
   const [vBefore] = await t.db.select().from(variants).where(eq(variants.id, id));
   const key = randomUUID();
+  const seen = await screenOf(code);
+  expect(seen).toEqual({
+    fields: [
+      { field: 'nameEn', en: 'Test shirt', ar: 'قميص جديد' },
+      { field: 'descriptionEn', en: 'Soft fabric', ar: 'قماش ناعم جدًا' },
+    ],
+    colours: [{ variantId: id, en: 'White', ar: 'أبيض ناصع' }],
+  });
 
-  await confirmTranslation(t.db, editor, code, key);
+  await confirmTranslation(t.db, editor, code, seen, key);
 
   const after = await sourceOf(code);
   const [v] = await t.db.select().from(variants).where(eq(variants.id, id));
@@ -793,15 +802,97 @@ test('"الترجمة لسه صح" records the Arabic now for every stale field,
 
   // The same press again (a lost answer): the first answer, nothing new.
   const audits = await auditCount();
-  await confirmTranslation(t.db, editor, code, key);
-  // Nothing stale any more: a new press writes nothing.
-  await confirmTranslation(t.db, editor, code, randomUUID());
+  await confirmTranslation(t.db, editor, code, seen, key);
+  // Nothing stale any more, and the screen shows nothing stale: a new press writes nothing.
+  await confirmTranslation(t.db, editor, code, { fields: [], colours: [] }, randomUUID());
   expect(await auditCount()).toBe(audits);
   expect(await sourceOf(code)).toEqual(after);
 });
 
 test('"الترجمة لسه صح" on an unknown product is NotFound', async () => {
-  await expect(confirmTranslation(t.db, editor, 'NL-0000', randomUUID())).rejects.toThrow(NotFoundError);
+  await expect(
+    confirmTranslation(t.db, editor, 'NL-0000', { fields: [], colours: [] }, randomUUID()),
+  ).rejects.toThrow(NotFoundError);
+});
+
+/** What a stale edit screen shows of a product: each stale field's English and the Arabic beside it. */
+async function screenOf(code: string) {
+  const p = (await getAdminProduct(t.db, code))!;
+  const arabic = { nameEn: p.nameAr, descriptionEn: p.descriptionAr, materialEn: p.materialAr };
+  return {
+    fields: p.staleFields.map((field) => ({ field, en: p[field] ?? '', ar: arabic[field] ?? '' })),
+    colours: p.variants
+      .filter((v) => v.stale)
+      .map((v) => ({ variantId: v.id, en: v.nameEn ?? '', ar: v.nameAr })),
+  };
+}
+
+describe('"الترجمة لسه صح" vouches only for what the screen showed', () => {
+  /** A product whose name and colour are stale, and the screen built from it. */
+  async function staleScreen() {
+    const { code } = await publishedProduct(['40']);
+    const id = await translateEverything(code);
+    await updateProduct(t.db, editor, code, { ...(await edits(code)), nameAr: 'قميص جديد' });
+    await t.db.update(variants).set({ colorNameAr: 'أبيض ناصع' }).where(eq(variants.id, id));
+    return { code, id, seen: await screenOf(code) };
+  }
+  /** Everything the refusal must leave alone. */
+  const state = async (code: string) => ({
+    product: await sourceOf(code),
+    colours: await t.db
+      .select()
+      .from(variants)
+      .where(eq(variants.productId, (await sourceOf(code)).id)),
+    audits: await auditCount(),
+  });
+
+  test('English on screen that is not the saved English: refused, nothing written', async () => {
+    const { code, seen } = await staleScreen();
+    const before = await state(code);
+    const shown = { ...seen, fields: [{ ...seen.fields[0]!, en: 'Translated test shirt' }] };
+    await expect(confirmTranslation(t.db, editor, code, shown, randomUUID())).rejects.toThrow(
+      TranslationChangedError,
+    );
+    const colour = { ...seen, colours: [{ ...seen.colours[0]!, en: 'Snow white' }] };
+    await expect(confirmTranslation(t.db, editor, code, colour, randomUUID())).rejects.toThrow(
+      TranslationChangedError,
+    );
+    expect(await state(code)).toEqual(before);
+    expect((await statusOf(code)).read).toBe('STALE');
+  });
+
+  test('Arabic changed since the screen was built: refused, nothing written', async () => {
+    const { code, seen } = await staleScreen();
+    // Another tab saves a newer Arabic name; this screen still shows the one before.
+    await updateProduct(t.db, editor, code, { ...(await edits(code)), nameAr: 'قميص أحدث' });
+    const before = await state(code);
+    await expect(confirmTranslation(t.db, editor, code, seen, randomUUID())).rejects.toThrow(
+      TranslationChangedError,
+    );
+    expect(await state(code)).toEqual(before);
+    expect((await auditRows(code, 'translation.confirm')).length).toBe(0);
+  });
+
+  test('a field that became stale after the screen was built, or one that no longer is: refused', async () => {
+    const { code, seen } = await staleScreen();
+    await updateProduct(t.db, editor, code, {
+      ...(await edits(code)),
+      descriptionAr: 'قماش ناعم جدًا',
+    });
+    const before = await state(code);
+    await expect(confirmTranslation(t.db, editor, code, seen, randomUUID())).rejects.toThrow(
+      TranslationChangedError,
+    );
+    // The screen claims a stale material that isn't.
+    const extra = {
+      ...seen,
+      fields: [...(await screenOf(code)).fields, { field: 'materialEn' as const, en: 'Cotton', ar: 'قطن' }],
+    };
+    await expect(confirmTranslation(t.db, editor, code, extra, randomUUID())).rejects.toThrow(
+      TranslationChangedError,
+    );
+    expect(await state(code)).toEqual(before);
+  });
 });
 
 // ── the list ──

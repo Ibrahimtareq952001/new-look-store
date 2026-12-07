@@ -304,6 +304,13 @@ test.describe('a translation older than its Arabic (NLK-101)', () => {
     await expect(f.material).toHaveAccessibleDescription('');
     await expect(f.colour).toHaveAccessibleDescription('');
     await expect(block(page).getByRole('button', { name: 'ترجم تاني من العربي' })).toBeVisible();
+    // It confirms only the English on screen: typed over, it waits; back to the saved English, it is there again.
+    const confirm = block(page).getByRole('button', { name: W.confirm });
+    await expect(confirm).toBeEnabled();
+    await f.name.fill('Typed shirt');
+    await expect(confirm).toBeDisabled();
+    await f.name.fill(OLD.nameEn!);
+    await expect(confirm).toBeEnabled();
     await fitsPhones(page);
 
     await block(page).getByRole('button', { name: W.confirm }).click();
@@ -341,6 +348,8 @@ test.describe('a translation older than its Arabic (NLK-101)', () => {
       await expect(field).toHaveAccessibleDescription('ترجمة تلقائية');
     }
     expect((await englishOf(code)).status).toBe('STALE'); // nothing saved yet
+    // The English on screen is not the saved one: "الترجمة لسه صح" can't vouch for it.
+    await expect(block(page).getByRole('button', { name: W.confirm })).toBeDisabled();
 
     await saveAndWait(page, () => page.getByRole('button', { name: 'احفظ الترجمة' }).click());
     await expect(page.getByText('اتحفظ ✓')).toBeVisible();

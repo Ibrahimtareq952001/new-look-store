@@ -30,14 +30,16 @@ export function TranslateAgain({ onTranslate, waiting, disabled = false }: Props
 
 /**
  * In "العربي اتغيّر بعد الترجمة" (NLK-101): "ترجم تاني من العربي" and, beside it, "الترجمة لسه صح",
- * which keeps the English as it is. Both in the style of "ترجم الناقص".
+ * which keeps the English as it is. Both in the style of "ترجم الناقص". "الترجمة لسه صح" is off
+ * unless the screen shows the saved English of every stale field (`canConfirm`, confirmable).
  */
 export function TranslateStale({
   onTranslate,
   onConfirm,
   waiting,
   confirming,
-}: Props & { onConfirm: () => void; confirming: boolean }) {
+  canConfirm,
+}: Omit<Props, 'disabled'> & { onConfirm: () => void; confirming: boolean; canConfirm: boolean }) {
   return (
     <div className={styles.staleActions}>
       <button
@@ -54,7 +56,7 @@ export function TranslateStale({
         type="button"
         className={styles.aiRetry}
         onClick={onConfirm}
-        disabled={waiting || confirming}
+        disabled={waiting || confirming || !canConfirm}
         aria-busy={confirming || undefined}
       >
         {copy.translation.confirm}

@@ -103,6 +103,13 @@ export class NotSellableError extends Error {
     this.name = 'NotSellableError';
   }
 }
+/** "الترجمة لسه صح" from a screen that no longer shows what the database holds: nothing is written. */
+export class TranslationChangedError extends Error {
+  constructor() {
+    super('the translation changed since the screen was built');
+    this.name = 'TranslationChangedError';
+  }
+}
 export class UsernameTakenError extends Error {
   constructor(readonly username: string) {
     super(`username ${username} is taken`);
@@ -959,21 +966,69 @@ export async function saveTranslation(db: Db, actor: Actor, code: string, t: Tra
 }
 
 /**
+ * What a stale edit screen showed when "الترجمة لسه صح" was pressed: each stale field's English
+ * and the saved Arabic the screen was built from, the colours' names included.
+ */
+export type ConfirmSeen = {
+  fields: { field: StaleField; en: string; ar: string }[];
+  colours: { variantId: string; en: string; ar: string }[];
+};
+
+/** The screen shows exactly the stale fields the database has now, with their English and Arabic. */
+function screenMatches(
+  p: ProductTexts,
+  colours: readonly (ColourTexts & { id: string })[],
+  fresh: ReturnType<typeof freshness>,
+  seen: ConfirmSeen,
+): boolean {
+  const { staleFields, staleColours, now } = fresh;
+  const arabicNow = { nameEn: now.nameAr, descriptionEn: now.descriptionAr, materialEn: now.materialAr };
+  const same = (shown: { en: string; ar: string }[], en: string | null, arabic: string | null) =>
+    shown.length === 1 && shown[0]!.en === (en ?? '') && arabicFingerprint(shown[0]!.ar) === arabic;
+  const staleIds = colours.filter((_, i) => staleColours[i]);
+  return (
+    seen.fields.length === staleFields.length &&
+    staleFields.every((field) =>
+      same(
+        seen.fields.filter((f) => f.field === field),
+        p[field],
+        arabicNow[field],
+      ),
+    ) &&
+    seen.colours.length === staleIds.length &&
+    colours.every(
+      (c, i) =>
+        !staleColours[i] ||
+        same(
+          seen.colours.filter((s) => s.variantId === c.id),
+          c.colorNameEn,
+          now.colours[i]!,
+        ),
+    )
+  );
+}
+
+/**
  * "الترجمة لسه صح": the person read the English and it still says what the Arabic says now. Every
- * stale field, the colours' names included, records the Arabic as it is now; no text changes. With
- * nothing stale it writes nothing. A repeat of the same key gets the first answer.
+ * stale field, the colours' names included, records the Arabic as it is now; no text changes.
+ * Only for what the screen showed (`seen`): when the stale fields, their English or their Arabic
+ * differ from the database, it refuses (TranslationChangedError) and writes nothing. With nothing
+ * stale it writes nothing. A repeat of the same key gets the first answer.
  */
 export async function confirmTranslation(
   db: Db,
   actor: Actor,
   code: string,
+  seen: ConfirmSeen,
   key?: string,
 ): Promise<{ code: string }> {
   return db.transaction(async (tx) =>
     once(tx, actor, key, async () => {
       const { p } = await productForUpdate(tx, code);
       const colours = await colourTexts(tx, p.id);
-      const { staleFields, staleColours, now } = freshness(p, colours);
+      const fresh = freshness(p, colours);
+      if (!screenMatches(p, colours, fresh, seen)) throw new TranslationChangedError();
+      const { staleFields, staleColours, now } = fresh;
       const confirmed: string[] = [];
       const record: Partial<Record<'nameEnFrom' | 'descriptionEnFrom' | 'materialEnFrom', string | null>> =
         {};

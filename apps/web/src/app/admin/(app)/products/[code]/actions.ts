@@ -15,8 +15,10 @@ import {
   reorderImages,
   saveTranslation,
   setUseOriginal,
+  TranslationChangedError,
   updateProduct,
   type Actor,
+  type ConfirmSeen,
   type Translation,
 } from '@newlook/db/admin';
 import { restyle } from '@/lib/admin/ai';
@@ -33,7 +35,8 @@ import type { FormErrors } from '@/components/admin/ProductForm';
  */
 export type EditResult =
   | { ok: true }
-  | { ok: false; reason: 'login' | 'error' | 'limit' | 'last' }
+  // 'changed': "الترجمة لسه صح" from a screen the database no longer matches (nothing written).
+  | { ok: false; reason: 'login' | 'error' | 'limit' | 'last' | 'changed' }
   // "ظاهر" on a product the site wouldn't list: what it still needs.
   | { ok: false; reason: 'needs'; needs: 'photo' | 'size' };
 
@@ -58,6 +61,7 @@ async function write(name: string, run: (actor: Actor) => Promise<{ code: string
     if (error instanceof PhotoLimitError) return { ok: false, reason: 'limit' };
     if (error instanceof LastColourError) return { ok: false, reason: 'last' };
     if (error instanceof NotSellableError) return { ok: false, reason: 'needs', needs: error.reason };
+    if (error instanceof TranslationChangedError) return { ok: false, reason: 'changed' };
     console.error(name, error);
     return { ok: false, reason: 'error' };
   }
@@ -106,11 +110,43 @@ export async function saveTranslationAction(code: string, t: Translation): Promi
 
 /**
  * "الترجمة لسه صح": the English still says what the Arabic says now. No text changes; the key
- * makes a retry of the same press write nothing more.
+ * makes a retry of the same press write nothing more. `seen` is what the screen showed: when the
+ * database no longer matches it, nothing is written ('changed').
  */
-export async function confirmTranslationAction(code: string, key?: string): Promise<EditResult> {
+export async function confirmTranslationAction(
+  code: string,
+  seen: ConfirmSeen,
+  key?: string,
+): Promise<EditResult> {
   const k = typeof key === 'string' ? key : undefined;
-  return write('confirmTranslationAction', (actor) => confirmTranslation(getDb(), actor, String(code), k));
+  const shown = seenFrom(seen);
+  return write('confirmTranslationAction', (actor) =>
+    confirmTranslation(getDb(), actor, String(code), shown, k),
+  );
+}
+
+const STALE_FIELDS = new Set<string>(['nameEn', 'descriptionEn', 'materialEn']);
+const text = (v: unknown) => String(v ?? '');
+const records = (v: unknown): Record<string, unknown>[] =>
+  Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null) : [];
+
+/** What the browser sent as `seen`, as strings; anything else is dropped (the database then refuses). */
+function seenFrom(seen: unknown): ConfirmSeen {
+  const s = typeof seen === 'object' && seen !== null ? (seen as Record<string, unknown>) : {};
+  return {
+    fields: records(s.fields)
+      .filter((f) => STALE_FIELDS.has(text(f.field)))
+      .map((f) => ({
+        field: text(f.field) as ConfirmSeen['fields'][number]['field'],
+        en: text(f.en),
+        ar: text(f.ar),
+      })),
+    colours: records(s.colours).map((c) => ({
+      variantId: text(c.variantId),
+      en: text(c.en),
+      ar: text(c.ar),
+    })),
+  };
 }
 
 export type NewColour = {
