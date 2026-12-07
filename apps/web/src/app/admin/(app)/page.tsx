@@ -12,6 +12,9 @@ import { WalkInButton } from '@/components/admin/WalkInButton';
 import { PlusIcon } from '@/components/admin/icons';
 import styles from '@/components/admin/admin.module.css';
 
+// It checks the session first, so a navigation here blocks (see the layout).
+export const instant = false;
+
 export const metadata: Metadata = { title: `${copy.list.title} · لوحة التحكم` };
 
 /** The daily screen: walk-ins, a new product, and every product's sizes, one tap each. */

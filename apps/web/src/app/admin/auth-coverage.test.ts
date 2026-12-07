@@ -176,6 +176,16 @@ describe('admin auth coverage', () => {
     expect(bad.map(rel)).toEqual([]);
   });
 
+  // A page that checks the session can't show anything before the check, so a navigation to it
+  // blocks. `instant = false` says so; on the root admin layout it covers only that layout, and
+  // `next dev` flagged each page ("uncached data during prerendering", NLK-117). It changes
+  // nothing else: the page still prerenders what it can (Next 16.5's instant docs).
+  it('every admin page is allowed to block on its session check', () => {
+    const pages = walk(join(adminDir, '(app)'), 'page.tsx');
+    const bad = pages.filter((p) => !/^export const instant = false;$/m.test(strip(read(p))));
+    expect(bad.map(rel)).toEqual([]);
+  });
+
   it('every admin action checks the session itself', () => {
     const files = walk(adminDir, 'actions.ts').filter(
       (p) => rel(p) !== join('src', 'app', 'admin', 'login', 'actions.ts'),

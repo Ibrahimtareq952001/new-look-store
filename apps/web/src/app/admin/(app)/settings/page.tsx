@@ -12,6 +12,9 @@ import { Accounts } from './Accounts';
 import { ShopForm } from './ShopForm';
 import styles from './settings.module.css';
 
+// It checks the session first, so a navigation here blocks (see the layout).
+export const instant = false;
+
 export const metadata: Metadata = { title: `${copy.settings.title} · لوحة التحكم` };
 
 /** "20" + 10 digits, as stored for wa.me, back to the way it is written in Egypt: 01xxxxxxxxx. */

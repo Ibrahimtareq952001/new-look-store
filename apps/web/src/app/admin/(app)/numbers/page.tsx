@@ -8,6 +8,9 @@ import { AdminHeader } from '@/components/admin/AdminHeader';
 import { copy, num } from '@/lib/admin/copy';
 import styles from './numbers.module.css';
 
+// It checks the session first, so a navigation here blocks (see the layout).
+export const instant = false;
+
 export const metadata: Metadata = { title: `${copy.numbers.title} · لوحة التحكم` };
 
 const PERIODS = [
