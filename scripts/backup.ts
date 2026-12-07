@@ -24,6 +24,7 @@ import {
   type Manifest,
   type ObjectIndex,
 } from './backup-lib';
+import { runPrune } from './backup-prune';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const MIN_FREE_BYTES = 2 * 1024 ** 3;
@@ -386,7 +387,20 @@ async function main(): Promise<BackupResult | null> {
       return null;
     }
   }
-  return runBackup();
+  const result = await runBackup();
+  await pruneAfterBackup(backupRoot(), result.day);
+  return result;
+}
+
+/** Runs after the new day's manifest exists. Whatever happens here never changes the backup's exit code. */
+async function pruneAfterBackup(root: string, day: string): Promise<void> {
+  try {
+    if (!(await hasBackupFor(root, day))) return;
+    const p = await runPrune(root, { yes: true, today: day, log: () => undefined });
+    console.log(`prune: removed ${p.count} photos (${fmtBytes(p.bytes)}) no kept backup lists`);
+  } catch (e) {
+    console.log(`prune skipped: ${(e as Error).message}`);
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

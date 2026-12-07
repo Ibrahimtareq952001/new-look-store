@@ -15,6 +15,7 @@
     "s3:init": "pnpm --filter @newlook/scripts s3:init",
     "backup": "pnpm --filter @newlook/scripts backup",
     "backup:check": "pnpm --filter @newlook/scripts backup:check",
+    "backup:prune": "pnpm --filter @newlook/scripts backup:prune",
     "backup:schedule": "pnpm --filter @newlook/scripts backup:schedule",
     "data:count": "pnpm --filter @newlook/scripts data:count",
     "clean:test-data": "pnpm --filter @newlook/scripts clean:test-data",
