@@ -53,3 +53,13 @@ The fix adds to the same patch. `ResponseCache.handleRevalidate` notes when the 
 - A change to `'use cache'` cross-request joining (Next #100345) was tried as well. It didn't fix this failure and no test needs it, so it isn't in the patch.
 - Test (RED before, GREEN after): `admin-products.spec.ts`, "a size closed while the page is still being refreshed after another save is closed on the site too". It failed in 3 of 4 runs before the fix (`--repeat-each`) and passed 8 of 8 after.
 - On a Next upgrade, check #102637 as well as the RDC check above.
+
+## Addendum, 2026-12-07: reviewed under NLK-77, kept
+
+Ibrahim decided to keep the patch as it is.
+
+- The probe (`docs/quality/nlk-77-probe.md`) tried the product page reading sizes and price at request time inside a `<Suspense>` around the whole view. Variant A kept the patch; variant B dropped it.
+- A cost mobile performance on `/p/NL-0001`: median 100 → 63, LCP 0.9 s → 4.1 s, CLS 0.007 → 0.882. The page name, the LCP element, moved inside the boundary. Database work per visit rose from about 1 to 3 transactions.
+- Neither variant made the five cache tests more reliable than the baseline. Each passed 20/20 with one worker.
+- A narrow boundary around only the sizes, availability and price was never built or measured. It is in the backlog as NLK-110.
+- Nothing changes in the code. The "Consequences" above still apply on every Next upgrade.
