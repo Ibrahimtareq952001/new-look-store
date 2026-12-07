@@ -29,7 +29,8 @@ export function indexStats(index: ObjectIndex): Record<string, BucketStats> {
 
 /**
  * Every indexed key must exist on disk with exactly the indexed size. Extra files on disk are
- * fine (the objects folder is shared by all days and never pruned).
+ * fine here (the objects folder is shared by all days; `pnpm backup:prune` removes the ones no
+ * kept day lists).
  */
 export async function checkObjects(
   index: ObjectIndex,
@@ -44,6 +45,30 @@ export async function checkObjects(
     }
   }
   return out;
+}
+
+export interface ObjectRef {
+  bucket: string;
+  key: string;
+}
+
+/** NFC and lower case: APFS is case-insensitive, and folding more only protects more files. */
+const fold = (key: string): string => key.normalize('NFC').toLowerCase();
+
+/**
+ * On-disk objects that no kept day's index lists (same bucket, same key). Keys are compared
+ * in NFC and lower case, so a filesystem that hands back another form never gets a listed photo deleted.
+ */
+export function objectsToPrune(onDisk: ObjectRef[], kept: ObjectIndex[]): ObjectRef[] {
+  const listed = new Map<string, Set<string>>();
+  for (const index of kept) {
+    for (const [bucket, keys] of Object.entries(index)) {
+      let set = listed.get(bucket);
+      if (!set) listed.set(bucket, (set = new Set()));
+      for (const key of Object.keys(keys)) set.add(fold(key));
+    }
+  }
+  return onDisk.filter((o) => !listed.get(o.bucket)?.has(fold(o.key)));
 }
 
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;

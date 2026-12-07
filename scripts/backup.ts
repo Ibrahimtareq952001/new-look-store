@@ -6,7 +6,6 @@
 import { spawn } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { chmod, mkdir, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -14,6 +13,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GetObjectCommand, ListObjectsV2Command, type S3Client } from '@aws-sdk/client-s3';
 import pg from 'pg';
 import { withDatabase } from '@newlook/db/guard';
+import {
+  acquireLock,
+  backupRoot,
+  fmtBytes,
+  hasBackupFor,
+  listBackupDays,
+  localSize,
+  objectPath,
+} from './backup-fs';
 import { createS3Client, s3ConfigFromEnv, type S3Config } from './ensure-buckets';
 import {
   cairoDate,
@@ -24,14 +32,13 @@ import {
   type Manifest,
   type ObjectIndex,
 } from './backup-lib';
+import { PruneRefused, runPrune } from './backup-prune';
+
+export { backupRoot, fmtBytes, hasBackupFor, listBackupDays, localSize, objectPath };
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const MIN_FREE_BYTES = 2 * 1024 ** 3;
 const DOWNLOAD_CONCURRENCY = 4;
-
-export function backupRoot(env: NodeJS.ProcessEnv = process.env): string {
-  return env.BACKUP_DIR ? path.resolve(env.BACKUP_DIR) : path.join(homedir(), 'Backups', 'newlook');
-}
 
 /** User and database name from a postgres URL. Never log the URL itself: it holds the password. */
 export function parseDbUrl(url: string | undefined): { user: string; db: string } {
@@ -40,12 +47,6 @@ export function parseDbUrl(url: string | undefined): { user: string; db: string 
   const db = decodeURIComponent(u.pathname.slice(1));
   if (!u.username || !db) throw new Error('DATABASE_URL must include a user and a database name');
   return { user: decodeURIComponent(u.username), db };
-}
-
-export function fmtBytes(n: number): string {
-  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(2)} GB`;
-  if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(1)} MB`;
-  return `${(n / 1024).toFixed(1)} KB`;
 }
 
 interface RunResult {
@@ -96,15 +97,6 @@ export async function assertDockerRunning(timeoutMs = DOCKER_WAIT_MS): Promise<v
     throw new Error(
       `Docker isn't running, or its postgres isn't ready, after waiting ${timeoutMs / 60_000} minutes (start Docker Desktop, then run the backup again)`,
     );
-  }
-}
-
-/** True when `<root>/<day>` holds a finished backup (its manifest is written last). */
-export async function hasBackupFor(root: string, day: string): Promise<boolean> {
-  try {
-    return (await stat(path.join(root, day, 'manifest.json'))).isFile();
-  } catch {
-    return false;
   }
 }
 
@@ -160,22 +152,6 @@ export async function listBucket(s3: S3Client, bucket: string, prefix?: string):
     token = res.IsTruncated ? res.NextContinuationToken : undefined;
   } while (token);
   return out;
-}
-
-export async function localSize(file: string): Promise<{ size: number } | null> {
-  try {
-    const s = await stat(file);
-    return s.isFile() ? { size: s.size } : null;
-  } catch {
-    return null;
-  }
-}
-
-export function objectPath(root: string, bucket: string, key: string): string {
-  const base = path.join(root, 'objects', bucket);
-  const full = path.resolve(base, key);
-  if (!full.startsWith(base + path.sep)) throw new Error(`unsafe object key in ${bucket}: ${key}`);
-  return full;
 }
 
 async function download(s3: S3Client, root: string, bucket: string, o: RemoteObject): Promise<boolean> {
@@ -246,9 +222,12 @@ export async function runBackup(opts: BackupOptions = {}): Promise<BackupResult>
   }
 
   const s3 = createS3Client(cfg);
+  let releaseLock: (() => Promise<void>) | undefined;
   try {
     await mkdir(root, { recursive: true, mode: 0o700 });
     await chmod(root, 0o700);
+    // Wait for a prune (or another backup) to finish: up to 10 minutes.
+    releaseLock = await acquireLock(root, { waitMs: 10 * 60_000, pollMs: 5_000 });
     // Leftovers of a crashed run are ours: remove them.
     for (const name of await readdir(root)) {
       if (name.startsWith('.tmp-')) await rm(path.join(root, name), { recursive: true, force: true });
@@ -351,23 +330,9 @@ export async function runBackup(opts: BackupOptions = {}): Promise<BackupResult>
       throw e;
     }
   } finally {
+    await releaseLock?.();
     s3.destroy();
   }
-}
-
-/** Day folders (YYYY-MM-DD with a manifest) that are old enough to go. Nothing else is touched. */
-export async function listBackupDays(root: string): Promise<string[]> {
-  const out: string[] = [];
-  for (const e of await readdir(root, { withFileTypes: true })) {
-    if (
-      e.isDirectory() &&
-      /^\d{4}-\d{2}-\d{2}$/.test(e.name) &&
-      (await localSize(path.join(root, e.name, 'manifest.json')))
-    ) {
-      out.push(e.name);
-    }
-  }
-  return out.sort();
 }
 
 async function applyRetention(root: string, today: string): Promise<string[]> {
@@ -386,7 +351,33 @@ async function main(): Promise<BackupResult | null> {
       return null;
     }
   }
-  return runBackup();
+  const result = await runBackup();
+  await pruneAfterBackup(backupRoot(), result.day, (l) => console.error(l));
+  return result;
+}
+
+/**
+ * Runs after the new day's manifest exists, with deletion on. Whatever happens here never
+ * changes the backup's exit code: it never throws. `log` goes to stderr, so a refusal or a
+ * failure reaches launchd's backup.log.
+ */
+export async function pruneAfterBackup(
+  root: string,
+  day: string,
+  log: (line: string) => void = (l) => console.error(l),
+): Promise<void> {
+  try {
+    if (!(await hasBackupFor(root, day))) return;
+    const p = await runPrune(root, { yes: true, today: day, log: () => undefined });
+    log(`prune: removed ${p.count} photos (${fmtBytes(p.bytes)}) no kept backup lists`);
+  } catch (e) {
+    const msg = (e as Error).message;
+    try {
+      log(e instanceof PruneRefused ? `prune skipped: ${msg}` : msg.startsWith('prune failed') ? msg : `prune failed: ${msg}`);
+    } catch {
+      // the logger must not change the backup's result either
+    }
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
