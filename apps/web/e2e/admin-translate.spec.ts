@@ -223,8 +223,9 @@ test('ترجم تاني replaces the English and the product leaves STALE after 
   const f = en(page);
   await expect(f.name).toHaveValue('Old shirt');
 
-  // The one under the fields; the STALE block has its own (its test is below).
-  await page.getByRole('button', { name: 'ترجم تاني من العربي' }).last().click();
+  // The one under the fields: while STALE it is the only one.
+  await expect(page.getByRole('button', { name: 'ترجم تاني من العربي' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'ترجم تاني من العربي' }).click();
   await expect(f.name).toHaveValue(T.nameEn, AI_WAIT);
   await expect(f.description).toHaveValue(T.descriptionEn);
   await expect(f.material).toHaveValue(T.materialEn);
@@ -303,9 +304,22 @@ test.describe('a translation older than its Arabic (NLK-101)', () => {
     await expect(f.description).toHaveAccessibleDescription(W.tag);
     await expect(f.material).toHaveAccessibleDescription('');
     await expect(f.colour).toHaveAccessibleDescription('');
-    await expect(block(page).getByRole('button', { name: 'ترجم تاني من العربي' })).toBeVisible();
+    // One "ترجم تاني من العربي", under the English fields, with "الترجمة لسه صح" beside it.
+    const again = page.getByRole('button', { name: 'ترجم تاني من العربي' });
+    await expect(again).toHaveCount(1);
+    await expect(block(page).getByRole('button')).toHaveCount(0);
+    await expect(again).toBeVisible();
+    await expect(page.getByRole('button', { name: W.confirm })).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 800 });
+    const a = (await again.boundingBox())!;
+    const c = (await page.getByRole('button', { name: W.confirm }).boundingBox())!;
+    expect(Math.min(a.height, c.height)).toBeGreaterThanOrEqual(TOUCH_ADMIN_MIN);
+    expect(Math.abs(a.y - c.y)).toBeLessThan(Math.min(a.height, c.height) / 2); // the same row
+    expect(a.x + a.width <= c.x || c.x + c.width <= a.x).toBe(true); // side by side, not over each other
+    expect(Math.min(a.x, c.x)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(a.x + a.width, c.x + c.width)).toBeLessThanOrEqual(360);
     // It confirms only the English on screen: typed over, it waits; back to the saved English, it is there again.
-    const confirm = block(page).getByRole('button', { name: W.confirm });
+    const confirm = page.getByRole('button', { name: W.confirm });
     await expect(confirm).toBeEnabled();
     await f.name.fill('Typed shirt');
     await expect(confirm).toBeDisabled();
@@ -313,7 +327,7 @@ test.describe('a translation older than its Arabic (NLK-101)', () => {
     await expect(confirm).toBeEnabled();
     await fitsPhones(page);
 
-    await block(page).getByRole('button', { name: W.confirm }).click();
+    await page.getByRole('button', { name: W.confirm }).click();
     await expect(page.getByText('اتحفظ ✓')).toBeVisible();
     await expect(page.getByText(W.title)).toHaveCount(0);
     await expect(page.getByRole('button', { name: W.confirm })).toHaveCount(0);
@@ -340,7 +354,7 @@ test.describe('a translation older than its Arabic (NLK-101)', () => {
     }
 
     // The stub's English differs from the old one, so every field changes.
-    await block(page).getByRole('button', { name: 'ترجم تاني من العربي' }).click();
+    await page.getByRole('button', { name: 'ترجم تاني من العربي' }).click();
     await expect(f.name).toHaveValue(T.nameEn, AI_WAIT);
     await expect(f.description).toHaveValue(T.descriptionEn);
     await expect(f.material).toHaveValue(T.materialEn);
@@ -349,7 +363,7 @@ test.describe('a translation older than its Arabic (NLK-101)', () => {
     }
     expect((await englishOf(code)).status).toBe('STALE'); // nothing saved yet
     // The English on screen is not the saved one: "الترجمة لسه صح" can't vouch for it.
-    await expect(block(page).getByRole('button', { name: W.confirm })).toBeDisabled();
+    await expect(page.getByRole('button', { name: W.confirm })).toBeDisabled();
 
     await saveAndWait(page, () => page.getByRole('button', { name: 'احفظ الترجمة' }).click());
     await expect(page.getByText('اتحفظ ✓')).toBeVisible();

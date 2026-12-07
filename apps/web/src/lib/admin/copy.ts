@@ -208,6 +208,8 @@ export const copy = {
     walkIn: 'اتسجّل ✓',
     undo: 'تراجع',
     offline: 'ماتحفظش، النت ضعيف. جرّب تاني.',
+    /** NLK-101 (approved 2026-12-07): "الترجمة لسه صح" from a screen the database no longer matches. */
+    translationChanged: 'ماتحفظش. اعمل تحديث للصفحة وجرّب تاني.',
   },
 
   error: {

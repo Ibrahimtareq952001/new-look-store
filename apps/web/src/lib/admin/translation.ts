@@ -6,6 +6,7 @@
  */
 import type { StaleField } from '@newlook/core/admin';
 import type { AiTranslation, FormField, SuggestibleForm } from '@newlook/core/ai';
+import { copy } from './copy';
 import { isReadyColour } from './colour';
 import type { Review } from './suggestions';
 
@@ -274,4 +275,18 @@ export function englishTag(f: {
   if (f.value !== f.saved) return null;
   if (f.stale) return 'stale';
   return f.reviewed ? 'reviewed' : null;
+}
+
+/**
+ * What a refused edit says. "الترجمة لسه صح" from a screen the database no longer matches
+ * (`changed`) tells the person to refresh, so the page must not reload by itself and wipe it.
+ */
+export function editFailure(reason: 'error' | 'limit' | 'last' | 'changed'): {
+  message: string;
+  reload: boolean;
+} {
+  return {
+    message: reason === 'changed' ? copy.toast.translationChanged : copy.toast.offline,
+    reload: false,
+  };
 }

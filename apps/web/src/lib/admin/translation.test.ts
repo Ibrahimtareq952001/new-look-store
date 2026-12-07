@@ -1,10 +1,12 @@
 import type { AiTranslation, SuggestibleForm } from '@newlook/core/ai';
 import type { Review } from './suggestions';
+import { copy } from './copy';
 import {
   applyTranslation,
   asTranslation,
   colourTargets,
   confirmable,
+  editFailure,
   englishTag,
   staleKeys,
   translateInto,
@@ -422,5 +424,22 @@ describe('"الترجمة لسه صح" only while the screen shows the saved Eng
 
   test('nothing stale: no', () => {
     expect(confirmable({ ...screen(), stale: [] })).toBe(false);
+  });
+});
+
+describe('what a refused edit says (NLK-101)', () => {
+  test('"الترجمة لسه صح" from a screen the database no longer matches: refresh, and no reload', () => {
+    expect(editFailure('changed')).toEqual({
+      message: 'ماتحفظش. اعمل تحديث للصفحة وجرّب تاني.',
+      reload: false,
+    });
+    expect(editFailure('changed').message).toBe(copy.toast.translationChanged);
+    expect(editFailure('changed').message).not.toBe(copy.toast.offline);
+  });
+
+  test('every other refusal still says offline', () => {
+    for (const reason of ['error', 'limit', 'last'] as const) {
+      expect(editFailure(reason)).toEqual({ message: copy.toast.offline, reload: false });
+    }
   });
 });

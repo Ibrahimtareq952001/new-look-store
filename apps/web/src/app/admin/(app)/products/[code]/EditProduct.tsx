@@ -10,6 +10,7 @@ import { newSaveKey } from '@/lib/admin/save-key';
 import {
   colourTargets,
   confirmable,
+  editFailure,
   englishTag,
   staleKeys,
   translateInto,
@@ -32,7 +33,7 @@ import {
 import type { SizeSystem } from '@/components/admin/SizeSystemPicker';
 import { TranslationFailed } from '@/components/admin/SuggestionNotes';
 import { useToast } from '@/components/admin/Toast';
-import { TranslateAgain, TranslateMissing, TranslateStale } from '@/components/admin/Translate';
+import { TranslateAgain, TranslateMissing } from '@/components/admin/Translate';
 import { useTranslation } from '@/components/admin/useTranslation';
 import styles from '@/components/admin/add.module.css';
 import {
@@ -111,11 +112,9 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
       router.refresh();
     } else if ('errors' in res) fail(res.errors);
     else if (res.reason === 'login') router.push('/admin/login');
-    // "الترجمة لسه صح" from a screen the database no longer matches: nothing was written; read it again.
-    else if (res.reason === 'changed') {
-      toast(copy.toast.offline);
-      router.refresh();
-    }
+    // "الترجمة لسه صح" from a screen the database no longer matches: nothing was written. The line
+    // tells the person to refresh, so the page doesn't reload by itself and wipe it.
+    else if (res.reason === 'changed') toast(editFailure(res.reason).message);
     // The add form's own words for what a shown product needs; the switch stays as typed.
     else if (res.reason === 'needs') toast(copy.error[res.needs]);
     else toast(copy.toast.offline);
@@ -275,13 +274,6 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
           <div className={styles.missing}>
             <strong>{copy.translation.staleTitle}</strong>
             <span>{copy.translation.staleBody}</span>
-            <TranslateStale
-              onTranslate={() => translate('again')}
-              onConfirm={confirm}
-              waiting={waiting}
-              confirming={pending}
-              canConfirm={canConfirm}
-            />
           </div>
         ) : null}
         <EnglishField
@@ -320,7 +312,11 @@ export function EditProduct({ product: p, types, systems: firstSystems }: Props)
             onChange={type(`colour:${c.id}`)}
           />
         ))}
-        <TranslateAgain onTranslate={() => translate('again')} waiting={waiting} />
+        <TranslateAgain
+          onTranslate={() => translate('again')}
+          waiting={waiting}
+          confirm={outdated ? { onConfirm: confirm, confirming: pending, canConfirm } : undefined}
+        />
         {translation.status === 'failed' ? (
           <TranslationFailed onRetry={() => translate(translation.mode)} />
         ) : null}

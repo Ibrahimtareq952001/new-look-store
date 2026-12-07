@@ -796,19 +796,19 @@ button.next {
 
 /* ── translation on request (P6): AdminAddReview's "ترجم تاني من العربي", StateMissingTranslation ── */
 
-/* "العربي اتغيّر بعد الترجمة" (NLK-101): its two buttons side by side, one under the other when narrow. */
-.staleActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.staleActions .aiRetry {
-  align-self: auto;
-}
 .translateAgain {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.translateAgainRow {
+  display: flex;
+  gap: 8px;
+}
+.translateAgainRow .translateAgainButton {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  padding-inline: 8px;
 }
 .translateAgainButton {
   min-block-size: var(--touch-admin-min);
