@@ -47,7 +47,10 @@ pnpm dev
 - Site: <http://localhost:3000> (Arabic) and <http://localhost:3000/en> (English). Pages: home `/`, the catalog `/collection` and its occasions (`/collection/weddings`, `work`, `casual`, `winter`) with filters and search, and products at `/p/NL-0001`. Each has its English twin under `/en`.
 - Product photos come from the public bucket at `S3_PUBLIC_URL` (`http://localhost:8333/public` locally; Caddy serves it in production).
 - Admin: <http://localhost:3000/admin/login>, with `OWNER_USERNAME` and `OWNER_PASSWORD` from `.env`.
-- To open it from your phone on the same Wi-Fi, run `pnpm --filter @newlook/web dev --hostname 0.0.0.0` and visit `http://<your-computer-ip>:3000` (192.168.x.x and 10.x.x.x are allowed in `next.config.ts`).
+- `pnpm dev` listens on `localhost` only, so nothing else on the Wi-Fi can reach it.
+- To try it from your phone on the same Wi-Fi, stop `pnpm dev`, run `pnpm dev:lan`, and visit `http://<your-computer-ip>:3000` (192.168.x.x and 10.x.x.x are allowed in `next.config.ts`).
+
+  > **Warning:** `pnpm dev:lan` opens the dev site and its admin to every device on the same network, with the dev data and the dev owner account. Use it only on your own home Wi-Fi, never on a café or shared network. Stop it (Ctrl+C) and go back to `pnpm dev` when you are done.
 
 The site starts **hidden**: every page has `noindex`, `robots.txt` disallows everything and `sitemap.xml` is empty while `SITE_PUBLIC=false`. On launch day, set `SITE_PUBLIC=true` **and rebuild**: `robots.txt` and the sitemap follow the variable at once, but the pages' `noindex` is fixed when they are built.
 

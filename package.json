@@ -21,6 +21,7 @@
     "db:seed": "pnpm --filter @newlook/db seed",
     "db:generate": "pnpm --filter @newlook/db generate",
     "dev": "turbo run dev --filter @newlook/web",
+    "dev:lan": "pnpm --filter @newlook/web dev:lan",
     "db:seed:demo": "pnpm --filter @newlook/scripts seed:demo"
   },
   "devDependencies": {
