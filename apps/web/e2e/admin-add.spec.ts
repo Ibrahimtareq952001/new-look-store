@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { and, eq, gte, inArray } from 'drizzle-orm';
 import { aiJobs, products, productTypes, uploads, variants } from '@newlook/db';
+import { E2E_AI_WAIT_MS } from './ai-env';
 import { withDb } from './db';
 import { aiOff, loginAs, smallTargets, TOUCH_ADMIN_MIN } from './helpers';
 
@@ -230,7 +231,7 @@ const FAILED = 'الاقتراحات ماشتغلتش المرة دي';
 const FAILED_2 = 'مفيش مشكلة: الصور اتحفظت، واملا البيانات بإيدك عادي. أو جرّب الاقتراحات تاني.';
 const ENGLISH_LATER = 'الترجمة الإنجليزي هتتعمل لما الاقتراحات ترجع تشتغل، أو اكتبها بإيدك من "الترجمة".';
 /** The worker may be busy with photos from the specs beside this one. */
-const AI_WAIT = { timeout: 30_000 };
+const AI_WAIT = { timeout: E2E_AI_WAIT_MS };
 
 // By role: the accessible name leaves out the tag ("اقتراح" is the description), while
 // getByLabel reads the label's raw text, tag included.
@@ -316,7 +317,8 @@ const toStep2 = async (page: Page) => {
 };
 
 test.describe('suggestions from the photos', () => {
-  test.describe.configure({ timeout: 120_000 });
+  // Some tests wait on two jobs: 180 s covers two AI_WAITs and the rest.
+  test.describe.configure({ timeout: 180_000 });
   test.beforeEach(async ({ page }) => {
     await loginAs(page, 'owner');
     await page.goto('/admin/products/new');

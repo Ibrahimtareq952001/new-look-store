@@ -4,6 +4,7 @@ import { Redis } from 'ioredis';
 import { createAiClient } from './ai-client';
 import { loadConfig } from './config';
 import { startStyleExpiry } from './expiry';
+import { startHeartbeat } from './heartbeat';
 import { createAiWorker } from './queue';
 
 const cfg = loadConfig();
@@ -30,12 +31,14 @@ await worker.waitUntilReady();
 console.log(`worker: queue "ai" ready, concurrency ${cfg.concurrency}`);
 
 const expiry = startStyleExpiry({ db });
+const heartbeat = startHeartbeat({ isAlive: () => worker.isRunning() });
 
 let stopping = false;
 async function stop(): Promise<void> {
   if (stopping) return;
   stopping = true;
   expiry.stop();
+  heartbeat.stop();
   await worker.close(); // lets a running job finish
   connection.disconnect();
   await pool.end();

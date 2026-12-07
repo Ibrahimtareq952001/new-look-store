@@ -13,3 +13,9 @@ export const E2E_INTERNAL_TOKEN = 'e2e-internal-token';
  * dev worker (default prefix `bull`) never takes an e2e job, and the e2e worker never takes a dev one.
  */
 export const E2E_QUEUE_PREFIX = 'e2e';
+/**
+ * How long a spec waits on an AI job (a poll, or a toHaveValue/toBeVisible that ends with one): the
+ * worker runs one job at a time, after the photos the specs beside it uploaded. A longer wait
+ * that is already in a spec (a photo through the whole pipeline) stays as it is.
+ */
+export const E2E_AI_WAIT_MS = 60_000;

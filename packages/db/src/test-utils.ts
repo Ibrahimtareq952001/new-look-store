@@ -5,6 +5,10 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import * as schema from './schema';
 import { runMigrations } from './migrate';
 import type { Db } from './client';
+import { TEST_BUCKETS } from './test-buckets';
+import { ensureBuckets, S3NotReadyError, s3ConfigFromEnv } from './s3';
+
+export { TEST_BUCKETS, testS3Env } from './test-buckets';
 
 export type TestDb = { db: Db; close: () => Promise<void> };
 
@@ -55,4 +59,17 @@ export async function createTestDb(
       await c.end();
     },
   };
+}
+
+/** Vitest global setup: creates the test buckets. Without S3 it only warns, so pure tests still run. */
+export async function ensureTestBuckets(): Promise<void> {
+  try {
+    await ensureBuckets(
+      { ...s3ConfigFromEnv(), originalsBucket: TEST_BUCKETS.originals, publicBucket: TEST_BUCKETS.public },
+      { timeoutMs: 5_000 },
+    );
+  } catch (e) {
+    if (!(e instanceof S3NotReadyError)) throw e;
+    console.warn('S3 is not reachable: the S3 tests will fail');
+  }
 }

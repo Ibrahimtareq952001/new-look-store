@@ -16,6 +16,7 @@
     "backup": "pnpm --filter @newlook/scripts backup",
     "backup:check": "pnpm --filter @newlook/scripts backup:check",
     "backup:schedule": "pnpm --filter @newlook/scripts backup:schedule",
+    "data:count": "pnpm --filter @newlook/scripts data:count",
     "db:migrate": "pnpm --filter @newlook/db migrate",
     "db:seed": "pnpm --filter @newlook/db seed",
     "db:generate": "pnpm --filter @newlook/db generate",

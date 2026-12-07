@@ -12,16 +12,19 @@ import { Redis } from 'ioredis';
 import { AI_QUEUE, jobOptionsFor, type AiQueueData } from '@newlook/core/ai';
 import { productImages, uploads, users } from '@newlook/db';
 import { createJob } from '@newlook/db/ai';
-import { E2E_AI_URL, E2E_INTERNAL_TOKEN, E2E_QUEUE_PREFIX } from './ai-env';
+import { E2E_AI_URL, E2E_AI_WAIT_MS, E2E_INTERNAL_TOKEN, E2E_QUEUE_PREFIX } from './ai-env';
 import { withDb } from './db';
+import { e2eOrigin } from './e2e-env';
 import { E2E_USER } from './global-setup';
 import { aiOff, loginAs } from './helpers';
 
-const SITE = process.env.SITE_URL ?? 'http://localhost:3100';
+// The server's own origin, which api/uploads accepts; not .env's SITE_URL, a dev server's.
+const SITE = e2eOrigin();
 const fixture = (name: string) => new URL(`../src/lib/admin/fixtures/${name}`, import.meta.url).pathname;
 
-// The worker styles one photo at a time, after whatever the specs beside this one uploaded.
-test.describe.configure({ timeout: 120_000 });
+// The worker styles one photo at a time, after whatever the specs beside this one uploaded. A test
+// here waits on two jobs: 180 s covers two E2E_AI_WAIT_MS and the rest.
+test.describe.configure({ timeout: 180_000 });
 
 let redis: Redis;
 let queue: Queue<AiQueueData>;
@@ -104,14 +107,18 @@ test('an uploaded photo is styled by the worker, and a white shirt whose colour 
   const plain = await upload(page, 'rotated-gps.jpg');
   const white = await upload(page, 'ai-white-shirt.jpg');
 
-  await expect.poll(() => uploadStyle(plain.id), { timeout: 30_000 }).toMatchObject({ status: 'READY' });
+  await expect
+    .poll(() => uploadStyle(plain.id), { timeout: E2E_AI_WAIT_MS })
+    .toMatchObject({ status: 'READY' });
   const { key } = (await uploadStyle(plain.id))!;
   expect(key).toMatch(/^styled\/[0-9a-f-]{36}\.webp$/);
-  const styled = await page.request.get(`${process.env.S3_PUBLIC_URL ?? 'http://localhost:8333/public'}/${key}`);
+  const styled = await page.request.get(
+    `${process.env.S3_PUBLIC_URL ?? 'http://localhost:8333/public'}/${key}`,
+  );
   expect(styled.headers()['content-type']).toBe('image/webp');
 
   await expect
-    .poll(() => uploadStyle(white.id), { timeout: 30_000 })
+    .poll(() => uploadStyle(white.id), { timeout: E2E_AI_WAIT_MS })
     .toEqual({ status: 'COLOR_CHANGED', key: null });
 });
 
@@ -148,14 +155,16 @@ test('a job can be read only with a session, and only by the person who started 
 
   // The stub answers after 1.5 s; the result is the bare suggestion, as stored.
   await expect
-    .poll(async () => ((await (await read(page, good)).json()) as { status: string }).status, { timeout: 30_000 })
+    .poll(async () => ((await (await read(page, good)).json()) as { status: string }).status, {
+      timeout: E2E_AI_WAIT_MS,
+    })
     .toBe('DONE');
   const done = (await (await read(page, good)).json()) as { status: string; result: Record<string, unknown> };
   expect(Object.keys(done).sort()).toEqual(['result', 'status']);
   expect(done.result).toMatchObject({ nameAr: 'قميص تجربة مقترح', typeKey: 'shirt', occasions: ['WORK'] });
 
   await expect
-    .poll(async () => (await read(page, bad)).json(), { timeout: 30_000 })
+    .poll(async () => (await read(page, bad)).json(), { timeout: E2E_AI_WAIT_MS })
     .toEqual({ status: 'FAILED', error: 'bad_output' });
 });
 
@@ -171,8 +180,10 @@ test('site-changed refuses a wrong token', async ({ request }) => {
 test('a styled photo reaches the site after publish', async ({ page, browser }) => {
   await loginAs(page, 'owner');
   const { code, uploadId } = await publishWithPhoto(page, 'قميص تجربة ستايل');
-  await expect.poll(() => photoStyle(uploadId), { timeout: 60_000 }).toMatchObject({ status: 'READY' });
-  await expect.poll(() => styleJobGone(uploadId), { timeout: 15_000 }).toBe(true);
+  await expect
+    .poll(() => photoStyle(uploadId), { timeout: E2E_AI_WAIT_MS })
+    .toMatchObject({ status: 'READY' });
+  await expect.poll(() => styleJobGone(uploadId), { timeout: E2E_AI_WAIT_MS }).toBe(true);
   const site = await browser.newPage();
   await site.goto(`/p/${code}`);
   await expect(productPhoto(site)).toHaveAttribute('src', /\/styled\/[0-9a-f-]{36}\.webp$/);
@@ -199,7 +210,7 @@ test('the first visit after a styled photo lands already shows it', async ({ pag
     await fetch(`${E2E_AI_URL}/__e2e/release`, { method: 'POST' });
   }
 
-  await expect.poll(() => styleJobGone(uploadId), { timeout: 60_000 }).toBe(true);
+  await expect.poll(() => styleJobGone(uploadId), { timeout: E2E_AI_WAIT_MS }).toBe(true);
   expect(await photoStyle(uploadId)).toMatchObject({ status: 'READY' });
   // No pause: the product page first, then the list.
   const site = await browser.newPage();

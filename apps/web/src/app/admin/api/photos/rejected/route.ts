@@ -6,6 +6,7 @@
  * itself (under /admin, because the session cookie's path is /admin).
  *
  *   401 no session · 404 any key that is not the rejected copy of a live product photo · 200 the WebP
+ *   · 500 any other storage error
  *
  * Every answer is `private, no-store`: the copy is overwritten in place by a later rejection, and a
  * shared cache must never keep it.
@@ -36,7 +37,9 @@ export async function GET(req: NextRequest) {
     bytes = await out.Body!.transformToByteArray();
   } catch (e) {
     if (e instanceof NoSuchKey) return answer(404, 'photo');
-    throw e;
+    // Never the message, key or URL: only the error's name.
+    console.error('rejected photo: storage error', e instanceof Error ? e.name : 'unknown');
+    return answer(500, 'storage');
   }
   return new NextResponse(new Uint8Array(bytes), {
     headers: {

@@ -13,6 +13,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { GetObjectCommand, ListObjectsV2Command, type S3Client } from '@aws-sdk/client-s3';
 import pg from 'pg';
+import { withDatabase } from '@newlook/db/guard';
 import { createS3Client, s3ConfigFromEnv, type S3Config } from './ensure-buckets';
 import {
   cairoDate,
@@ -137,18 +138,15 @@ export async function countRowsWith(client: pg.Client): Promise<Record<string, n
   }
 }
 
-export function withDatabase(url: string, db: string): string {
-  const u = new URL(url);
-  u.pathname = `/${db}`;
-  return u.toString();
-}
+// The e2e derives its database URL with it too, so it lives in @newlook/db/guard.
+export { withDatabase };
 
-interface RemoteObject {
+export interface RemoteObject {
   key: string;
   size: number;
 }
 
-async function listBucket(s3: S3Client, bucket: string): Promise<RemoteObject[]> {
+export async function listBucket(s3: S3Client, bucket: string): Promise<RemoteObject[]> {
   const out: RemoteObject[] = [];
   let token: string | undefined;
   do {

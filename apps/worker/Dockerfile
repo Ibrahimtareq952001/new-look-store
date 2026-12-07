@@ -15,4 +15,7 @@ COPY apps/worker apps/worker
 # style.ts reads the brand's background colour from brand/tokens.json (its only file).
 COPY brand/tokens.json brand/
 WORKDIR /repo/apps/worker
-CMD ["pnpm", "start"]
+# Not "pnpm start": at run time corepack would fetch pnpm into a cache the node user cannot write.
+# Env comes from compose (env_file + environment), so the start script's --env-file flag is not needed.
+USER node
+CMD ["./node_modules/.bin/tsx", "src/index.ts"]

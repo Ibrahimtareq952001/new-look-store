@@ -1,9 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import sharp from 'sharp';
+import { e2eOrigin } from './e2e-env';
 import { loginAs } from './helpers';
 
-const SITE = process.env.SITE_URL ?? 'http://localhost:3100';
+// The server's own origin, which api/uploads accepts; not .env's SITE_URL, a dev server's.
+const SITE = e2eOrigin();
 const photo = () => readFile(new URL('../src/lib/admin/fixtures/rotated-gps.jpg', import.meta.url));
 const multipart = (buffer: Buffer, name = 'shirt.jpg', mimeType = 'image/jpeg') => ({
   photo: { name, mimeType, buffer },

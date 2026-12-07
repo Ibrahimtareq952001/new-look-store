@@ -56,6 +56,8 @@ pnpm --filter @newlook/web e2e   # Playwright; prepares and rebuilds when the bu
 (cd services/ai && uv sync --locked && uv run pytest -q)   # the Python AI service; no model runs in tests
 ```
 
+The local e2e runs on database `newlook_e2e`, the `newlook-e2e-*` buckets and Redis database 1, never the shop's dev data (NLK-96); a `.next` built by the e2e holds e2e data. `pnpm data:count [-- --e2e]` counts either, read-only.
+
 AI (P6), not yet run end to end: `docker compose --profile ai up -d --wait` also builds and starts `ai` (127.0.0.1:18080) and `worker`; the plain command above starts neither. Ollama runs natively on the Mac (`ollama serve`, 11434); `docker compose --profile server --profile ai up -d` adds an `ollama` container, for the server only. See the README's "AI" section and `docs/adr/0006-ai-pipeline.md`.
 
 The host ports are not the defaults on purpose: Ibrahim's Mac also runs another project (Daleelak) and Homebrew Postgres/Redis.
@@ -66,7 +68,7 @@ The 33 approved screens are on a Claude Design canvas, version `1796298070-e112`
 
 ## Where we are
 
-P1 to P5 are done and on `main` (P5's acceptance with Abdelrahman, NLK-61, moved to P8 with the server tests). **P6 (photos and AI) is built on branch `nlk-p6-photos-ai`** (plan: `docs/plans/2026-12-05-p6-photos-ai.md`; ADR `docs/adr/0006-ai-pipeline.md`). Next after P6: P7, then P8 (the server).
+P1 to P6 are done and on `main` (P5's acceptance with Abdelrahman, NLK-61, moved to P8 with the server tests). P6 (photos and AI) was merged in #16 (plan: `docs/plans/2026-12-05-p6-photos-ai.md`; ADR `docs/adr/0006-ai-pipeline.md`); its evals (Task 5, NLK-85) and its bring-up and acceptance (NLK-91) still wait for Ibrahim's 15 photos. **P7 (quality)** is planned in `docs/plans/2026-12-06-p7-quality.md`: its [هندسية بس] tasks run on branch `nlk-p7-quality`, and the [محتاجة قرار] tasks wait for Ibrahim. Then P8 (the server).
 
 P6 decisions since the plan (all in `docs/decisions.md`):
 

@@ -261,6 +261,20 @@ export function translationStatusOf(
   return complete ? 'COMPLETE' : 'MISSING';
 }
 
+/**
+ * The Arabic fingerprint to record beside an English text after a write: none when the English
+ * is blank, the fresh one when the English changed, the old record when it did not.
+ */
+export function nextSource(prevEn: Text, prevFrom: Text, nextEn: Text, fingerprintNow: Text): string | null {
+  if (!filled(nextEn)) return null;
+  return nextEn !== prevEn ? fingerprintNow : prevFrom;
+}
+
+/** The English was translated from Arabic that has since changed. A null record is unknown, never stale. */
+export function isStale(en: Text, from: Text, fingerprintNow: Text): boolean {
+  return filled(en) && from !== null && from !== fingerprintNow;
+}
+
 /** A login name: lowercase latin letters, digits, ".", "_" or "-", 3 to 30 of them. */
 export function normalizeUsername(input: string): string | null {
   const s = input.trim().toLowerCase();
@@ -302,8 +316,7 @@ export type ShopSettingsValue = {
 };
 
 export type ShopSettingsResult =
-  | { ok: true; value: ShopSettingsValue }
-  | { ok: false; errors: Partial<Record<ShopSettingsField, true>> };
+  { ok: true; value: ShopSettingsValue } | { ok: false; errors: Partial<Record<ShopSettingsField, true>> };
 
 /** An https link with a host and no spaces (core has no URL class: it runs anywhere). */
 function httpsUrl(input: string): string | null {

@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { SITE_PHOTOS, makeOgImage, makeSitePhoto } from './gen-site-photos';
+import { SITE_PHOTOS, convertOne, flag, makeOgImage, makeSitePhoto, maxChroma } from './gen-site-photos';
 
 let dir: string;
 
@@ -83,4 +83,29 @@ test('every photo slot from spec §5 has a source', () => {
       'og',
     ].sort(),
   );
+});
+
+test('maxChroma sees colour in the red/blue fixture and none after the greyscale conversion', async () => {
+  expect(await maxChroma(join(dir, 'small.png'))).toBeGreaterThan(100);
+  const out = join(dir, 'small-grey.jpg');
+  await makeSitePhoto(join(dir, 'small.png'), out);
+  expect(await maxChroma(out)).toBe(0);
+});
+
+test('one-photo mode writes <slot>.jpg into the given folder only, og as 1200×630', async () => {
+  const out = join(dir, 'one');
+  await convertOne(join(dir, 'big.png'), 'story', out);
+  await convertOne(join(dir, 'big.png'), 'og', out);
+  expect(await maxChroma(join(out, 'story.jpg'))).toBe(0);
+  const og = await sharp(join(out, 'og.jpg')).metadata();
+  expect([og.width, og.height]).toEqual([1200, 630]);
+  expect(existsSync(join(out, 'hero-desktop.jpg'))).toBe(false);
+  await expect(convertOne(join(dir, 'big.png'), 'nope' as never, out)).rejects.toThrow(/slot/i);
+});
+
+test('flag returns the value, undefined when absent, and throws when the value is missing or another flag', () => {
+  expect(flag(['--out-dir', '/x'], '--out-dir')).toBe('/x');
+  expect(flag(['--file', 'a'], '--out-dir')).toBeUndefined();
+  expect(() => flag(['--file', 'a', '--out-dir'], '--out-dir')).toThrow(/--out-dir/);
+  expect(() => flag(['--out-dir', '--slot', 'story'], '--out-dir')).toThrow(/--out-dir/);
 });

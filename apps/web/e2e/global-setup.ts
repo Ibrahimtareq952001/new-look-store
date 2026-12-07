@@ -1,12 +1,13 @@
 import { existsSync, writeFileSync } from 'node:fs';
-import { Redis } from 'ioredis';
 import { hashPassword } from '@newlook/core';
-import { like } from 'drizzle-orm';
-import { createDb, products, runMigrations, sizeSystems, users } from '@newlook/db';
+import { and, eq, like } from 'drizzle-orm';
+import { createDb, products, runMigrations, sizeSystems, users, variantSizes, variants } from '@newlook/db';
 import { seed } from '@newlook/db/seed';
-import { seedDemo } from '@newlook/db/demo';
-import { refuseUnlessDevDatabase } from '@newlook/db/guard';
+import { DEMO, seedDemo } from '@newlook/db/demo';
+import { refuseMainDataForE2e, refuseUnlessDevDatabase } from '@newlook/db/guard';
 import { BUILD_ID_PATH, USED_MARKER_PATH } from './build-freshness';
+import { ensureE2eStores } from './e2e-env';
+import { deleteMatching, withE2eRedis } from './redis';
 
 export const E2E_USER = { username: 'e2e-owner', password: 'e2e-pass-123' };
 /** An account that adds and edits, like Abdelrahman's (P5). */
@@ -23,6 +24,9 @@ export default async function globalSetup() {
 export async function prepareData() {
   // It creates a known e2e owner and resets the WhatsApp number: never outside this machine.
   refuseUnlessDevDatabase(process.env.DATABASE_URL, process.env);
+  // Only newlook_e2e, its buckets and Redis database 1, never the shop's dev data (NLK-96).
+  refuseMainDataForE2e(process.env);
+  await ensureE2eStores();
   const { db, pool } = createDb();
   await runMigrations(db);
   await seed(db, {
@@ -39,6 +43,7 @@ export async function prepareData() {
   // one spec's afterAll deleted the other's products mid-test (Task 7).
   await db.delete(products).where(like(products.nameAr, '%تجربة%'));
   await db.delete(sizeSystems).where(like(sizeSystems.nameAr, '%تجربة%'));
+  await resetFirstProductSizes(db);
   const editorHash = await hashPassword(E2E_EDITOR.password);
   await db
     .insert(users)
@@ -50,9 +55,33 @@ export async function prepareData() {
     })
     .onConflictDoUpdate({ target: users.username, set: { passwordHash: editorHash, closedAt: null } });
   await pool.end();
-  // Start every run with no login lockouts and no upload limits.
-  const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:16379');
-  const keys = [...(await redis.keys('login-fail:*')), ...(await redis.keys('upload-rate:*'))];
-  if (keys.length) await redis.del(...keys);
-  redis.disconnect();
+  // Start every run with no login lockouts and no upload limits (Redis database 1 locally).
+  await withE2eRedis(async (r) => {
+    await deleteMatching(r, 'login-fail:*');
+    await deleteMatching(r, 'upload-rate:*');
+  });
+}
+
+/**
+ * NL-0001's sizes back to the seed (DEMO[0] in @newlook/db/demo): open unless the seed sold it out.
+ * The admin size specs close a colour's sizes and reopen only what they closed; a cut-off or
+ * repeated run once left beige 42 sold out and broke site-product.spec.ts. Only newlook_e2e
+ * (refused above otherwise); nothing is deleted.
+ */
+async function resetFirstProductSizes(db: ReturnType<typeof createDb>['db']) {
+  const [p] = await db.select({ id: products.id }).from(products).where(eq(products.code, 'NL-0001'));
+  if (!p) return;
+  for (const v of DEMO[0]!.variants) {
+    const [row] = await db
+      .select({ id: variants.id })
+      .from(variants)
+      .where(and(eq(variants.productId, p.id), eq(variants.colorNameAr, v.nameAr)));
+    if (!row) continue;
+    for (const size of v.sizes) {
+      await db
+        .update(variantSizes)
+        .set({ available: !(v.soldOut ?? []).includes(size) })
+        .where(and(eq(variantSizes.variantId, row.id), eq(variantSizes.size, size)));
+    }
+  }
 }

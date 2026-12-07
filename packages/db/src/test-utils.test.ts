@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { expect, test } from 'vitest';
-import { closablePool, createTestDb } from './test-utils';
+import { closablePool, createTestDb, testS3Env } from './test-utils';
 
 const baseUrl = process.env.TEST_DATABASE_URL ?? 'postgresql://newlook:newlook@localhost:15432/newlook_test';
 
@@ -26,4 +26,13 @@ test('a test database closes and is dropped after several connections were used'
   const t = await createTestDb(baseUrl);
   await Promise.all(Array.from({ length: 8 }, () => t.db.execute('select pg_sleep(0.01)')));
   await t.close();
+});
+
+test("the tests get their own buckets, never the shop's", () => {
+  expect(testS3Env({ S3_ENDPOINT: 'http://localhost:8333/' })).toEqual({
+    S3_BUCKET_ORIGINALS: 'newlook-test-originals',
+    S3_BUCKET_PUBLIC: 'newlook-test-public',
+    S3_PUBLIC_URL: 'http://localhost:8333/newlook-test-public',
+  });
+  expect(testS3Env({}).S3_PUBLIC_URL).toBe('http://localhost:8333/newlook-test-public');
 });
