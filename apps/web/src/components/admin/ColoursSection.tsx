@@ -153,20 +153,23 @@ function ColourCard({
    */
   const [photoPending, startPhoto] = useTransition();
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const photoAction = (key: string, call: () => Promise<EditResult>, saved: boolean) => {
+  const photoAction = (key: string, call: () => Promise<EditResult>, saved: boolean, always = false) => {
     setBusyKey(key);
     startPhoto(async () => {
-      if (!(await answer(call))) return;
-      if (saved) toast(copy.toast.saved);
+      const ok = await answer(call);
+      if (!ok && !always) return;
+      if (ok && saved) toast(copy.toast.saved);
       startTransition(() => router.refresh());
     });
   };
 
   /**
    * "جرّب تاني" on a photo whose styling failed, and "جرّب المعالجة تاني" on a kept original: it
-   * shows "بتتنضّف…" once the answer is in (retryStyle also lets go of the kept original).
+   * shows "بتتنضّف…" once the answer is in (retryStyle also lets go of the kept original). With the
+   * worker or the queue down the photo is FAILED again at once (decision 2026-12-07): the screen is
+   * read again on that answer too, so it shows the photo as stored, with its "جرّب تاني".
    */
-  const restyle = (key: string) => photoAction(key, () => restyleAction(key), false);
+  const restyle = (key: string) => photoAction(key, () => restyleAction(key), false, true);
 
   /** "استخدم الأصلية" on a cleaned photo: the site shows its clean copy, as from StateBadImage. */
   const keepOriginal = (key: string) => photoAction(key, () => keepOriginalAction(key), true);

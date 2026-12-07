@@ -1,5 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
-import { E2E_AI_PORT, E2E_AI_TOKEN, E2E_AI_URL, E2E_INTERNAL_TOKEN, E2E_QUEUE_PREFIX } from './e2e/ai-env';
+import {
+  E2E_AI_PORT,
+  E2E_AI_TOKEN,
+  E2E_AI_URL,
+  E2E_INTERNAL_TOKEN,
+  E2E_NO_WORKER_PREFIX,
+  E2E_QUEUE_PREFIX,
+} from './e2e/ai-env';
 import { currentBuildState } from './e2e/build-freshness';
 import { applyE2eEnv, E2E_PORT, e2eOrigin } from './e2e/e2e-env';
 import { isCi, refuseMainDataForE2e } from '@newlook/db/guard';
@@ -61,7 +68,7 @@ export default defineConfig({
       name: 'admin',
       use: { ...devices['Pixel 7'] },
       testMatch: /admin-/,
-      testIgnore: /admin-(add|edit|numbers|photo-order|ai-jobs|translate|photos-ai)/,
+      testIgnore: /admin-(add|edit|numbers|photo-order|ai-jobs|translate|photos-ai|ai-down)/,
       dependencies: ['mobile', 'desktop'],
     },
     // Adding and editing products, after the other admin specs: each publish renders pages and
@@ -71,8 +78,9 @@ export default defineConfig({
       name: 'admin-publish',
       use: { ...devices['Pixel 7'] },
       // The numbers count every walk-in, so they run apart from the walk-in button's spec.
-      // The AI specs (P6) publish too, and wait on the worker.
-      testMatch: /admin-(add|edit|numbers|ai-jobs|translate)/,
+      // The AI specs (P6) publish too, and wait on the worker. admin-ai-down runs on the second
+      // server, where no worker serves its queue (E2E_NO_WORKER_PREFIX).
+      testMatch: /admin-(add|edit|numbers|ai-jobs|translate|ai-down)/,
       dependencies: ['admin'],
     },
     // The publish specs upload as the owner too: the photo specs below start with a fresh upload
@@ -112,7 +120,14 @@ export default defineConfig({
     {
       command: `pnpm start --hostname localhost --port ${PUBLIC_PORT}`,
       url: `http://localhost:${PUBLIC_PORT}/admin/login`,
-      env: { SITE_URL: e2eOrigin(PUBLIC_PORT), SITE_PUBLIC: 'true', ALLOW_LOCAL_URLS: 'true', ...AI_ENV },
+      // A queue no worker serves: its AI buttons meet a worker that is down (admin-ai-down.spec.ts).
+      env: {
+        SITE_URL: e2eOrigin(PUBLIC_PORT),
+        SITE_PUBLIC: 'true',
+        ALLOW_LOCAL_URLS: 'true',
+        ...AI_ENV,
+        AI_QUEUE_PREFIX: E2E_NO_WORKER_PREFIX,
+      },
       reuseExistingServer: false,
       timeout: 120_000,
     },

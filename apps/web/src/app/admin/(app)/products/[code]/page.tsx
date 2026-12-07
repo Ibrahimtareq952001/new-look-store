@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getAdminProduct, listProductTypes, listSizeSystems } from '@newlook/db/admin';
+import { isWorkerAlive } from '@/lib/admin/ai';
 import { requireUser } from '@/lib/auth/current';
 import { getDb } from '@/lib/server/clients';
 import { copy } from '@/lib/admin/copy';
@@ -14,7 +15,9 @@ export default async function EditProductPage({ params }: PageProps<'/admin/prod
   await requireUser(); // every admin page checks the session itself (see the layout)
   const { code } = await params;
   const db = getDb();
-  const product = await getAdminProduct(db, decodeURIComponent(code));
+  // A photo still cleaning shows FAILED at once when the worker is down (decision 2026-12-07); the
+  // heartbeat is read only while one is.
+  const product = await getAdminProduct(db, decodeURIComponent(code), isWorkerAlive);
   if (!product) notFound();
   const [types, systems] = await Promise.all([listProductTypes(db), listSizeSystems(db)]);
   const { variants, ...rest } = product;

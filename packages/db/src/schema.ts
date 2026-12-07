@@ -157,8 +157,13 @@ export const productImages = pgTable(
      * (`rejected/{id}.webp`), shown beside the original on StateBadImage. Never on the site (Task 9b).
      */
     rejectedKey: text('rejected_key'),
-    /** When styling went PENDING; null otherwise. A photo PENDING for over 10 minutes is marked FAILED. */
+    /**
+     * When styling went PENDING (queued); null otherwise. A waiting photo fails only when the queue has
+     * not moved for 10 minutes since max(this, ai_queue_state.moved_at) (decision 2026-12-07).
+     */
     stylePendingAt: timestamp('style_pending_at', { withTimezone: true }),
+    /** When the worker began styling it (right before the AI call); null while it waits. Fails 3 min after. */
+    styleStartedAt: timestamp('style_started_at', { withTimezone: true }),
     /**
      * The upload this photo came from, so a late style result finds it. No foreign key: a save
      * deletes the uploads row in the same transaction that inserts the image.
@@ -196,6 +201,8 @@ export const uploads = pgTable(
     rejectedKey: text('rejected_key'),
     /** When styling went PENDING; null otherwise (see product_images). */
     stylePendingAt: timestamp('style_pending_at', { withTimezone: true }),
+    /** When the worker began styling it; null while it waits (see product_images). */
+    styleStartedAt: timestamp('style_started_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -292,9 +299,22 @@ export const aiJobs = pgTable('ai_jobs', {
   result: jsonb('result'),
   error: text('error'),
   attempts: integer('attempts').notNull().default(0),
+  /** When the worker started its last attempt (startJob); its running limit counts from here (2026-12-07). */
+  startedAt: timestamp('started_at', { withTimezone: true }),
   createdBy: uuid('created_by'),
   createdAt: createdAt(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Single row (id = 1): when the worker last finished any AI item, DONE or FAILED, of any kind. A
+ * waiting item fails only when the queue has not moved for 10 minutes (decision 2026-12-07, choice أ).
+ * In Postgres, not Redis: the worker's sweep and the web's reads judge in the same place as the
+ * items themselves, and a Redis restart does not forget it.
+ */
+export const aiQueueState = pgTable('ai_queue_state', {
+  id: integer('id').primaryKey().default(1),
+  movedAt: timestamp('moved_at', { withTimezone: true }).notNull(),
 });
 
 export const auditLogs = pgTable('audit_logs', {

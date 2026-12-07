@@ -1,10 +1,17 @@
 /** What the worker does for each kind of job. A job's own state lives in Postgres; the queue only wakes us. */
 import { randomUUID } from 'node:crypto';
 import { GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
-import type { AiQueueData, StyleTarget } from '@newlook/core/ai';
+import { AI_RUNNING_LIMIT_MS, type AiQueueData, type StyleTarget } from '@newlook/core/ai';
 import { OCCASIONS } from '@newlook/core/catalog';
 import { aiJobs, productImages, productTypes, uploads, type Db } from '@newlook/db';
-import { failJob, finishJob, setStyleResult, startJob } from '@newlook/db/ai';
+import {
+  clearStyleStarted,
+  failJob,
+  finishJob,
+  markStyleStarted,
+  setStyleResult,
+  startJob,
+} from '@newlook/db/ai';
 import { and, eq, isNull } from 'drizzle-orm';
 import { AiError, type AiClient, type AiFailure } from './ai-client';
 import { styleImage } from './style';
@@ -19,10 +26,11 @@ export type Deps = {
   siteUrl: string;
   internalToken: string;
   log?: (message: string) => void;
+  /** The clock for start times, running limits and the queue's moves; a test fakes it. */
+  now?: () => Date;
 };
 
-/** A suggestion or translation must be done this long after the phone asked for it. */
-export const JOB_BUDGET_S = 150;
+const nowOf = (deps: Deps) => (deps.now ?? (() => new Date()))();
 
 const log = (deps: Deps, message: string) => (deps.log ?? ((m) => console.error(m)))(message);
 
@@ -32,7 +40,8 @@ async function readPublic(deps: Deps, key: string): Promise<Buffer> {
 }
 
 /**
- * Runs one SUGGEST or TRANSLATE job: start it, check the budget, call the AI, finish or fail it.
+ * Runs one SUGGEST or TRANSLATE job: start it, call the AI within its running limit (60 s for a
+ * translation, 150 s for suggestions, from this start; decision 2026-12-07), finish or fail it.
  * A second delivery of a finished job does nothing. The AI failing never throws.
  */
 async function runAiJob<K extends 'SUGGEST' | 'TRANSLATE'>(
@@ -43,10 +52,10 @@ async function runAiJob<K extends 'SUGGEST' | 'TRANSLATE'>(
 ): Promise<void> {
   const [row] = await deps.db.select().from(aiJobs).where(eq(aiJobs.id, jobId));
   if (!row || row.subject.kind !== kind) return;
-  if (!(await startJob(deps.db, jobId))) return; // already DONE or FAILED
+  const startedAt = nowOf(deps);
+  if (!(await startJob(deps.db, jobId, startedAt))) return; // already DONE or FAILED
 
-  const budgetS = () => JOB_BUDGET_S - (Date.now() - row.createdAt.getTime()) / 1000;
-  if (budgetS() <= 0) return failJob(deps.db, jobId, 'timeout');
+  const budgetS = () => (AI_RUNNING_LIMIT_MS[kind] - (nowOf(deps).getTime() - startedAt.getTime())) / 1000;
   try {
     const result = await call(row.subject as Extract<AiJobSubjectOf, { kind: K }>, budgetS);
     await finishJob(deps.db, jobId, result);
@@ -148,15 +157,24 @@ const rejectedKeyOf = (target: StyleTarget) =>
   `rejected/${'uploadId' in target ? target.uploadId : target.imageId}.webp`;
 
 /**
- * Styles one photo. An AI failure throws, so the queue retries (STYLE has 2 attempts);
- * a result the colour check or the mask rejects is a result, written as FAILED or COLOR_CHANGED.
- * A COLOR_CHANGED card is stored privately (never in the public bucket) for StateBadImage.
+ * Styles one photo. Right before the AI call the photo is marked started: its 3 minutes count from
+ * there (decision 2026-12-07). An AI failure throws, so the queue retries (STYLE has 2 attempts),
+ * and the photo is waiting again until that attempt starts. A result the colour check or the mask
+ * rejects is a result, written as FAILED or COLOR_CHANGED. A COLOR_CHANGED card is stored privately
+ * (never in the public bucket) for StateBadImage.
  */
 export async function handleStyle(deps: Deps, target: StyleTarget): Promise<void> {
   const key = await sourceKey(deps.db, target);
   if (!key) return; // gone or no longer PENDING: no AI call, no put, no result, nothing to retry
   const clean = await readPublic(deps, key);
-  const r = await styleImage(deps, clean);
+  await markStyleStarted(deps.db, target, nowOf(deps));
+  let r: Awaited<ReturnType<typeof styleImage>>;
+  try {
+    r = await styleImage(deps, clean);
+  } catch (e) {
+    await clearStyleStarted(deps.db, target).catch(() => undefined); // the retry's own start counts
+    throw e;
+  }
 
   let styledKey: string | undefined;
   let rejectedKey: string | undefined;

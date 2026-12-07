@@ -126,18 +126,73 @@ export function imageKeyOf(i: {
   return i.styleStatus === 'READY' && !i.useOriginal ? i.styledKey : i.processedKey;
 }
 
-/** A photo PENDING for longer than this counts as FAILED (decision 2026-12-06, NLK-94). */
-export const STYLE_PENDING_LIMIT_MS = 10 * 60_000;
+/**
+ * How long the worker may work on one item, counted from the moment it starts it, never from its
+ * queueing (decision 2026-12-07). Provisional until Task 5's measurements.
+ */
+export const AI_RUNNING_LIMIT_MS = { TRANSLATE: 60_000, SUGGEST: 150_000, STYLE: 180_000 } as const;
 
-/** The status to show: PENDING past the limit (or with no start time) is FAILED, so a dead worker cannot leave a photo "cleaning" forever. */
-export function effectiveStyleStatus(
-  s: { styleStatus: StyleStatus; stylePendingAt: Date | null },
+/**
+ * An item still waiting fails only when the queue has not moved for this long: "moved" is the
+ * worker finishing any item, DONE or FAILED, of any kind (decision 2026-12-07, choice أ). It replaces
+ * NLK-94's 10 minutes from PENDING, so a photo behind a slow but working queue never fails.
+ */
+export const AI_QUEUE_STALL_MS = 10 * 60_000;
+
+/** The worker refreshes its heartbeat this often while it runs... */
+export const WORKER_BEAT_MS = 30_000;
+/** ...and a heartbeat older than this is a worker that is down (the compose healthcheck's 90 s). */
+export const WORKER_ALIVE_TTL_MS = 90_000;
+/** How long the phone waits past a running limit, for the poll that brings the server's answer. */
+export const AI_CLIENT_GRACE_MS = 5_000;
+
+/** The Redis key the worker keeps while it runs, named from the queue prefix (AI_QUEUE_PREFIX; BullMQ's `bull` when unset). */
+export function workerAliveKey(prefix: string | undefined): string {
+  return `${prefix || 'bull'}:worker-alive`;
+}
+
+/** What the reader knows of the queue: whether the worker's heartbeat is there, and when the queue last moved. */
+export type AiQueueView = { alive: boolean; movedAt: Date | null };
+
+/** Why an item the worker has not finished counts as failed. */
+export type AiItemFailure = 'unavailable' | 'stalled' | 'timeout';
+
+/**
+ * The one rule for an item the worker has not finished (a QUEUED or RUNNING job, a PENDING photo),
+ * used by the worker's sweep, the web's reads and the jobs route alike (decision 2026-12-07):
+ * no heartbeat → `unavailable` at once; started → `timeout` past its running limit; waiting →
+ * `stalled` once `max(its queueing, the queue's last move)` is over 10 minutes ago. Null: still fine.
+ * An item with no queueing time can't be judged, and fails (NLK-94's "PENDING with no start time").
+ */
+export function aiItemFailure(
+  item: { kind: AiQueueData['kind']; queuedAt: Date | null; startedAt: Date | null },
+  queue: AiQueueView,
   now: Date,
+): AiItemFailure | null {
+  if (!queue.alive) return 'unavailable';
+  const t = now.getTime();
+  if (item.startedAt) return t - item.startedAt.getTime() > AI_RUNNING_LIMIT_MS[item.kind] ? 'timeout' : null;
+  if (!item.queuedAt) return 'stalled';
+  const since = Math.max(item.queuedAt.getTime(), queue.movedAt?.getTime() ?? 0);
+  return t - since > AI_QUEUE_STALL_MS ? 'stalled' : null;
+}
+
+/**
+ * The status to show: a PENDING the rule above fails is FAILED, so a dead or stuck worker cannot
+ * leave a photo "cleaning" forever, and a photo waiting behind a working queue stays PENDING.
+ */
+export function effectiveStyleStatus(
+  s: { styleStatus: StyleStatus; stylePendingAt: Date | null; styleStartedAt: Date | null },
+  now: Date,
+  queue: AiQueueView,
 ): StyleStatus {
   if (s.styleStatus !== 'PENDING') return s.styleStatus;
-  if (!s.stylePendingAt || now.getTime() - s.stylePendingAt.getTime() > STYLE_PENDING_LIMIT_MS)
-    return 'FAILED';
-  return s.styleStatus;
+  const failed = aiItemFailure(
+    { kind: 'STYLE', queuedAt: s.stylePendingAt, startedAt: s.styleStartedAt },
+    queue,
+    now,
+  );
+  return failed ? 'FAILED' : 'PENDING';
 }
 
 /** The BullMQ queue the web app fills and the worker drains. Lives here so `apps/web` can enqueue without importing the worker. */
@@ -159,7 +214,9 @@ export type AiJobOptions = {
 };
 
 /**
- * Suggestions first, then translations, then photo styling. Styling retries once after 30 s.
+ * Suggestions first, then translations, then photo styling: the person waits at the screen for the
+ * first two, styling runs in the background (decision 2026-12-07; lower runs sooner, and a STYLE job
+ * already running is not interrupted). Styling retries once after 30 s.
  * Job ids have no colon (BullMQ rejects it), and a job with the same id that still exists
  * is ignored, so a double enqueue runs once. Finished jobs are removed, so the id is free
  * again; the database row (ai_jobs, photo style_status) is the record.

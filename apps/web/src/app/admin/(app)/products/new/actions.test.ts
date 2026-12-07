@@ -21,9 +21,9 @@ const me = { id: 'user-1', role: 'EDITOR' as const };
 beforeEach(() => {
   h.user = me;
   h.startSuggestions.mockReset();
-  h.startSuggestions.mockResolvedValue({ jobId: 'job-1' });
+  h.startSuggestions.mockResolvedValue({ jobId: 'job-1', queued: true });
   h.startTranslation.mockReset();
-  h.startTranslation.mockResolvedValue({ jobId: 'job-2' });
+  h.startTranslation.mockResolvedValue({ jobId: 'job-2', queued: true });
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
@@ -57,6 +57,11 @@ test('uploads that are not theirs (null), or a database error, answer error', as
   expect(await (await action())([ID])).toEqual({ ok: false, reason: 'error' });
 });
 
+test('with the worker or the queue down, the answer itself is the failure: no job to poll (2026-12-07)', async () => {
+  h.startSuggestions.mockResolvedValueOnce({ jobId: 'job-1', queued: false });
+  expect(await (await action())([ID])).toEqual({ ok: false, reason: 'unavailable' });
+});
+
 describe('startTranslationAction', () => {
   const translate = async () => (await import('./actions')).startTranslationAction;
   const source = { productId: ID };
@@ -70,6 +75,11 @@ describe('startTranslationAction', () => {
   test('a job for the person, from the source as sent (startTranslation checks it)', async () => {
     expect(await (await translate())(source)).toEqual({ ok: true, jobId: 'job-2' });
     expect(h.startTranslation).toHaveBeenCalledExactlyOnceWith('db', me.id, source);
+  });
+
+  test('with the worker or the queue down, the answer itself is the failure (2026-12-07)', async () => {
+    h.startTranslation.mockResolvedValueOnce({ jobId: 'job-2', queued: false });
+    expect(await (await translate())(source)).toEqual({ ok: false, reason: 'unavailable' });
   });
 
   test('a source startTranslation refuses, or a database error, is an error', async () => {

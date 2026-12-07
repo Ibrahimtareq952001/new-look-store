@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
-import type { AiTranslation } from '@newlook/core/ai';
+import { AI_RUNNING_LIMIT_MS, type AiTranslation } from '@newlook/core/ai';
 import { startTranslationAction } from '@/app/admin/(app)/products/new/actions';
 import { asTranslation, type TranslateMode, type TranslationSource } from '@/lib/admin/translation';
 import { useAiJob } from './useAiJob';
@@ -15,7 +15,12 @@ import { useAiJob } from './useAiJob';
 export function useTranslation(onTranslation: (t: AiTranslation, mode: TranslateMode) => void) {
   const mode = useRef<TranslateMode>('again');
   const [lastMode, setLastMode] = useState<TranslateMode>('again');
-  const job = useAiJob(startTranslationAction, asTranslation, (t) => onTranslation(t, mode.current));
+  const job = useAiJob(
+    startTranslationAction,
+    asTranslation,
+    (t) => onTranslation(t, mode.current),
+    AI_RUNNING_LIMIT_MS.TRANSLATE,
+  );
   const { status, start } = job;
   const translate = useCallback(
     (source: TranslationSource, m: TranslateMode) => {

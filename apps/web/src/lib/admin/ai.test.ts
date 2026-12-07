@@ -4,17 +4,22 @@ import { Queue } from 'bullmq';
 import { eq, sql } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { NUMBERS, validateProductForm } from '@newlook/core';
-import { AI_QUEUE, type AiQueueData } from '@newlook/core/ai';
+import { AI_QUEUE, workerAliveKey, type AiQueueData } from '@newlook/core/ai';
 import { aiJobs, auditLogs, productImages, uploads, users } from '@newlook/db';
 import { addVariant, createProduct, getAdminProduct } from '@newlook/db/admin';
 import { getJob, setStyleResult } from '@newlook/db/ai';
 import { seed } from '@newlook/db/seed';
 import { createTestDb, type TestDb } from '@newlook/db/test-utils';
-import { createEnqueue, queueStyling, restyle, startSuggestions, startTranslation } from './ai';
+import { createEnqueue, queueStyling, restyle, startSuggestions, startTranslation, workerAlive } from './ai';
 
 vi.mock('server-only', () => ({}));
 
-const REDIS_URL = process.env.REDIS_URL ?? 'redis://localhost:16379';
+/** REDIS_URL's server, database 1 (the e2e's): the tests write keys, never in the shop's database 0. */
+const REDIS_URL = (() => {
+  const url = new URL(process.env.REDIS_URL ?? 'redis://localhost:16379');
+  url.pathname = '/1';
+  return url.toString();
+})();
 /** The same options as the app's shared connection (lib/server/clients.ts). */
 const redisAt = (url: string) => new Redis(url, { maxRetriesPerRequest: 2 });
 
@@ -82,6 +87,7 @@ describe('enqueue', () => {
   it('adds the job with the shared options, once per id, under its own prefix', async () => {
     const prefix = `test-${randomUUID().slice(0, 8)}`;
     const conn = redisAt(REDIS_URL);
+    await conn.set(workerAliveKey(prefix), 'x', 'PX', 60_000); // a worker is running
     const q = createEnqueue(conn, { prefix });
     const uploadId = randomUUID();
     const data: AiQueueData = { kind: 'STYLE', target: { uploadId } };
@@ -97,7 +103,96 @@ describe('enqueue', () => {
     await look.obliterate({ force: true });
     await look.close();
     await q.close();
+    await conn.del(workerAliveKey(prefix));
     conn.disconnect();
+  });
+
+  it('with no worker heartbeat, answers false at once and queues nothing (decision 2026-12-07)', async () => {
+    const prefix = `test-${randomUUID().slice(0, 8)}`;
+    const conn = redisAt(REDIS_URL);
+    const q = createEnqueue(conn, { prefix });
+    const started = Date.now();
+    expect(await q.enqueue({ kind: 'TRANSLATE', jobId: randomUUID() })).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    const look = new Queue(AI_QUEUE, { connection: conn, prefix });
+    expect(await look.getJobCounts('prioritized', 'waiting')).toEqual({ prioritized: 0, waiting: 0 });
+    await look.obliterate({ force: true });
+    await look.close();
+    await q.close();
+    conn.disconnect();
+  });
+});
+
+describe('workerAlive: the heartbeat the worker keeps in Redis (decision 2026-12-07)', () => {
+  it('true while `<prefix>:worker-alive` is there, false once it is gone', async () => {
+    const prefix = `test-${randomUUID().slice(0, 8)}`;
+    const conn = redisAt(REDIS_URL);
+    expect(await workerAlive(conn, prefix)).toBe(false);
+    await conn.set(workerAliveKey(prefix), 'x', 'PX', 60_000);
+    expect(await workerAlive(conn, prefix)).toBe(true);
+    expect(await workerAlive(conn, `${prefix}-other`)).toBe(false); // a prefix no worker serves
+    await conn.del(workerAliveKey(prefix));
+    expect(await workerAlive(conn, prefix)).toBe(false);
+    conn.disconnect();
+  });
+
+  it('a Redis that is unreachable, or never answers, counts as down within the bound', async () => {
+    const down = redisAt('redis://127.0.0.1:1');
+    let started = Date.now();
+    expect(await workerAlive(down, 'x')).toBe(false);
+    expect(Date.now() - started).toBeLessThan(3_000);
+    down.disconnect();
+
+    const sockets: Socket[] = [];
+    const mute: Server = createServer((sk) => void sockets.push(sk));
+    await new Promise<void>((r) => mute.listen(0, '127.0.0.1', r));
+    const stuck = redisAt(`redis://127.0.0.1:${(mute.address() as { port: number }).port}`);
+    started = Date.now();
+    expect(await workerAlive(stuck, 'x', 300)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    stuck.disconnect();
+    for (const sk of sockets) sk.destroy();
+    await new Promise((r) => mute.close(r));
+  });
+});
+
+describe('with no worker heartbeat, every AI button fails at once (decision 2026-12-07)', () => {
+  // A real enqueue on a prefix no worker serves: the path the admin takes when the worker is down.
+  let conn: Redis;
+  let q: ReturnType<typeof createEnqueue>;
+  beforeAll(() => {
+    conn = redisAt(REDIS_URL);
+    q = createEnqueue(conn, { prefix: `test-${randomUUID().slice(0, 8)}` });
+  });
+  afterAll(async () => {
+    await q.close();
+    conn.disconnect();
+  });
+
+  it('"ترجم تاني من العربي": the job is FAILED unavailable on the start\'s own answer', async () => {
+    const draft = { nameAr: 'قميص', descriptionAr: '', materialAr: '', colorNamesAr: [] };
+    const started = Date.now();
+    const r = await startTranslation(t.db, me, { draft }, q.enqueue);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(r).toMatchObject({ queued: false });
+    expect(await getJob(t.db, r!.jobId)).toMatchObject({ status: 'FAILED', error: 'unavailable' });
+  });
+
+  it('suggestions: the same', async () => {
+    const u = await anUpload();
+    const r = await startSuggestions(t.db, me, [u.id], q.enqueue);
+    expect(r).toMatchObject({ queued: false });
+    expect(await getJob(t.db, r!.jobId)).toMatchObject({ status: 'FAILED', error: 'unavailable' });
+  });
+
+  it('"جرّب المعالجة تاني": the photo is FAILED again, with its "جرّب تاني"', async () => {
+    const { actor, code, imageId } = await aPhoto({ styleStatus: 'COLOR_CHANGED', colorDelta: 12 });
+    expect(await restyle(t.db, actor, imageId, q.enqueue)).toEqual({ code, queued: false });
+    const [row] = await t.db
+      .select({ s: productImages.styleStatus })
+      .from(productImages)
+      .where(eq(productImages.id, imageId));
+    expect(row!.s).toBe('FAILED');
   });
 });
 
@@ -143,7 +238,7 @@ describe('startSuggestions', () => {
     const [a, b, c, d] = [await anUpload(), await anUpload(), await anUpload(), await anUpload()];
     const add = vi.fn(async () => true);
     const r = await startSuggestions(t.db, me, [c!.id, a!.id, d!.id, b!.id], add);
-    expect(r).not.toBeNull();
+    expect(r).toMatchObject({ queued: true });
     const [row] = await t.db.select().from(aiJobs).where(eq(aiJobs.id, r!.jobId));
     expect(row).toMatchObject({
       kind: 'SUGGEST',
@@ -170,7 +265,7 @@ describe('startSuggestions', () => {
   it('when the queue is down the job fails as unavailable at once, and its id is still returned', async () => {
     const u = await anUpload();
     const r = await startSuggestions(t.db, me, [u.id], async () => false);
-    expect(r).not.toBeNull();
+    expect(r).toMatchObject({ queued: false }); // the start's answer carries the failure
     expect(await getJob(t.db, r!.jobId)).toMatchObject({ status: 'FAILED', error: 'unavailable' });
   });
 });
@@ -331,6 +426,7 @@ describe('startTranslation ("ترجم تاني من العربي", "ترجم ا�
   it('when the queue is down the job fails as unavailable at once, and its id is still returned', async () => {
     const draft = { nameAr: 'قميص', descriptionAr: '', materialAr: '', colorNamesAr: [] };
     const r = await startTranslation(t.db, me, { draft }, async () => false);
+    expect(r).toMatchObject({ queued: false }); // the start's answer carries the failure
     expect(await getJob(t.db, r!.jobId)).toMatchObject({ status: 'FAILED', error: 'unavailable' });
   });
 

@@ -3,16 +3,20 @@
  * result is written by the worker, possibly after the photo was already published.
  */
 import {
+  aiItemFailure,
   effectiveStyleStatus,
-  STYLE_PENDING_LIMIT_MS,
   type AiJobKind,
   type AiJobSubject,
   type StyleStatus,
+  type StyleTarget,
 } from '@newlook/core';
-import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from './client';
 import { isListedCode } from './catalog';
-import { aiJobs, auditLogs, productImages, products, uploads, variants } from './schema';
+import { aiJobs, aiQueueState, auditLogs, productImages, products, uploads, variants } from './schema';
+
+/** What a reader knows that the database does not: whether the worker's heartbeat is there (Redis). */
+export type WorkerView = { alive: boolean };
 
 export async function createJob<K extends AiJobKind>(
   db: Db,
@@ -27,11 +31,14 @@ export async function createJob<K extends AiJobKind>(
   return { id: row!.id };
 }
 
-/** QUEUED or RUNNING becomes RUNNING (a retry counts as another attempt); false once DONE or FAILED. */
-export async function startJob(db: Db, id: string): Promise<boolean> {
+/**
+ * QUEUED or RUNNING becomes RUNNING (a retry counts as another attempt), started at `now`: its
+ * running limit counts from here (decision 2026-12-07). False once DONE or FAILED.
+ */
+export async function startJob(db: Db, id: string, now: Date = new Date()): Promise<boolean> {
   const rows = await db
     .update(aiJobs)
-    .set({ status: 'RUNNING', attempts: sql`${aiJobs.attempts} + 1`, updatedAt: new Date() })
+    .set({ status: 'RUNNING', attempts: sql`${aiJobs.attempts} + 1`, startedAt: now, updatedAt: new Date() })
     .where(and(eq(aiJobs.id, id), inArray(aiJobs.status, ['QUEUED', 'RUNNING'])))
     .returning({ id: aiJobs.id });
   return rows.length === 1;
@@ -45,24 +52,35 @@ export async function finishJob(db: Db, id: string, result: unknown): Promise<vo
     .where(and(eq(aiJobs.id, id), eq(aiJobs.status, 'RUNNING')));
 }
 
-/** A job can fail before a worker starts it, so QUEUED fails too. */
-export async function failJob(db: Db, id: string, error: string): Promise<void> {
+/**
+ * A job can fail before a worker starts it, so QUEUED fails too. `onlyIf`: only from that status, so
+ * a fail decided on a QUEUED job does not land on one the worker started in the meantime.
+ */
+export async function failJob(
+  db: Db,
+  id: string,
+  error: string,
+  opts: { onlyIf?: 'QUEUED' | 'RUNNING' } = {},
+): Promise<void> {
   await db
     .update(aiJobs)
     .set({ status: 'FAILED', error, updatedAt: new Date() })
-    .where(and(eq(aiJobs.id, id), inArray(aiJobs.status, ['QUEUED', 'RUNNING'])));
+    .where(
+      and(eq(aiJobs.id, id), inArray(aiJobs.status, opts.onlyIf ? [opts.onlyIf] : ['QUEUED', 'RUNNING'])),
+    );
 }
 
-export async function getJob(
-  db: Db,
-  id: string,
-): Promise<{
+export type AiJobRow = {
   kind: AiJobKind;
   status: 'QUEUED' | 'RUNNING' | 'DONE' | 'FAILED';
   result: unknown;
   error: string | null;
   createdBy: string | null;
-} | null> {
+  createdAt: Date;
+  startedAt: Date | null;
+};
+
+export async function getJob(db: Db, id: string): Promise<AiJobRow | null> {
   const [row] = await db
     .select({
       kind: aiJobs.kind,
@@ -70,10 +88,97 @@ export async function getJob(
       result: aiJobs.result,
       error: aiJobs.error,
       createdBy: aiJobs.createdBy,
+      createdAt: aiJobs.createdAt,
+      startedAt: aiJobs.startedAt,
     })
     .from(aiJobs)
     .where(eq(aiJobs.id, id));
   return row ?? null;
+}
+
+/** The worker finished an item (DONE or FAILED, any kind) at `at`: the queue moved. It only moves forward. */
+export async function markQueueMoved(db: Db, at: Date): Promise<void> {
+  await db
+    .insert(aiQueueState)
+    .values({ id: 1, movedAt: at })
+    .onConflictDoUpdate({
+      target: aiQueueState.id,
+      set: { movedAt: sql`greatest(${aiQueueState.movedAt}, excluded.moved_at)` },
+    });
+}
+
+/** When the worker last finished an item; null when it never has. */
+export async function queueMovedAt(db: Db): Promise<Date | null> {
+  const [row] = await db
+    .select({ at: aiQueueState.movedAt })
+    .from(aiQueueState)
+    .where(eq(aiQueueState.id, 1));
+  return row?.at ?? null;
+}
+
+const jobFailure = (
+  job: Pick<AiJobRow, 'kind' | 'createdAt' | 'startedAt'>,
+  view: WorkerView,
+  movedAt: Date | null,
+  now: Date,
+) =>
+  aiItemFailure(
+    { kind: job.kind, queuedAt: job.createdAt, startedAt: job.startedAt },
+    { alive: view.alive, movedAt },
+    now,
+  );
+
+/**
+ * The jobs route's read (decision 2026-12-07): a QUEUED or RUNNING job that the one rule fails
+ * (aiItemFailure: no heartbeat, past its running limit, or a queue stalled for 10 minutes) is
+ * failed in the database first, and answered as stored. `runningMs`: how long a RUNNING job has run,
+ * so the phone waits only for the rest of its limit; null otherwise.
+ */
+export async function checkJob(
+  db: Db,
+  id: string,
+  view: WorkerView,
+  now: Date,
+): Promise<(AiJobRow & { runningMs: number | null }) | null> {
+  let job = await getJob(db, id);
+  if (!job) return null;
+  if (job.status === 'QUEUED' || job.status === 'RUNNING') {
+    const failure = jobFailure(job, view, await queueMovedAt(db), now);
+    if (failure) {
+      await failJob(db, id, failure, { onlyIf: job.status });
+      job = (await getJob(db, id))!;
+    }
+  }
+  const runningMs =
+    job.status === 'RUNNING' && job.startedAt ? Math.max(0, now.getTime() - job.startedAt.getTime()) : null;
+  return { ...job, runningMs };
+}
+
+/**
+ * The worker's sweep for jobs (expiry.ts): every QUEUED or RUNNING job the same rule fails, failed
+ * from the status it was judged in, so a job nobody is polling any more does not wait forever.
+ * The worker is running, so its heartbeat counts as there. Returns how many it failed.
+ */
+export async function expireStaleJobs(db: Db, now: Date): Promise<number> {
+  const movedAt = await queueMovedAt(db);
+  const open = await db
+    .select({
+      id: aiJobs.id,
+      kind: aiJobs.kind,
+      status: aiJobs.status,
+      createdAt: aiJobs.createdAt,
+      startedAt: aiJobs.startedAt,
+    })
+    .from(aiJobs)
+    .where(inArray(aiJobs.status, ['QUEUED', 'RUNNING']));
+  let n = 0;
+  for (const job of open) {
+    const failure = jobFailure(job, { alive: true }, movedAt, now);
+    if (!failure) continue;
+    await failJob(db, job.id, failure, { onlyIf: job.status as 'QUEUED' | 'RUNNING' });
+    n++;
+  }
+  return n;
 }
 
 /**
@@ -99,8 +204,10 @@ export async function setStyleResult(
     styledKey: r.styledKey ?? null,
     rejectedKey: r.rejectedKey ?? null,
     colorDelta: r.colorDelta ?? null,
-    // PENDING starts the clock; any other status (a result, or a reset to NONE) stops it.
+    // PENDING starts the clock; any other status (a result, or a reset to NONE) stops it. Either way
+    // the photo is no longer being styled: a new PENDING waits in the queue again.
     stylePendingAt: r.status === 'PENDING' ? sql`now()` : null,
+    styleStartedAt: null,
   };
 
   const pendingOnly = (col: typeof uploads.styleStatus | typeof productImages.styleStatus) =>
@@ -158,49 +265,136 @@ export async function isRejectedKey(db: Db, key: string): Promise<boolean> {
 }
 
 /**
+ * A PENDING photo's styling: the worker began it at `at`, right before the AI call (its 3 minutes
+ * count from here), or (`at` null) it is waiting again, as after an attempt that the queue retries.
+ * Only a PENDING upload or live photo changes, found as setStyleResult finds them.
+ */
+async function setStyleStarted(db: Db, target: StyleTarget, at: Date | null): Promise<void> {
+  await db.transaction(async (tx) => {
+    if ('uploadId' in target)
+      await tx
+        .update(uploads)
+        .set({ styleStartedAt: at })
+        .where(and(eq(uploads.id, target.uploadId), eq(uploads.styleStatus, 'PENDING')));
+    await tx
+      .update(productImages)
+      .set({ styleStartedAt: at })
+      .where(
+        and(
+          'uploadId' in target
+            ? eq(productImages.uploadId, target.uploadId)
+            : eq(productImages.id, target.imageId),
+          isNull(productImages.deletedAt),
+          eq(productImages.styleStatus, 'PENDING'),
+        ),
+      );
+  });
+}
+
+export const markStyleStarted = (db: Db, target: StyleTarget, at: Date) => setStyleStarted(db, target, at);
+export const clearStyleStarted = (db: Db, target: StyleTarget) => setStyleStarted(db, target, null);
+
+/**
  * The add form's photo tags: the styling status to show for each of the person's own uploads among
- * `ids` (a PENDING past its limit is FAILED). Another person's upload, or one a save consumed, is left out.
+ * `ids` (effectiveStyleStatus: a PENDING the 2026-12-07 rule fails is FAILED, and every PENDING is
+ * FAILED with no worker heartbeat). Another person's upload, or one a save consumed, is left out.
  */
 export async function uploadStyles(
   db: Db,
   userId: string,
   ids: string[],
   now: Date,
+  view: WorkerView,
 ): Promise<{ id: string; styleStatus: StyleStatus }[]> {
   if (ids.length === 0) return [];
   const rows = await db
-    .select({ id: uploads.id, styleStatus: uploads.styleStatus, stylePendingAt: uploads.stylePendingAt })
+    .select({
+      id: uploads.id,
+      styleStatus: uploads.styleStatus,
+      stylePendingAt: uploads.stylePendingAt,
+      styleStartedAt: uploads.styleStartedAt,
+    })
     .from(uploads)
     .where(and(inArray(uploads.id, ids), eq(uploads.userId, userId)));
-  return rows.map((r) => ({ id: r.id, styleStatus: effectiveStyleStatus(r, now) }));
+  const queue = {
+    alive: view.alive,
+    movedAt: rows.some((r) => r.styleStatus === 'PENDING') ? await queueMovedAt(db) : null,
+  };
+  return rows.map((r) => ({ id: r.id, styleStatus: effectiveStyleStatus(r, now, queue) }));
 }
 
 /**
- * Photos still PENDING after STYLE_PENDING_LIMIT_MS become FAILED: BullMQ can end a job without our
- * failure handler (stalled too often, an unrecoverable error, the worker stopping), and the worker
- * may be down. FAILED keeps the clean copy, which the site already shows, so the site is not called.
- * Each product photo changed gets a system audit row; uploads are not audited. Deleted photos stay as they are.
+ * Photos still PENDING that the 2026-12-07 rule fails become FAILED: running past 3 minutes, or
+ * waiting while the queue has not moved for 10 minutes. BullMQ can end a job without our failure
+ * handler (stalled too often, an unrecoverable error, the worker stopping). The worker runs this, so
+ * its heartbeat counts as there. A row is failed only if it is still as it was judged (a result or a
+ * start in the meantime wins). FAILED keeps the clean copy, which the site already shows, so the site
+ * is not called. Each product photo changed gets a system audit row; uploads are not audited.
+ * Deleted photos stay as they are.
  */
 export async function expireStaleStyling(db: Db, now: Date): Promise<{ uploads: number; images: number }> {
-  const cutoff = new Date(now.getTime() - STYLE_PENDING_LIMIT_MS);
-  const failed = { styleStatus: 'FAILED' as const, stylePendingAt: null };
+  const queue = { alive: true, movedAt: await queueMovedAt(db) };
+  const stale = (r: { stylePendingAt: Date | null; styleStartedAt: Date | null }) =>
+    effectiveStyleStatus({ styleStatus: 'PENDING', ...r }, now, queue) === 'FAILED';
+  const failed = { styleStatus: 'FAILED' as const, stylePendingAt: null, styleStartedAt: null };
+  const same = (
+    col: {
+      pending: typeof uploads.stylePendingAt | typeof productImages.stylePendingAt;
+      started: typeof uploads.styleStartedAt | typeof productImages.styleStartedAt;
+    },
+    r: { stylePendingAt: Date | null; styleStartedAt: Date | null },
+  ) =>
+    sql`${col.pending} IS NOT DISTINCT FROM ${r.stylePendingAt} AND ${col.started} IS NOT DISTINCT FROM ${r.styleStartedAt}`;
+
   return db.transaction(async (tx) => {
-    const ups = await tx
-      .update(uploads)
-      .set(failed)
-      .where(and(eq(uploads.styleStatus, 'PENDING'), lt(uploads.stylePendingAt, cutoff)))
-      .returning({ id: uploads.id });
-    const imgs = await tx
-      .update(productImages)
-      .set(failed)
-      .where(
-        and(
-          eq(productImages.styleStatus, 'PENDING'),
-          lt(productImages.stylePendingAt, cutoff),
-          isNull(productImages.deletedAt),
-        ),
-      )
-      .returning({ variantId: productImages.variantId });
+    const pendingUps = await tx
+      .select({
+        id: uploads.id,
+        stylePendingAt: uploads.stylePendingAt,
+        styleStartedAt: uploads.styleStartedAt,
+      })
+      .from(uploads)
+      .where(eq(uploads.styleStatus, 'PENDING'));
+    let ups = 0;
+    for (const r of pendingUps.filter(stale)) {
+      const done = await tx
+        .update(uploads)
+        .set(failed)
+        .where(
+          and(
+            eq(uploads.id, r.id),
+            eq(uploads.styleStatus, 'PENDING'),
+            same({ pending: uploads.stylePendingAt, started: uploads.styleStartedAt }, r),
+          ),
+        )
+        .returning({ id: uploads.id });
+      ups += done.length;
+    }
+
+    const pendingImgs = await tx
+      .select({
+        id: productImages.id,
+        stylePendingAt: productImages.stylePendingAt,
+        styleStartedAt: productImages.styleStartedAt,
+      })
+      .from(productImages)
+      .where(and(eq(productImages.styleStatus, 'PENDING'), isNull(productImages.deletedAt)));
+    const imgs: { variantId: string }[] = [];
+    for (const r of pendingImgs.filter(stale)) {
+      imgs.push(
+        ...(await tx
+          .update(productImages)
+          .set(failed)
+          .where(
+            and(
+              eq(productImages.id, r.id),
+              eq(productImages.styleStatus, 'PENDING'),
+              same({ pending: productImages.stylePendingAt, started: productImages.styleStartedAt }, r),
+            ),
+          )
+          .returning({ variantId: productImages.variantId })),
+      );
+    }
     if (imgs.length > 0) {
       const rows = await tx
         .select({ id: variants.id, code: products.code })
@@ -218,6 +412,6 @@ export async function expireStaleStyling(db: Db, now: Date): Promise<{ uploads: 
         })),
       );
     }
-    return { uploads: ups.length, images: imgs.length };
+    return { uploads: ups, images: imgs.length };
   });
 }

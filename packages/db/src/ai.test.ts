@@ -1,19 +1,26 @@
 import { randomBytes } from 'node:crypto';
-import { NUMBERS, STYLE_PENDING_LIMIT_MS, validateProductForm, type ProductDraft } from '@newlook/core';
+import { AI_QUEUE_STALL_MS, NUMBERS, validateProductForm, type ProductDraft } from '@newlook/core';
 import { and, eq, sql } from 'drizzle-orm';
 import { createTestDb, type TestDb } from './test-utils';
 import { seed } from './seed';
 import { getListedProduct, newArrivals } from './catalog';
-import { createProduct, getAdminProduct, type Actor } from './admin';
+import { createProduct, getAdminProduct, retryStyle, type Actor } from './admin';
 import {
+  checkJob,
+  clearStyleStarted,
   createJob,
+  expireStaleJobs,
   expireStaleStyling,
   failJob,
   finishJob,
   getJob,
   isRejectedKey,
+  markQueueMoved,
+  markStyleStarted,
+  queueMovedAt,
   setStyleResult,
   startJob,
+  uploadStyles,
 } from './ai';
 import { aiJobs, auditLogs, productImages, uploads, users, variants } from './schema';
 
@@ -137,6 +144,273 @@ describe('ai jobs', () => {
 
   it('an unknown job is null', async () => {
     expect(await getJob(t.db, '00000000-0000-4000-8000-000000000000')).toBeNull();
+  });
+});
+
+describe('job limits and the queue (decision 2026-12-07)', () => {
+  const translate = {
+    kind: 'TRANSLATE' as const,
+    nameAr: 'قميص',
+    descriptionAr: null,
+    materialAr: null,
+    colorNamesAr: ['أبيض'],
+  };
+  const suggest = { kind: 'SUGGEST' as const, keys: ['p/a.webp'] };
+  const now = new Date();
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const age = (id: string, v: Partial<typeof aiJobs.$inferInsert>) =>
+    q.db.update(aiJobs).set(v).where(eq(aiJobs.id, id));
+  const up = { alive: true };
+  // Its own database: the queue's last move is one value per database, and it would hide the
+  // NLK-94 tests' stalled photos below.
+  let q: TestDb;
+  beforeAll(async () => {
+    q = await createTestDb();
+  });
+  afterAll(async () => {
+    await q.close();
+  });
+
+  it('startJob records when the worker started the job; getJob reads it', async () => {
+    const { id } = await createJob(q.db, null, 'TRANSLATE', translate);
+    expect(await getJob(q.db, id)).toMatchObject({ status: 'QUEUED', startedAt: null });
+    const at = ago(5_000);
+    expect(await startJob(q.db, id, at)).toBe(true);
+    expect(await getJob(q.db, id)).toMatchObject({ status: 'RUNNING', startedAt: at });
+  });
+
+  it('a RUNNING job past its running limit is answered and stored as FAILED timeout', async () => {
+    const { id } = await createJob(q.db, null, 'TRANSLATE', translate);
+    await startJob(q.db, id, ago(61_000));
+    expect(await checkJob(q.db, id, up, now)).toMatchObject({ status: 'FAILED', error: 'timeout' });
+    expect(await getJob(q.db, id)).toMatchObject({ status: 'FAILED', error: 'timeout' });
+  });
+
+  it('a RUNNING job under its limit is untouched, and says how long it has run', async () => {
+    const { id } = await createJob(q.db, null, 'SUGGEST', suggest);
+    await startJob(q.db, id, ago(100_000)); // suggestions have 150 s
+    expect(await checkJob(q.db, id, up, now)).toMatchObject({ status: 'RUNNING', runningMs: 100_000 });
+    expect(await getJob(q.db, id)).toMatchObject({ status: 'RUNNING', error: null });
+  });
+
+  it('a QUEUED job behind a moving queue is untouched, however long it waits', async () => {
+    const { id } = await createJob(q.db, null, 'TRANSLATE', translate);
+    await age(id, { createdAt: ago(15 * 60_000) });
+    await markQueueMoved(q.db, ago(60_000));
+    expect(await checkJob(q.db, id, up, now)).toMatchObject({ status: 'QUEUED', runningMs: null });
+  });
+
+  it('a QUEUED job fails as stalled when the queue has not moved for 10 minutes', async () => {
+    const { id } = await createJob(q.db, null, 'TRANSLATE', translate);
+    await age(id, { createdAt: ago(AI_QUEUE_STALL_MS + 60_000) });
+    // The queue moved a minute ago (the test above): 10 minutes from that move count.
+    expect(await checkJob(q.db, id, up, new Date(now.getTime()))).toMatchObject({ status: 'QUEUED' });
+    expect(await checkJob(q.db, id, up, new Date(now.getTime() + 10 * 60_000))).toMatchObject({
+      status: 'FAILED',
+      error: 'stalled',
+    });
+  });
+
+  it('with no worker heartbeat a QUEUED or RUNNING job fails as unavailable at once', async () => {
+    const queued = await createJob(q.db, null, 'TRANSLATE', translate);
+    expect(await checkJob(q.db, queued.id, { alive: false }, now)).toMatchObject({
+      status: 'FAILED',
+      error: 'unavailable',
+    });
+    const r = await createJob(q.db, null, 'SUGGEST', suggest);
+    await startJob(q.db, r.id, now);
+    expect(await checkJob(q.db, r.id, { alive: false }, now)).toMatchObject({
+      status: 'FAILED',
+      error: 'unavailable',
+    });
+  });
+
+  it('a finished job is answered as stored, whatever the heartbeat', async () => {
+    const { id } = await createJob(q.db, null, 'TRANSLATE', translate);
+    await startJob(q.db, id, ago(120_000));
+    await finishJob(q.db, id, { nameEn: 'x' });
+    expect(await checkJob(q.db, id, { alive: false }, now)).toMatchObject({
+      status: 'DONE',
+      result: { nameEn: 'x' },
+    });
+    expect(await checkJob(q.db, '00000000-0000-4000-8000-000000000000', up, now)).toBeNull();
+  });
+
+  it('a late finishJob after the timeout changes nothing', async () => {
+    const { id } = await createJob(q.db, null, 'TRANSLATE', translate);
+    await startJob(q.db, id, ago(61_000));
+    await checkJob(q.db, id, up, now);
+    await finishJob(q.db, id, { nameEn: 'late' });
+    expect(await getJob(q.db, id)).toMatchObject({ status: 'FAILED', error: 'timeout', result: null });
+  });
+
+  it('a fail decided on QUEUED does not land on a job the worker started meanwhile', async () => {
+    const { id } = await createJob(q.db, null, 'TRANSLATE', translate);
+    await startJob(q.db, id, now);
+    await failJob(q.db, id, 'stalled', { onlyIf: 'QUEUED' });
+    expect(await getJob(q.db, id)).toMatchObject({ status: 'RUNNING', error: null });
+  });
+
+  it('the queue moves forward only: an older finish does not take it back', async () => {
+    const own = await createTestDb();
+    try {
+      expect(await queueMovedAt(own.db)).toBeNull();
+      await markQueueMoved(own.db, ago(1_000));
+      await markQueueMoved(own.db, ago(60_000));
+      expect(await queueMovedAt(own.db)).toEqual(ago(1_000));
+      await markQueueMoved(own.db, now);
+      expect(await queueMovedAt(own.db)).toEqual(now);
+    } finally {
+      await own.close();
+    }
+  });
+
+  it("the worker's sweep fails the jobs the same rule fails, and leaves the rest", async () => {
+    const own = await createTestDb();
+    try {
+      const stalled = await createJob(own.db, null, 'SUGGEST', suggest);
+      await own.db
+        .update(aiJobs)
+        .set({ createdAt: ago(AI_QUEUE_STALL_MS + 1_000) })
+        .where(eq(aiJobs.id, stalled.id));
+      const slow = await createJob(own.db, null, 'TRANSLATE', translate);
+      await startJob(own.db, slow.id, ago(61_000));
+      const fine = await createJob(own.db, null, 'TRANSLATE', translate);
+      await startJob(own.db, fine.id, ago(30_000));
+      const waiting = await createJob(own.db, null, 'TRANSLATE', translate);
+      expect(await expireStaleJobs(own.db, now)).toBe(2);
+      expect(await getJob(own.db, stalled.id)).toMatchObject({ status: 'FAILED', error: 'stalled' });
+      expect(await getJob(own.db, slow.id)).toMatchObject({ status: 'FAILED', error: 'timeout' });
+      expect(await getJob(own.db, fine.id)).toMatchObject({ status: 'RUNNING' });
+      expect(await getJob(own.db, waiting.id)).toMatchObject({ status: 'QUEUED' });
+    } finally {
+      await own.close();
+    }
+  });
+});
+
+describe('photo styling under the 2026-12-07 rule', () => {
+  const now = new Date();
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const upOf = async (id: string) => (await t.db.select().from(uploads).where(eq(uploads.id, id)))[0]!;
+  const setUp = (id: string, v: Partial<typeof uploads.$inferInsert>) =>
+    t.db.update(uploads).set(v).where(eq(uploads.id, id));
+
+  it('markStyleStarted marks a PENDING upload and its photo as started; a result or a new PENDING clears it', async () => {
+    const u = await upload();
+    await setStyleResult(t.db, { uploadId: u.id }, { status: 'PENDING' });
+    const at = ago(1_000);
+    await markStyleStarted(t.db, { uploadId: u.id }, at);
+    expect((await upOf(u.id)).styleStartedAt).toEqual(at);
+    await setStyleResult(t.db, { uploadId: u.id }, { status: 'PENDING' });
+    expect((await upOf(u.id)).styleStartedAt).toBeNull();
+    await markStyleStarted(t.db, { uploadId: u.id }, at);
+    await setStyleResult(t.db, { uploadId: u.id }, { status: 'READY', styledKey: 's/r.webp' });
+    expect(await upOf(u.id)).toMatchObject({ styleStatus: 'READY', styleStartedAt: null });
+    // Never on a photo that is not PENDING.
+    await markStyleStarted(t.db, { uploadId: u.id }, at);
+    expect((await upOf(u.id)).styleStartedAt).toBeNull();
+  });
+
+  it('works on a published photo by upload id and by image id; clearStyleStarted puts it back to waiting', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await publish([u]);
+    const img = await imageOf(u.id);
+    const at = ago(2_000);
+    await markStyleStarted(t.db, { uploadId: u.id }, at);
+    expect((await imageOf(u.id)).styleStartedAt).toEqual(at);
+    await clearStyleStarted(t.db, { imageId: img.id });
+    expect((await imageOf(u.id)).styleStartedAt).toBeNull();
+    await markStyleStarted(t.db, { imageId: img.id }, at);
+    expect((await imageOf(u.id)).styleStartedAt).toEqual(at);
+  });
+
+  it('a save carries style_started_at from the upload to the photo', async () => {
+    const u = await upload({ status: 'PENDING' });
+    const at = ago(30_000);
+    await setUp(u.id, { stylePendingAt: ago(60_000), styleStartedAt: at });
+    await publish([u]);
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'PENDING', styleStartedAt: at });
+  });
+
+  it('"جرّب المعالجة تاني" clears the start: the photo waits again', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await publish([u]);
+    const img = await imageOf(u.id);
+    await markStyleStarted(t.db, { imageId: img.id }, ago(10_000));
+    await setStyleResult(t.db, { imageId: img.id }, { status: 'FAILED' });
+    await retryStyle(t.db, editor, img.id);
+    expect(await imageOf(u.id)).toMatchObject({ styleStatus: 'PENDING', styleStartedAt: null });
+  });
+
+  it('the sweep fails a photo running past 3 minutes, and leaves one waiting behind a moving queue', async () => {
+    const own = await createTestDb();
+    try {
+      const [me] = await own.db
+        .insert(users)
+        .values({ username: 'x', name: 'x', role: 'EDITOR', passwordHash: 'x' })
+        .returning();
+      const add = async (v: Partial<typeof uploads.$inferInsert>) => {
+        const k = randomBytes(6).toString('hex');
+        const [row] = await own.db
+          .insert(uploads)
+          .values({
+            userId: me!.id,
+            originalKey: `o/${k}.jpg`,
+            publicKey: `p/${k}.webp`,
+            width: 1,
+            height: 1,
+            styleStatus: 'PENDING',
+            ...v,
+          })
+          .returning();
+        return row!.id;
+      };
+      const slow = await add({ stylePendingAt: ago(200_000), styleStartedAt: ago(181_000) });
+      const running = await add({ stylePendingAt: ago(30 * 60_000), styleStartedAt: ago(120_000) });
+      const waiting = await add({ stylePendingAt: ago(17 * 60_000) });
+      await markQueueMoved(own.db, ago(60_000));
+      expect(await expireStaleStyling(own.db, now)).toEqual({ uploads: 1, images: 0 });
+      const status = async (id: string) =>
+        (await own.db.select().from(uploads).where(eq(uploads.id, id)))[0]!.styleStatus;
+      expect([await status(slow), await status(running), await status(waiting)]).toEqual([
+        'FAILED',
+        'PENDING',
+        'PENDING',
+      ]);
+      // The web's read path says the same, and with no heartbeat fails every one still PENDING.
+      const ids = [slow, running, waiting];
+      const read = async (alive: boolean) =>
+        Object.fromEntries(
+          (await uploadStyles(own.db, me!.id, ids, now, { alive })).map((r) => [r.id, r.styleStatus]),
+        );
+      expect(await read(true)).toEqual({ [slow]: 'FAILED', [running]: 'PENDING', [waiting]: 'PENDING' });
+      expect(await read(false)).toEqual({ [slow]: 'FAILED', [running]: 'FAILED', [waiting]: 'FAILED' });
+      // The queue stops moving: the waiting one fails 10 minutes after the last move.
+      const later = new Date(now.getTime() + 9 * 60_000 + 1_000);
+      expect(await expireStaleStyling(own.db, later)).toEqual({ uploads: 2, images: 0 });
+      expect([await status(running), await status(waiting)]).toEqual(['FAILED', 'FAILED']); // timeout, stalled
+    } finally {
+      await own.close();
+    }
+  });
+
+  it('the edit screen shows a PENDING photo as FAILED when the worker is down', async () => {
+    const u = await upload({ status: 'PENDING' });
+    await setUp(u.id, { stylePendingAt: now });
+    const { code } = await publish([u]);
+    const styleOn = async (alive: boolean) =>
+      (await getAdminProduct(t.db, code, { alive }))!.variants[0]!.images[0]!.styleStatus;
+    expect(await styleOn(true)).toBe('PENDING');
+    expect(await styleOn(false)).toBe('FAILED');
+    // Read lazily: asked only while a photo is PENDING, so the edit screen never waits on Redis otherwise.
+    const ask = vi.fn(async () => ({ alive: false }));
+    expect((await getAdminProduct(t.db, code, ask))!.variants[0]!.images[0]!.styleStatus).toBe('FAILED');
+    expect(ask).toHaveBeenCalledOnce();
+    await setStyleResult(t.db, { uploadId: u.id }, { status: 'READY', styledKey: 's/lazy.webp' });
+    ask.mockClear();
+    expect((await getAdminProduct(t.db, code, ask))!.variants[0]!.images[0]!.styleStatus).toBe('READY');
+    expect(ask).not.toHaveBeenCalled();
   });
 });
 
@@ -294,10 +568,10 @@ describe('photos stuck on PENDING', () => {
 
   it('a photo PENDING for more than 10 minutes becomes FAILED', async () => {
     const u = await upload({ status: 'PENDING' });
-    await setUp(u.id, { stylePendingAt: ago(STYLE_PENDING_LIMIT_MS + 1_000) });
+    await setUp(u.id, { stylePendingAt: ago(AI_QUEUE_STALL_MS + 1_000) });
     const w = await upload({ status: 'PENDING' });
     const { code } = await publish([w]);
-    await setImg(w.id, { stylePendingAt: ago(STYLE_PENDING_LIMIT_MS + 1_000) });
+    await setImg(w.id, { stylePendingAt: ago(AI_QUEUE_STALL_MS + 1_000) });
 
     const r = await expireStaleStyling(t.db, now);
     expect(r.uploads).toBeGreaterThanOrEqual(1);
@@ -320,7 +594,7 @@ describe('photos stuck on PENDING', () => {
     const u = await upload({ status: 'PENDING' });
     const w = await upload({ status: 'PENDING' });
     const { code } = await publish([w]);
-    const recent = ago(STYLE_PENDING_LIMIT_MS - 1_000);
+    const recent = ago(AI_QUEUE_STALL_MS - 1_000);
     await setUp(u.id, { stylePendingAt: recent });
     await setImg(w.id, { stylePendingAt: recent });
     await expireStaleStyling(t.db, now);
@@ -332,14 +606,14 @@ describe('photos stuck on PENDING', () => {
   it('a deleted photo is not touched', async () => {
     const u = await upload({ status: 'PENDING' });
     const { code } = await publish([u]);
-    await setImg(u.id, { stylePendingAt: ago(STYLE_PENDING_LIMIT_MS * 2), deletedAt: new Date() });
+    await setImg(u.id, { stylePendingAt: ago(AI_QUEUE_STALL_MS * 2), deletedAt: new Date() });
     await expireStaleStyling(t.db, now);
     expect((await imageOf(u.id)).styleStatus).toBe('PENDING');
     expect(await staleAudits(code)).toHaveLength(0);
   });
 
   it('READY, COLOR_CHANGED and NONE photos are not touched', async () => {
-    const old = ago(STYLE_PENDING_LIMIT_MS * 2);
+    const old = ago(AI_QUEUE_STALL_MS * 2);
     for (const status of ['READY', 'COLOR_CHANGED', 'NONE'] as const) {
       const styledKey = status === 'READY' ? 's/done.webp' : null; // READY needs its key (0010)
       const u = await upload();
@@ -356,7 +630,7 @@ describe('photos stuck on PENDING', () => {
   it('a late result after expiry does not overwrite FAILED', async () => {
     const u = await upload({ status: 'PENDING' });
     await publish([u]);
-    const old = ago(STYLE_PENDING_LIMIT_MS + 1_000);
+    const old = ago(AI_QUEUE_STALL_MS + 1_000);
     await setImg(u.id, { stylePendingAt: old });
     await expireStaleStyling(t.db, now);
     // An upload that is still unsaved gets the same.

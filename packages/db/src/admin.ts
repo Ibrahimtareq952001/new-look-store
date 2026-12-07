@@ -24,8 +24,10 @@ import {
   type SizeSystemDef,
   type StaleField,
   type StyleStatus,
+  type AiQueueView,
 } from '@newlook/core';
 import { and, asc, eq, gt, gte, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
+import { queueMovedAt, type WorkerView } from './ai';
 import type { Db } from './client';
 import { productSellable, productShown } from './catalog';
 import {
@@ -277,7 +279,7 @@ async function insertImages(
     Partial<
       Pick<
         typeof uploads.$inferSelect,
-        'styledKey' | 'rejectedKey' | 'styleStatus' | 'colorDelta' | 'stylePendingAt'
+        'styledKey' | 'rejectedKey' | 'styleStatus' | 'colorDelta' | 'stylePendingAt' | 'styleStartedAt'
       >
     >)[],
   from: number,
@@ -296,6 +298,7 @@ async function insertImages(
       styleStatus: u.styleStatus ?? ('NONE' as const),
       colorDelta: u.colorDelta ?? null,
       stylePendingAt: u.stylePendingAt ?? null,
+      styleStartedAt: u.styleStartedAt ?? null,
     })),
   );
 }
@@ -397,14 +400,22 @@ type ImageRow = {
   rejectedKey: string | null;
   styleStatus: StyleStatus;
   stylePendingAt: string | null;
+  styleStartedAt: string | null;
   useOriginal: boolean;
   colorDelta: number | null;
 };
 
-function adminImage(i: ImageRow, now: Date): AdminImage {
+const dateOf = (s: string | null) => (s ? new Date(s) : null);
+
+function adminImage(i: ImageRow, now: Date, queue: AiQueueView): AdminImage {
   const styleStatus = effectiveStyleStatus(
-    { styleStatus: i.styleStatus, stylePendingAt: i.stylePendingAt ? new Date(i.stylePendingAt) : null },
+    {
+      styleStatus: i.styleStatus,
+      stylePendingAt: dateOf(i.stylePendingAt),
+      styleStartedAt: dateOf(i.styleStartedAt),
+    },
     now,
+    queue,
   );
   return {
     id: i.id,
@@ -473,8 +484,16 @@ type VariantRow = {
   images: AdminImage[];
 };
 
-/** Live colours of these products, in position order, with sizes and photos (one query). */
-async function liveVariants(db: Db, productIds: string[]): Promise<VariantRow[]> {
+/**
+ * Live colours of these products, in position order, with sizes and photos (one query). `view`: the
+ * worker's heartbeat as the caller reads it (the web reads Redis), or how to read it, asked only when
+ * a photo is PENDING; unknown counts as there, so only the time limits apply.
+ */
+async function liveVariants(
+  db: Db,
+  productIds: string[],
+  view: WorkerView | (() => Promise<WorkerView>) = { alive: true },
+): Promise<VariantRow[]> {
   if (productIds.length === 0) return [];
   const { rows } = await db.execute<Omit<VariantRow, 'images'> & { images: ImageRow[] }>(sql`
     SELECT v.id, v.product_id AS "productId", v.color_name_ar AS "nameAr", v.color_name_en AS "nameEn",
@@ -485,6 +504,7 @@ async function liveVariants(db: Db, productIds: string[]): Promise<VariantRow[]>
                                        'processedKey', i.processed_key, 'styledKey', i.styled_key,
                                        'rejectedKey', i.rejected_key,
                                        'styleStatus', i.style_status, 'stylePendingAt', i.style_pending_at,
+                                       'styleStartedAt', i.style_started_at,
                                        'useOriginal', i.use_original, 'colorDelta', i.color_delta)
                                      ORDER BY i.position, i.created_at)
                      FROM product_images i WHERE i.variant_id = v.id AND i.deleted_at IS NULL), '[]'::json) AS images
@@ -492,7 +512,11 @@ async function liveVariants(db: Db, productIds: string[]): Promise<VariantRow[]>
     WHERE v.product_id = ANY(${`{${productIds.join(',')}}`}::uuid[]) AND v.deleted_at IS NULL
     ORDER BY v.product_id, v.position, v.id`);
   const now = new Date();
-  return rows.map((v) => ({ ...v, images: v.images.map((i) => adminImage(i, now)) }));
+  const waiting = rows.some((v) => v.images.some((i) => i.styleStatus === 'PENDING'));
+  const queue = waiting
+    ? { alive: (typeof view === 'function' ? await view() : view).alive, movedAt: await queueMovedAt(db) }
+    : { alive: true, movedAt: null }; // judges nothing: no photo is PENDING
+  return rows.map((v) => ({ ...v, images: v.images.map((i) => adminImage(i, now, queue)) }));
 }
 
 const colourOf = (v: VariantRow): ColourTexts => ({
@@ -555,8 +579,15 @@ export async function listAdminProducts(db: Db, q?: string): Promise<AdminProduc
   });
 }
 
-/** Everything the edit page needs, or null for an unknown code. */
-export async function getAdminProduct(db: Db, code: string): Promise<AdminProduct | null> {
+/**
+ * Everything the edit page needs, or null for an unknown code. `view`: the worker's heartbeat as the
+ * web read it, so a PENDING photo shows FAILED at once when the worker is down (decision 2026-12-07).
+ */
+export async function getAdminProduct(
+  db: Db,
+  code: string,
+  view: WorkerView | (() => Promise<WorkerView>) = { alive: true },
+): Promise<AdminProduct | null> {
   const [row] = await db
     .select({ p: products, typeKey: productTypes.key, typeNameAr: productTypes.nameAr, system: sizeSystems })
     .from(products)
@@ -565,7 +596,7 @@ export async function getAdminProduct(db: Db, code: string): Promise<AdminProduc
     .where(eq(products.code, code));
   if (!row) return null;
   const { p, system } = row;
-  const vs = await liveVariants(db, [p.id]);
+  const vs = await liveVariants(db, [p.id], view);
   const fresh = freshness(p, vs.map(colourOf));
   return {
     id: p.id,
@@ -1186,6 +1217,7 @@ export async function retryStyle(db: Db, actor: Actor, imageId: string): Promise
         rejectedKey: null,
         colorDelta: null,
         stylePendingAt: sql`now()`,
+        styleStartedAt: null,
         useOriginal: false,
       })
       .where(eq(productImages.id, imageId));

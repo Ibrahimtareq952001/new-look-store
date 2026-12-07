@@ -32,8 +32,13 @@ export function BadImage({ edit, name, colour, imageId, originalUrl, rejectedUrl
   const confirm = useConfirm();
   const [pending, start] = useTransition();
 
-  /** Each choice is saved, then back to the edit screen with "اتحفظ ✓", as a P5 photo edit. */
-  const act = (call: () => Promise<EditResult>) =>
+  /**
+   * Each choice is saved, then back to the edit screen with "اتحفظ ✓", as a P5 photo edit.
+   * `back`: the choice changes the photo even when it answers an error (a restyle with the worker or
+   * the queue down leaves it FAILED, decision 2026-12-07), so it goes back to the edit screen then
+   * too, where the photo shows as stored, with its "جرّب تاني".
+   */
+  const act = (call: () => Promise<EditResult>, back = false) =>
     start(async () => {
       let res: EditResult;
       try {
@@ -46,7 +51,10 @@ export function BadImage({ edit, name, colour, imageId, originalUrl, rejectedUrl
         toast(copy.toast.saved);
         router.replace(edit);
       } else if (res.reason === 'login') router.push('/admin/login');
-      else toast(copy.toast.offline);
+      else {
+        toast(copy.toast.offline);
+        if (back) router.replace(edit);
+      }
     });
 
   const remove = async () => {
@@ -105,7 +113,7 @@ export function BadImage({ edit, name, colour, imageId, originalUrl, rejectedUrl
             type="button"
             className={styles.badRetry}
             disabled={pending}
-            onClick={() => act(() => restyleAction(imageId))}
+            onClick={() => act(() => restyleAction(imageId), true)}
           >
             <RetryIcon />
             {copy.styled.restyle}

@@ -1,7 +1,6 @@
 /** The add form's suggestions (P6, Task 8): when a job starts, how it is watched, what it fills. */
-import type { Suggestion } from '@newlook/core/ai';
+import { AI_CLIENT_GRACE_MS, AI_RUNNING_LIMIT_MS, type Suggestion } from '@newlook/core/ai';
 import {
-  GIVE_UP_MS,
   POLL_MS,
   asSuggestion,
   firstUploads,
@@ -80,6 +79,12 @@ describe('jobFromStart: what starting a job answers', () => {
     expect(jobFromStart({ ok: false, reason: 'login' }, 5)).toEqual({
       job: { id: '', startedAt: 5, status: 'failed' },
       login: true,
+    });
+  });
+  test("the worker or the queue down: failed at once, on the start's own answer (2026-12-07)", () => {
+    expect(jobFromStart({ ok: false, reason: 'unavailable' }, 5)).toEqual({
+      job: { id: '', startedAt: 5, status: 'failed' },
+      login: false,
     });
   });
   test('an error or no answer (offline): failed, no login', () => {
@@ -245,7 +250,7 @@ describe('suggestColourName: "لون جديد" takes only the Arabic colour name
   });
 });
 
-describe('watchJob: every 2 s until DONE or FAILED, and never past 150 s', () => {
+describe('watchJob: every 2 s until DONE or FAILED, and never past its running limit (2026-12-07)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -318,40 +323,97 @@ describe('watchJob: every 2 s until DONE or FAILED, and never past 150 s', () =>
     expect(w.onFailed).not.toHaveBeenCalled();
   });
 
-  test('150 s after the job started without DONE, it gives up and stops polling', async () => {
-    const w = watch([{ status: 'RUNNING' }]);
-    await vi.advanceTimersByTimeAsync(GIVE_UP_MS - 1);
-    expect(w.onFailed).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(w.onFailed).toHaveBeenCalledOnce();
-    const calls = w.read.mock.calls.length;
-    await vi.advanceTimersByTimeAsync(10 * POLL_MS);
-    expect(w.read).toHaveBeenCalledTimes(calls);
+  /** A server whose job started (RUNNING) at `begun` and answers how long it has run, as the route does. */
+  const runningSince = (begun: number) => async (): Promise<JobAnswer> => ({
+    status: 'RUNNING',
+    runningMs: Date.now() - begun,
   });
 
-  test('gives up at 150 s even while an answer hangs', async () => {
-    const read = vi.fn(() => new Promise<never>(() => undefined));
+  test("gives up at the kind's running limit from the worker's start, plus the grace: a translation's 60 s", async () => {
     const onFailed = vi.fn();
-    watchJob({ id: 'job', startedAt: Date.now() }, { done: vi.fn(), failed: onFailed }, { read });
-    await vi.advanceTimersByTimeAsync(GIVE_UP_MS);
+    const read = vi.fn(runningSince(Date.now()));
+    watchJob(
+      { id: 'job', startedAt: Date.now() },
+      { done: vi.fn(), failed: onFailed },
+      { read, limitMs: AI_RUNNING_LIMIT_MS.TRANSLATE },
+    );
+    await vi.advanceTimersByTimeAsync(AI_RUNNING_LIMIT_MS.TRANSLATE + AI_CLIENT_GRACE_MS - 1);
+    expect(onFailed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onFailed).toHaveBeenCalledOnce();
+    const calls = read.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(10 * POLL_MS);
+    expect(read).toHaveBeenCalledTimes(calls); // stopped polling
+  });
+
+  test('suggestions get their own 150 s (the default kind)', async () => {
+    const onFailed = vi.fn();
+    watchJob(
+      { id: 'job', startedAt: Date.now() },
+      { done: vi.fn(), failed: onFailed },
+      { read: runningSince(Date.now()) },
+    );
+    await vi.advanceTimersByTimeAsync(AI_RUNNING_LIMIT_MS.SUGGEST + AI_CLIENT_GRACE_MS - 1);
+    expect(onFailed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     expect(onFailed).toHaveBeenCalledOnce();
   });
 
-  test('the 150 s count from when the job started: a resumed job has only what is left', async () => {
-    const w = watch([{ status: 'RUNNING' }], Date.now() - (GIVE_UP_MS - POLL_MS));
+  test('a job waiting in a moving queue is never given up on: the limit counts only once it runs', async () => {
+    const onFailed = vi.fn();
+    const onDone = vi.fn();
+    let answer: () => Promise<JobAnswer> = async () => ({ status: 'QUEUED' });
+    const read = vi.fn(() => answer());
+    const limitMs = AI_RUNNING_LIMIT_MS.TRANSLATE;
+    watchJob({ id: 'job', startedAt: Date.now() }, { done: onDone, failed: onFailed }, { read, limitMs });
+    await vi.advanceTimersByTimeAsync(20 * 60_000); // 20 minutes behind photos
+    expect(onFailed).not.toHaveBeenCalled();
+    answer = runningSince(Date.now()); // the worker starts it
+    await vi.advanceTimersByTimeAsync(limitMs);
+    expect(onFailed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(AI_CLIENT_GRACE_MS);
+    expect(onFailed).toHaveBeenCalledOnce();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  test('a job that has already run 50 s of its 60 gets only what is left', async () => {
+    const onFailed = vi.fn();
+    const read = vi.fn(runningSince(Date.now() - 50_000));
+    watchJob(
+      { id: 'job', startedAt: Date.now() },
+      { done: vi.fn(), failed: onFailed },
+      { read, limitMs: 60_000 },
+    );
+    await vi.advanceTimersByTimeAsync(10_000 + AI_CLIENT_GRACE_MS - 1);
+    expect(onFailed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onFailed).toHaveBeenCalledOnce();
+  });
+
+  test('no answer at all (an answer that hangs) gives up after the limit and the grace', async () => {
+    const read = vi.fn(() => new Promise<never>(() => undefined));
+    const onFailed = vi.fn();
+    watchJob(
+      { id: 'job', startedAt: Date.now() },
+      { done: vi.fn(), failed: onFailed },
+      { read, limitMs: 60_000 },
+    );
+    await vi.advanceTimersByTimeAsync(60_000 + AI_CLIENT_GRACE_MS);
+    expect(onFailed).toHaveBeenCalledOnce();
+  });
+
+  test('a job resumed from the draft long after it started is polled: the server says what became of it', async () => {
+    const w = watch([{ status: 'DONE', result: suggestion }], Date.now() - 60 * 60_000);
     await vi.advanceTimersByTimeAsync(POLL_MS);
-    expect(w.onFailed).toHaveBeenCalledOnce();
-    const late = watch([{ status: 'RUNNING' }], Date.now() - GIVE_UP_MS - 1);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(late.onFailed).toHaveBeenCalledOnce();
-    expect(late.read).not.toHaveBeenCalled();
+    expect(w.read).toHaveBeenCalledOnce();
+    expect(w.onDone).toHaveBeenCalledOnce();
   });
 
   test('stop() (the form unmounts) ends the polling and calls nothing', async () => {
     const w = watch([{ status: 'RUNNING' }]);
     await vi.advanceTimersByTimeAsync(POLL_MS);
     w.stop();
-    await vi.advanceTimersByTimeAsync(GIVE_UP_MS);
+    await vi.advanceTimersByTimeAsync(AI_RUNNING_LIMIT_MS.SUGGEST * 2);
     expect(w.read).toHaveBeenCalledOnce();
     expect(w.onFailed).not.toHaveBeenCalled();
     expect(w.onDone).not.toHaveBeenCalled();

@@ -3,13 +3,18 @@
  * how it is watched, and what it may fill. The fill itself is core's `mergeSuggestion`: a field
  * that is empty and untouched, nothing else.
  */
-import { mergeSuggestion, type FormField, type Suggestion, type SuggestibleForm } from '@newlook/core/ai';
+import {
+  AI_CLIENT_GRACE_MS,
+  AI_RUNNING_LIMIT_MS,
+  mergeSuggestion,
+  type FormField,
+  type Suggestion,
+  type SuggestibleForm,
+} from '@newlook/core/ai';
 import { colourNamed, type Colour } from './colour';
 
-/** The phone asks about its job this often... */
+/** The phone asks about its job this often. When it stops waiting: watchJob. */
 export const POLL_MS = 2_000;
-/** ...and stops waiting this long after the job started (plan, Review Focus 1). */
-export const GIVE_UP_MS = 150_000;
 /** The AI service reads at most this many photos (startSuggestions takes the same three). */
 const MAX_PHOTOS = 3;
 
@@ -50,18 +55,19 @@ export type SuggestJob = { id: string; startedAt: number; status: 'waiting' | 'd
  * wait for, or the failed state, and whether the session is gone (a tap then goes to login).
  */
 export function jobFromStart(
-  res: { ok: true; jobId: string } | { ok: false; reason: 'login' | 'error' } | null,
+  res: { ok: true; jobId: string } | { ok: false; reason: 'login' | 'error' | 'unavailable' } | null,
   now: number,
 ): { job: SuggestJob; login: boolean } {
   if (res?.ok) return { job: { id: res.jobId, startedAt: now, status: 'waiting' }, login: false };
   return { job: { id: '', startedAt: now, status: 'failed' }, login: res?.reason === 'login' };
 }
 
-/** GET /admin/api/ai/jobs/[id]. */
+/** GET /admin/api/ai/jobs/[id]. `runningMs`: how long a RUNNING job has run, by the server's clock. */
 export type JobAnswer = {
   status: 'QUEUED' | 'RUNNING' | 'DONE' | 'FAILED';
   result?: unknown;
   error?: string;
+  runningMs?: number;
 };
 /** A job answer; 'gone' for 401 or 404 (it will never answer); null when the answer was lost. */
 type Read = (id: string, signal: AbortSignal) => Promise<JobAnswer | 'gone' | null>;
@@ -107,21 +113,27 @@ export function asSuggestion(x: unknown): Suggestion | null {
 }
 
 /**
- * Polls a job every 2 s and calls `done` with its result, or `failed` on FAILED, on a job that
- * is gone, on a result `parse` refuses, or 150 s after `startedAt` without DONE. Exactly one of
- * them, once. A lost answer (offline) just waits for the next poll. Returns stop(), which ends it
- * all and calls nothing (the form unmounts). `parse` reads a suggestion unless told otherwise
- * (a translation job passes asTranslation).
+ * Polls a job every 2 s and calls `done` with its result, or `failed` on FAILED, on a job that is
+ * gone, or on a result `parse` refuses. Exactly one of them, once. The server fails a job past its
+ * limits (the jobs route, decision 2026-12-07); the phone's own give-up is only for a server that
+ * stops answering: `limitMs` (the kind's running limit, suggestions' by default) plus a small grace,
+ * counted from the worker's start of the job (the answer's `runningMs`). A job still QUEUED is
+ * waiting in a moving queue as far as the phone knows, so each answer puts the give-up off again;
+ * with no answer at all, it comes `limitMs` + grace after the last one. A lost answer (offline) just
+ * waits for the next poll. Returns stop(), which ends it all and calls nothing (the form unmounts).
+ * `parse` reads a suggestion unless told otherwise (a translation job passes asTranslation).
  */
 export function watchJob<T = Suggestion>(
   job: { id: string; startedAt: number },
   on: { done: (result: T) => void; failed: () => void },
-  deps: { read?: Read; parse?: (x: unknown) => T | null } = {},
+  deps: { read?: Read; parse?: (x: unknown) => T | null; limitMs?: number } = {},
 ): () => void {
   const read = deps.read ?? readJob;
   const parse = deps.parse ?? (asSuggestion as (x: unknown) => T | null);
+  const limitMs = deps.limitMs ?? AI_RUNNING_LIMIT_MS.SUGGEST;
   const abort = new AbortController();
   let poll: ReturnType<typeof setTimeout> | undefined;
+  let giveUp: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   const stop = () => {
     stopped = true;
@@ -134,8 +146,12 @@ export function watchJob<T = Suggestion>(
     stop();
     then();
   };
-  // Its own timer, so an answer that hangs can't keep the form waiting past 150 s.
-  const giveUp = setTimeout(() => end(on.failed), Math.max(0, job.startedAt + GIVE_UP_MS - Date.now()));
+  // Its own timer, so an answer that hangs can't keep the form waiting.
+  const giveUpIn = (ms: number) => {
+    clearTimeout(giveUp);
+    giveUp = setTimeout(() => end(on.failed), Math.max(0, ms + AI_CLIENT_GRACE_MS)); // past it: at once
+  };
+  giveUpIn(limitMs);
 
   const tick = async () => {
     const answer = await read(job.id, abort.signal);
@@ -145,9 +161,12 @@ export function watchJob<T = Suggestion>(
       const result = parse(answer.result);
       return end(result !== null ? () => on.done(result) : on.failed);
     }
+    if (answer?.status === 'QUEUED') giveUpIn(limitMs);
+    else if (answer?.status === 'RUNNING' && typeof answer.runningMs === 'number')
+      giveUpIn(limitMs - answer.runningMs);
     poll = setTimeout(tick, POLL_MS);
   };
-  if (job.startedAt + GIVE_UP_MS > Date.now()) poll = setTimeout(tick, POLL_MS);
+  poll = setTimeout(tick, POLL_MS);
   return stop;
 }
 

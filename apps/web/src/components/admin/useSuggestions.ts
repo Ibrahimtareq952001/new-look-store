@@ -1,6 +1,6 @@
 'use client';
 
-import type { Suggestion } from '@newlook/core/ai';
+import { AI_RUNNING_LIMIT_MS, type Suggestion } from '@newlook/core/ai';
 import { startSuggestionsAction } from '@/app/admin/(app)/products/new/actions';
 import { asSuggestion, type SuggestJob } from '@/lib/admin/suggestions';
 import { useAiJob, type JobStatus } from './useAiJob';
@@ -14,5 +14,5 @@ export type SuggestStatus = JobStatus;
  * shows the failed state). `onSuggestion` gets it once it is DONE (useAiJob).
  */
 export function useSuggestions(onSuggestion: (s: Suggestion) => void) {
-  return useAiJob(startSuggestionsAction, asSuggestion, onSuggestion);
+  return useAiJob(startSuggestionsAction, asSuggestion, onSuggestion, AI_RUNNING_LIMIT_MS.SUGGEST);
 }
