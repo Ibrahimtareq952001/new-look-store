@@ -100,6 +100,8 @@ The local e2e never touches the shop's dev data (NLK-96). It runs on its own sto
 
 `pnpm data:count` prints the row count of every table in `newlook` and the object count of each dev bucket; `pnpm data:count -- --e2e` does the same for the e2e stores. It only reads, and prints names, never a connection string.
 
+`pnpm clean:test-data` is a one-off cleanup of what the old e2e left in `newlook` and its buckets: the accounts `e2e-owner`, `e2e-editor` and `e2e-new-*` with their rows, the "تجربة" products, and objects no remaining row uses. It is a dry run by default (prints the plan, changes nothing); `pnpm clean:test-data -- --yes` deletes exactly that plan.
+
 Integration tests create a throwaway database per test file and drop it afterwards.
 
 ## Backups

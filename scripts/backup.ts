@@ -146,11 +146,14 @@ export interface RemoteObject {
   size: number;
 }
 
-export async function listBucket(s3: S3Client, bucket: string): Promise<RemoteObject[]> {
+/** Every object of a bucket, or only those under `prefix` (the tests' own keys). */
+export async function listBucket(s3: S3Client, bucket: string, prefix?: string): Promise<RemoteObject[]> {
   const out: RemoteObject[] = [];
   let token: string | undefined;
   do {
-    const res = await s3.send(new ListObjectsV2Command({ Bucket: bucket, ContinuationToken: token }));
+    const res = await s3.send(
+      new ListObjectsV2Command({ Bucket: bucket, ContinuationToken: token, Prefix: prefix }),
+    );
     for (const o of res.Contents ?? []) {
       if (o.Key && !o.Key.endsWith('/')) out.push({ key: o.Key, size: o.Size ?? 0 });
     }
