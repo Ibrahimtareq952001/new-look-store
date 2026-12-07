@@ -226,7 +226,8 @@ export async function runBackup(opts: BackupOptions = {}): Promise<BackupResult>
   try {
     await mkdir(root, { recursive: true, mode: 0o700 });
     await chmod(root, 0o700);
-    releaseLock = await acquireLock(root);
+    // Wait for a prune (or another backup) to finish: up to 10 minutes.
+    releaseLock = await acquireLock(root, { waitMs: 10 * 60_000, pollMs: 5_000 });
     // Leftovers of a crashed run are ours: remove them.
     for (const name of await readdir(root)) {
       if (name.startsWith('.tmp-')) await rm(path.join(root, name), { recursive: true, force: true });

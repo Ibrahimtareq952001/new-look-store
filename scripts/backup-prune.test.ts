@@ -3,7 +3,7 @@ import { acquireLock, objectPath } from './backup-fs';
 import { PruneRefused, runPrune } from './backup-prune';
 import { pruneAfterBackup } from './backup';
 import { existsSync } from 'node:fs';
-import { chmod, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile, readdir } from 'node:fs/promises';
+import { chmod, utimes, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -193,6 +193,77 @@ describe('runPrune', () => {
     await expect(acquireLock(root)).rejects.toThrow(/running/);
     await release();
     await (await acquireLock(root))();
+  });
+
+  test('N2: a lock older than 6 hours is stale even if its pid is alive (pid reuse, EPERM pid 1)', async () => {
+    for (const pid of [String(process.ppid), '1']) {
+      await writeFile(path.join(root, '.lock'), pid);
+      const old = new Date(Date.now() - 7 * 3_600_000);
+      await utimes(path.join(root, '.lock'), old, old);
+      await (await acquireLock(root))();
+    }
+    await writeFile(path.join(root, '.lock'), '1');
+    await expect(acquireLock(root)).rejects.toThrow(/running/); // pid 1 alive, lock fresh: held
+    await rm(path.join(root, '.lock'));
+  });
+
+  test('N2: a lock older than the boot time is stale', async () => {
+    await writeFile(path.join(root, '.lock'), String(process.ppid));
+    const t = new Date(Date.now() - 3_600_000);
+    await utimes(path.join(root, '.lock'), t, t);
+    await expect(acquireLock(root)).rejects.toThrow(/running/);
+    await (await acquireLock(root, { bootTime: Date.now() - 1_800_000 }))();
+  });
+
+  test('N1: an empty or unreadable fresh lock is held, not stale; an old one is taken over', async () => {
+    await writeFile(path.join(root, '.lock'), '');
+    await expect(acquireLock(root)).rejects.toThrow(/running/);
+    await writeFile(path.join(root, '.lock'), 'garbage');
+    await expect(acquireLock(root)).rejects.toThrow(/running/);
+    const old = new Date(Date.now() - 7 * 3_600_000);
+    await utimes(path.join(root, '.lock'), old, old);
+    await (await acquireLock(root))();
+    expect((await readdir(root)).filter((n) => n.startsWith('.lock'))).toEqual([]);
+  });
+
+  test('N1: the lock is written whole, with the pid, and leaves no temp files', async () => {
+    const release = await acquireLock(root);
+    expect(await readFile(path.join(root, '.lock'), 'utf8')).toBe(String(process.pid));
+    expect((await readdir(root)).filter((n) => n.startsWith('.lock'))).toEqual(['.lock']);
+    await release();
+  });
+
+  test('N4: waitMs polls until the lock is free, then gives up', async () => {
+    await writeFile(path.join(root, '.lock'), String(process.pid));
+    let polls = 0;
+    const sleep = async () => {
+      if (++polls === 2) await rm(path.join(root, '.lock'));
+    };
+    await (await acquireLock(root, { waitMs: 600_000, pollMs: 5_000, sleep }))();
+    expect(polls).toBe(2);
+    await writeFile(path.join(root, '.lock'), String(process.pid));
+    let t = 0;
+    await expect(
+      acquireLock(root, { waitMs: 10_000, pollMs: 5_000, sleep: async () => void (t += 5_000), now: () => t }),
+    ).rejects.toThrow(/running/);
+    expect(t).toBe(10_000);
+    await rm(path.join(root, '.lock'));
+  });
+
+  test('N5: the log line is written before the unlink, so a failed delete is still listed', async () => {
+    await putDay('2026-12-07', { originals: { 'k.jpg': 2 } });
+    await putObject('originals', 'k.jpg');
+    await putObject('originals', 'a.jpg');
+    await putObject('originals', 'sub/z.jpg');
+    const sub = path.join(root, 'objects/originals/sub');
+    await chmod(sub, 0o500);
+    try {
+      await expect(runPrune(root, { yes: true, today: TODAY, log })).rejects.toThrow(/may list one file/);
+    } finally {
+      await chmod(sub, 0o700);
+    }
+    const lines = (await readFile(path.join(root, 'prune-2026-12-07.log'), 'utf8')).trim().split('\n');
+    expect(lines).toEqual(['originals\ta.jpg\t2', 'originals\tsub/z.jpg\t2']);
   });
 
   test('I2: *.part-* files are neither counted nor deleted', async () => {

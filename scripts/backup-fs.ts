@@ -1,7 +1,7 @@
 /** Small filesystem helpers shared by backup.ts, backup-prune.ts and the other backup scripts (no imports from them). */
-import { closeSync, openSync, writeSync } from 'node:fs';
-import { readFile, readdir, stat, unlink } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { randomBytes } from 'node:crypto';
+import { link, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { homedir, uptime } from 'node:os';
 import path from 'node:path';
 
 export function backupRoot(env: NodeJS.ProcessEnv = process.env): string {
@@ -55,32 +55,87 @@ export async function listBackupDays(root: string): Promise<string[]> {
 }
 
 const LOCK_NAME = '.lock';
+const LOCK_MAX_AGE_MS = 6 * 3_600_000;
+
+export interface LockOptions {
+  /** Keep trying for this long when the lock is held (default: refuse at once). */
+  waitMs?: number;
+  pollMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  /** Boot time in ms since epoch; a lock written before it is stale. Default: from os.uptime(). */
+  bootTime?: number;
+}
 
 /**
- * Exclusive lock `<root>/.lock` (O_EXCL, holds the pid). `pnpm backup` and `pnpm backup:prune`
- * take it, so they never run at the same time. A lock whose pid is dead is taken over.
- * Returns the release function.
+ * Exclusive lock `<root>/.lock` holding the pid. `pnpm backup` and `pnpm backup:prune` take it,
+ * so they never run at the same time. It appears atomically (written to a temp file, then
+ * `link()`ed). A lock is stale when its pid is dead, or when it is older than the last boot or
+ * than 6 hours (a crashed run whose pid was reused). An empty or unreadable lock is held unless
+ * it is that old. Returns the release function.
  */
-export async function acquireLock(root: string): Promise<() => Promise<void>> {
+export async function acquireLock(root: string, opts: LockOptions = {}): Promise<() => Promise<void>> {
+  const now = opts.now ?? Date.now;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const deadline = now() + (opts.waitMs ?? 0);
+  for (;;) {
+    const release = await tryLock(root, opts.bootTime);
+    if (release) return release;
+    if (now() >= deadline) {
+      throw new Error(`another backup or prune is running (lock ${path.join(root, LOCK_NAME)})`);
+    }
+    await sleep(opts.pollMs ?? 5_000);
+  }
+}
+
+async function isStale(file: string, bootTime: number): Promise<boolean> {
+  let mtime: number;
+  try {
+    mtime = (await stat(file)).mtimeMs;
+  } catch {
+    return false;
+  }
+  if (mtime < bootTime || Date.now() - mtime > LOCK_MAX_AGE_MS) return true;
+  const pid = Number.parseInt(await readFile(file, 'utf8').catch(() => ''), 10);
+  return Number.isInteger(pid) && pid > 0 && !pidAlive(pid);
+}
+
+/** One attempt: the release function, or null when another run holds the lock. */
+async function tryLock(root: string, bootOpt?: number): Promise<(() => Promise<void>) | null> {
   const file = path.join(root, LOCK_NAME);
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const bootTime = bootOpt ?? Date.now() - uptime() * 1000;
+  const uniq = `${process.pid}-${randomBytes(4).toString('hex')}`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const tmp = path.join(root, `${LOCK_NAME}.tmp-${uniq}`);
+    await writeFile(tmp, String(process.pid), { flag: 'wx', mode: 0o600 });
     try {
-      const fd = openSync(file, 'wx', 0o600);
-      writeSync(fd, String(process.pid));
-      closeSync(fd);
+      await link(tmp, file);
       return async () => {
         await unlink(file).catch(() => undefined);
       };
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    } finally {
+      await unlink(tmp).catch(() => undefined);
     }
-    const pid = Number.parseInt(await readFile(file, 'utf8').catch(() => ''), 10);
-    if (Number.isInteger(pid) && pid > 0 && pidAlive(pid)) {
-      throw new Error(`another backup or prune is running (pid ${pid}, lock ${file})`);
+    if (!(await isStale(file, bootTime))) return null;
+    // Take over: move it aside first, so only one contender can; then re-check what we moved.
+    const aside = path.join(root, `${LOCK_NAME}.stale-${uniq}`);
+    try {
+      await rename(file, aside);
+    } catch {
+      return null; // someone else took it
     }
-    await unlink(file).catch(() => undefined); // stale: its owner is gone
+    const stillStale = await isStale(aside, bootTime);
+    if (!stillStale) {
+      // We moved a live lock that replaced the stale one: put it back and refuse.
+      await link(aside, file).catch(() => undefined);
+      await unlink(aside).catch(() => undefined);
+      return null;
+    }
+    await unlink(aside).catch(() => undefined);
   }
-  throw new Error(`another backup or prune is running (lock ${file})`);
+  return null;
 }
 
 function pidAlive(pid: number): boolean {

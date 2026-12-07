@@ -218,19 +218,21 @@ async function prune(root: string, yes: boolean, today: string, log: (l: string)
       for (const o of doomedObjects) {
         const bucketDir = path.join(root, 'objects', o.bucket);
         const file = path.join(bucketDir, ...o.key.split('/'));
+        // Log first: the record may list one file whose delete then failed, never miss one.
+        await record.appendFile(`${o.bucket}\t${o.key}\t${sizes.get(`${o.bucket}\0${o.key}`) ?? 0}\n`);
         try {
           await unlink(file);
         } catch (e) {
           if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
-            throw new Error(`prune failed after deleting ${done} of ${doomedObjects.length}: ${(e as Error).message}`, {
-              cause: e,
-            });
+            throw new Error(
+              `prune failed after deleting ${done} of ${doomedObjects.length} (the deletion log may list one file that was not deleted, ${o.bucket}/${o.key}): ${(e as Error).message}`,
+              { cause: e },
+            );
           }
           done += 1; // already gone
           continue;
         }
         done += 1;
-        await record.appendFile(`${o.bucket}\t${o.key}\t${sizes.get(`${o.bucket}\0${o.key}`) ?? 0}\n`);
         await removeEmptyUp(path.dirname(file), bucketDir);
       }
     } finally {
