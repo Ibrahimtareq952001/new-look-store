@@ -63,3 +63,19 @@ Ibrahim decided to keep the patch as it is.
 - Neither variant made the five cache tests more reliable than the baseline. Each passed 20/20 with one worker.
 - A narrow boundary around only the sizes, availability and price was never built or measured. It is in the backlog as NLK-110.
 - Nothing changes in the code. The "Consequences" above still apply on every Next upgrade.
+
+## Addendum, 2026-12-08: a visit joined a render that began before the save (NLK-116)
+
+`admin-settings.spec.ts` failed now and then in CI: the first visit to `/` about 1 s after a settings save showed the old address, hours or WhatsApp number (`:20` in 7 of 52 runs, `:33` in 3). The retry passed.
+
+- Next's `ResponseCache.get` runs one render per page at a time. A request for a page that is already rendering waits for that render and gets its result (`getBatcher`; `revalidateBatcher` does the same for regenerations). The key is the page alone, so nothing checks when that render began.
+- A render of `/` that began before the save had already read the shop details. A visit after the save joined it and was served the old details. The page that render stored was already marked stale by the addendum above, so the next visit was right.
+- In CI the earlier render most likely came from `admin-products.spec.ts` on the other admin worker. Its size saves warm the lists, `/` among them, and those renders take 1–2 s under load.
+- Evidence: a test holds that render in the database (`LOCK TABLE product_images`) across a settings save. Before the fix it failed 3 of 3. The visit 1.005 s after the save answered got a body identical to the early render's, byte for byte, with the old address. With `NEXT_PRIVATE_DEBUG_CACHE=1`, the server log showed no cache read for `/ar` between the save's `updateTag` and the early render's write.
+
+The fix adds to the same patch. Both batch keys now end with the time of the latest tag expiry on this server, read from the tags manifest. A request that comes after an expiry gets a new key: it starts its own render and never joins one that began before the expiry. Requests between two expiries still share one render, as before. The change is in `dist/server` and `dist/esm`, and as one inserted expression in each of the two prebuilt runtimes `next start` loads, `app-page-turbo.runtime.prod.js` and `app-route-turbo.runtime.prod.js`. A module-load log of `next start` confirmed which files it loads.
+
+- Tests: `admin-settings.spec.ts`, "a visit after a settings save shows the new address while a render of the home page from before the save is still going". Before the fix it failed 3 of 3. After it, it passed 3 of 3 and then 5 of 5. The whole spec passed 10 of 10 with one worker.
+- Next's own re-renders still work: `admin-products.spec.ts` run 4 times gave 0 failed re-renders (`NEXT_STATIC_GEN_BAILOUT`) and 32 of 32 passed with one worker. With 4 workers the copies change the same sizes and fail on each other, with the old patch too (4 failed before, 6 after, 0 bailouts in both).
+- Cost: one more render only for a request that comes while a render from before a save is still going.
+- On a Next upgrade, also check whether `ResponseCache` still joins a running render without looking at tag expiries. If it does, port this change, and rerun the test above.
