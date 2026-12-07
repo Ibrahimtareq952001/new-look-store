@@ -559,6 +559,103 @@ test("a colour's English name records its Arabic name", async () => {
   expect(v!.colorNameEnFrom).toBe(arabicFingerprint('كحلي'));
 });
 
+test('creating a product records the Arabic behind its English description and material', async () => {
+  const base = draft();
+  const { code } = await createProduct(
+    t.db,
+    editor,
+    {
+      ...base,
+      nameEn: 'Test shirt',
+      descriptionAr: 'قماش ناعم',
+      descriptionEn: 'Soft fabric',
+      materialAr: 'قطن',
+      materialEn: 'Cotton',
+    },
+    'hidden',
+  );
+  const row = await sourceOf(code);
+  expect(row.nameEnFrom).toBe(arabicFingerprint(row.nameAr));
+  expect(row.descriptionEnFrom).toBe(arabicFingerprint('قماش ناعم'));
+  expect(row.materialEnFrom).toBe(arabicFingerprint('قطن'));
+
+  // English left empty: nothing was translated, so no record.
+  const bare = await createProduct(
+    t.db,
+    editor,
+    { ...base, descriptionAr: 'قماش ناعم', materialAr: 'قطن' },
+    'hidden',
+  );
+  const none = await sourceOf(bare.code);
+  expect(none.descriptionEnFrom).toBeNull();
+  expect(none.materialEnFrom).toBeNull();
+});
+
+test("creating a product records the Arabic behind its first colour's English name", async () => {
+  const base = draft();
+  const { code } = await createProduct(
+    t.db,
+    editor,
+    { ...base, colour: { ...base.colour, nameEn: 'White' } },
+    'hidden',
+  );
+  const row = await sourceOf(code);
+  const [v] = await t.db.select().from(variants).where(eq(variants.productId, row.id));
+  expect(v!.colorNameEn).toBe('White');
+  expect(v!.colorNameEnFrom).toBe(arabicFingerprint('أبيض'));
+
+  const bare = await sourceOf((await createProduct(t.db, editor, base, 'hidden')).code);
+  const [bv] = await t.db.select().from(variants).where(eq(variants.productId, bare.id));
+  expect(bv!.colorNameEnFrom).toBeNull();
+});
+
+test("the edit form's colours record the Arabic name, and keep the record when only the Arabic changes", async () => {
+  const { code } = await publishedProduct(['40']);
+  const colourRow = async () => {
+    const row = await sourceOf(code);
+    return (await t.db.select().from(variants).where(eq(variants.productId, row.id)))[0]!;
+  };
+  const id = (await colourRow()).id;
+  await updateProduct(t.db, editor, code, {
+    ...(await edits(code)),
+    colours: [{ variantId: id, nameEn: 'White' }],
+  });
+  const first = await colourRow();
+  expect(first.colorNameEnFrom).toBe(arabicFingerprint(first.colorNameAr));
+
+  // Only the Arabic changes (straight in the database; updateProduct edits no colour's Arabic): the record stays.
+  await t.db.update(variants).set({ colorNameAr: 'أبيض ناصع' }).where(eq(variants.id, id));
+  await updateProduct(t.db, editor, code, {
+    ...(await edits(code)),
+    colours: [{ variantId: id, nameEn: 'White' }],
+  });
+  const after = await colourRow();
+  expect(after.colorNameEnFrom).toBe(first.colorNameEnFrom);
+  expect(isStale(after.colorNameEn, after.colorNameEnFrom, arabicFingerprint(after.colorNameAr))).toBe(true);
+
+  // Changing the English now records the current Arabic.
+  await updateProduct(t.db, editor, code, {
+    ...(await edits(code)),
+    colours: [{ variantId: id, nameEn: 'Snow white' }],
+  });
+  const renewed = await colourRow();
+  expect(renewed.colorNameEnFrom).toBe(arabicFingerprint('أبيض ناصع'));
+});
+
+test('the status never becomes STALE', async () => {
+  const { code } = await publishedProduct(['40']);
+  await translateAll(code);
+  const row = await sourceOf(code);
+  const [v] = await t.db.select().from(variants).where(eq(variants.productId, row.id));
+  await updateProduct(t.db, editor, code, { ...(await edits(code)), nameAr: 'قميص جديد' });
+  await t.db.update(variants).set({ colorNameAr: 'أبيض ناصع' }).where(eq(variants.id, v!.id));
+  await updateProduct(t.db, editor, code, await edits(code));
+  const after = await sourceOf(code);
+  // The English is stale by now, yet the status is still only COMPLETE.
+  expect(isStale(after.nameEn, after.nameEnFrom, arabicFingerprint(after.nameAr))).toBe(true);
+  expect((await getAdminProduct(t.db, code))!.translationStatus).toBe('COMPLETE');
+});
+
 // ── the list ──
 
 test('the list is newest first and searches names and codes', async () => {
