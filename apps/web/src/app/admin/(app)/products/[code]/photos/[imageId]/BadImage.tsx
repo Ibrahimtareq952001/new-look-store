@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 import { copy } from '@/lib/admin/copy';
+import { photoFailureLine } from '@/lib/admin/styled';
 import { AdminHeader } from '@/components/admin/AdminHeader';
 import { useConfirm } from '@/components/admin/ConfirmDialog';
 import { BadImageIcon, RetryIcon } from '@/components/admin/icons';
@@ -32,21 +33,29 @@ export function BadImage({ edit, name, colour, imageId, originalUrl, rejectedUrl
   const confirm = useConfirm();
   const [pending, start] = useTransition();
 
-  /** Each choice is saved, then back to the edit screen with "اتحفظ ✓", as a P5 photo edit. */
+  /**
+   * Each choice is saved, then back to the edit screen with "اتحفظ ✓", as a P5 photo edit. With the
+   * worker down "جرّب المعالجة تاني" changes nothing: this screen stays, saying the cleaning is not
+   * available now (decision 2026-12-07, 35110ee). It is read again then, so a photo the queue left
+   * FAILED in the meantime goes to the edit screen (the page redirects anything not COLOR_CHANGED).
+   */
   const act = (call: () => Promise<EditResult>) =>
     start(async () => {
       let res: EditResult;
       try {
         res = await call();
       } catch {
-        toast(copy.toast.offline);
+        toast(photoFailureLine('network'));
         return;
       }
       if (res.ok) {
         toast(copy.toast.saved);
         router.replace(edit);
       } else if (res.reason === 'login') router.push('/admin/login');
-      else toast(copy.toast.offline);
+      else {
+        toast(photoFailureLine(res.reason));
+        if (res.reason === 'unavailable') router.refresh();
+      }
     });
 
   const remove = async () => {

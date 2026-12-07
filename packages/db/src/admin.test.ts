@@ -4,7 +4,7 @@ import {
   parseCatalogQuery,
   validateProductForm,
   NUMBERS,
-  STYLE_PENDING_LIMIT_MS,
+  AI_QUEUE_STALL_MS,
   type ProductDraft,
 } from '@newlook/core';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
@@ -1138,7 +1138,7 @@ test("the edit screen reads each photo's styling, a stale PENDING as FAILED, and
   await styleAs(waiting!.id, { styleStatus: 'PENDING', stylePendingAt: new Date() });
   await styleAs(stale!.id, {
     styleStatus: 'PENDING',
-    stylePendingAt: new Date(Date.now() - STYLE_PENDING_LIMIT_MS - 60_000),
+    stylePendingAt: new Date(Date.now() - AI_QUEUE_STALL_MS - 60_000),
   });
   await styleAs(kept!.id, { styleStatus: 'READY', styledKey: 'styled/kept.webp', useOriginal: true });
 

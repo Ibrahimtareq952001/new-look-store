@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { uploads, users } from '@newlook/db';
+import { aiJobs, uploads, users } from '@newlook/db';
+import { createJob, getJob } from '@newlook/db/ai';
 import { createTestDb, type TestDb } from '@newlook/db/test-utils';
 import { eq } from 'drizzle-orm';
 import { startStyleExpiry } from './expiry';
@@ -65,11 +66,36 @@ describe('the style expiry timer', () => {
     }
   });
 
+  it('the sweep also fails a job the queue left waiting for 10 minutes, at its own clock', async () => {
+    const { id } = await createJob(t.db, null, 'TRANSLATE', {
+      kind: 'TRANSLATE',
+      nameAr: 'قميص',
+      descriptionAr: null,
+      materialAr: null,
+      colorNamesAr: [],
+    });
+    await t.db.update(aiJobs).set({ createdAt: new Date() }).where(eq(aiJobs.id, id));
+    const logs: string[] = [];
+    const later = new Date(Date.now() + 11 * 60_000);
+    const timer = startStyleExpiry({ db: t.db, intervalMs: 50, now: () => later, log: (m) => logs.push(m) });
+    try {
+      await until(async () => (await getJob(t.db, id))?.status === 'FAILED');
+      expect(await getJob(t.db, id)).toMatchObject({ error: 'stalled' });
+      await until(async () => logs.some((m) => /1 AI job/.test(m)));
+    } finally {
+      timer.stop();
+    }
+  });
+
   it('an error is logged, never thrown, and the timer keeps going; stop() ends it', async () => {
     const logs: string[] = [];
     let calls = 0;
     const broken = {
       update: () => {
+        calls++;
+        throw new Error('db down');
+      },
+      select: () => {
         calls++;
         throw new Error('db down');
       },

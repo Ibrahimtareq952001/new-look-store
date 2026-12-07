@@ -6,10 +6,12 @@
  *   401 no session · 400 a malformed id, or more than 40 · 200 [{ id, styleStatus }]
  *
  * Only the person's own uploads are answered; an upload a save has consumed is simply left out.
- * `styleStatus` is the one to show: a photo PENDING past its limit is FAILED (effectiveStyleStatus).
+ * `styleStatus` is the one to show (effectiveStyleStatus): a PENDING the 2026-12-07 rule fails is
+ * FAILED, and with no worker heartbeat every PENDING is FAILED at once.
  */
 import { NextResponse, type NextRequest } from 'next/server';
 import { uploadStyles } from '@newlook/db/ai';
+import { isWorkerAlive } from '@/lib/admin/ai';
 import { getCurrentUser } from '@/lib/auth/current';
 import { getDb } from '@/lib/server/clients';
 
@@ -32,5 +34,7 @@ export async function GET(req: NextRequest) {
   if (ids.length > MAX_IDS || !ids.every((id) => UUID.test(id))) {
     return NextResponse.json({ error: 'ids' }, { status: 400, headers: noStore });
   }
-  return NextResponse.json(await uploadStyles(getDb(), user.id, ids, new Date()), { headers: noStore });
+  return NextResponse.json(await uploadStyles(getDb(), user.id, ids, new Date(), await isWorkerAlive()), {
+    headers: noStore,
+  });
 }

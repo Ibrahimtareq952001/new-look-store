@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { startTransition, useEffect, useRef, useState, useTransition, type ChangeEvent } from 'react';
 import type { StyleStatus } from '@newlook/core/ai';
 import { copy } from '@/lib/admin/copy';
+import { photoFailureLine } from '@/lib/admin/styled';
 import {
   addImagesAction,
   deleteImageAction,
@@ -60,7 +61,10 @@ export function ColoursSection({ code, colours }: { code: string; colours: EditC
   );
 }
 
-/** Answers that need the person: log in again, too many photos, or "try again". */
+/**
+ * Answers that need the person: log in again, too many photos, the cleaning not available now (no
+ * worker, decision 2026-12-07), or "try again".
+ */
 function useAnswer() {
   const router = useRouter();
   const toast = useToast();
@@ -69,12 +73,12 @@ function useAnswer() {
     try {
       res = await call();
     } catch {
-      toast(copy.toast.offline);
+      toast(photoFailureLine('network'));
       return false;
     }
     if (res.ok) return true;
     if (res.reason === 'login') router.push('/admin/login');
-    else toast(res.reason === 'limit' ? copy.photo.limit : copy.toast.offline);
+    else toast(photoFailureLine(res.reason));
     return false;
   };
 }
@@ -153,20 +157,23 @@ function ColourCard({
    */
   const [photoPending, startPhoto] = useTransition();
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const photoAction = (key: string, call: () => Promise<EditResult>, saved: boolean) => {
+  const photoAction = (key: string, call: () => Promise<EditResult>, saved: boolean, always = false) => {
     setBusyKey(key);
     startPhoto(async () => {
-      if (!(await answer(call))) return;
-      if (saved) toast(copy.toast.saved);
+      const ok = await answer(call);
+      if (!ok && !always) return;
+      if (ok && saved) toast(copy.toast.saved);
       startTransition(() => router.refresh());
     });
   };
 
   /**
    * "جرّب تاني" on a photo whose styling failed, and "جرّب المعالجة تاني" on a kept original: it
-   * shows "بتتنضّف…" once the answer is in (retryStyle also lets go of the kept original).
+   * shows "بتتنضّف…" once the answer is in. With the worker down nothing on the photo changes and the
+   * screen says the cleaning is not available now (decision 2026-12-07, 35110ee). The screen is read
+   * again on that answer too: if the queue failed after the heartbeat was seen, the photo is FAILED.
    */
-  const restyle = (key: string) => photoAction(key, () => restyleAction(key), false);
+  const restyle = (key: string) => photoAction(key, () => restyleAction(key), false, true);
 
   /** "استخدم الأصلية" on a cleaned photo: the site shows its clean copy, as from StateBadImage. */
   const keepOriginal = (key: string) => photoAction(key, () => keepOriginalAction(key), true);

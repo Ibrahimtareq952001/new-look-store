@@ -173,3 +173,13 @@ export async function alphaCutout(
     .png()
     .toBuffer();
 }
+
+/**
+ * The Redis the tests that write their own keys use: REDIS_URL's server, database 1 (the e2e's,
+ * never the shop's database 0). Every key goes under a test prefix of its own and is deleted after.
+ */
+export function testRedisUrl(): string {
+  const url = new URL(process.env.REDIS_URL ?? 'redis://localhost:16379');
+  url.pathname = '/1';
+  return url.toString();
+}

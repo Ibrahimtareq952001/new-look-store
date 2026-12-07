@@ -85,6 +85,20 @@
       "when": 1796594771019,
       "tag": "0011_translation_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796656862584,
+      "tag": "0012_ai_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796660167727,
+      "tag": "0013_style_times_ms",
+      "breakpoints": true
     }
   ]
 }

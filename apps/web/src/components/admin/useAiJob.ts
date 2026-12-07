@@ -10,14 +10,17 @@ export type JobStatus = 'idle' | SuggestJob['status'];
  * One AI job at a time for a screen (P6): suggestions from the photos, or a translation. `start`
  * makes a job, at most one at once however often it is called (a triple tap is one job), and
  * answers 'login' when the session is gone (a tap then goes to the login screen, as every P5
- * action does). The job is then polled (watchJob) until DONE (`onDone` with what `parse` read,
- * once), FAILED, 150 s, or the screen unmounts. Nothing here waits for the AI: the screen works
- * the same whatever the job does.
+ * action does). With the worker or the queue down, the start's answer is the failure itself, with
+ * no poll (decision 2026-12-07). Otherwise the job is polled (watchJob) until DONE (`onDone` with
+ * what `parse` read, once), FAILED, its kind's running limit `limitMs` from the worker's start of it
+ * plus a grace, or the screen unmounts. After a failure `start` works again at once. Nothing here
+ * waits for the AI: the screen works the same whatever the job does.
  */
 export function useAiJob<A extends unknown[], T>(
   startAction: (...args: A) => Promise<SuggestionsResult>,
   parse: (x: unknown) => T | null,
   onDone: (result: T) => void,
+  limitMs: number,
 ) {
   const [job, setJob] = useState<SuggestJob | null>(null);
   const [starting, setStarting] = useState(false);
@@ -55,9 +58,9 @@ export function useAiJob<A extends unknown[], T>(
         },
         failed: () => setJob({ ...job, status: 'failed' }),
       },
-      { parse: (x) => latest.current.parse(x) },
+      { parse: (x) => latest.current.parse(x), limitMs },
     );
-  }, [job]);
+  }, [job, limitMs]);
 
   const status: JobStatus = starting ? 'waiting' : (job?.status ?? 'idle');
   /** `resume`: a job kept elsewhere (the add screen's draft, after a reload), polled again if still waiting. */

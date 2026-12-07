@@ -1,4 +1,5 @@
-import { loadConfig } from './config';
+import { AI_RUNNING_LIMIT_MS } from '@newlook/core/ai';
+import { loadConfig, MAX_AI_TIMEOUT_MS } from './config';
 
 const env = {
   REDIS_URL: 'redis://localhost:16379',
@@ -40,5 +41,19 @@ describe('loadConfig', () => {
     expect(() => loadConfig(prod)).not.toThrow();
     // Outside production the placeholder is fine (local dev).
     expect(() => loadConfig({ ...env, AI_TOKEN: 'change-me-ai' })).not.toThrow();
+  });
+
+  it("refuses a cutout timeout that would outlast the photo's 3-minute running limit (review I2)", () => {
+    // The cutout, then the S3 reads and writes and the colour check, must all fit in the limit, or a
+    // healthy worker's photos are failed while they still run, and their results never land.
+    expect(MAX_AI_TIMEOUT_MS).toBe(AI_RUNNING_LIMIT_MS.STYLE - 30_000);
+    expect(loadConfig({ ...env, AI_TIMEOUT_MS: String(MAX_AI_TIMEOUT_MS) }).aiTimeoutMs).toBe(
+      MAX_AI_TIMEOUT_MS,
+    );
+    for (const v of [MAX_AI_TIMEOUT_MS + 1, AI_RUNNING_LIMIT_MS.STYLE, 240_000])
+      expect(() => loadConfig({ ...env, AI_TIMEOUT_MS: String(v) })).toThrow(
+        /AI_TIMEOUT_MS must be at most 150000 .*3-minute/,
+      );
+    expect(loadConfig(env).aiTimeoutMs).toBeLessThanOrEqual(MAX_AI_TIMEOUT_MS);
   });
 });

@@ -51,3 +51,17 @@ test('the phone-only touch specs run on the phone, never on the desktop', () => 
   expect(desktop.test('site-journey.spec.ts')).toBe(true);
   expect(desktop.test('site-touch-phone.spec.ts')).toBe(false);
 });
+
+test('the first server queues for the e2e worker; the second under a prefix no worker serves (2026-12-07)', async () => {
+  const { E2E_NO_WORKER_PREFIX, E2E_QUEUE_PREFIX } = await import('./ai-env');
+  const prefixOf = (port: number) =>
+    servers.find((s) => String(s.url) === `http://localhost:${port}/admin/login`)?.env?.AI_QUEUE_PREFIX;
+  const worker = servers.find((s) => s.cwd === '../worker');
+  expect(worker?.env?.AI_QUEUE_PREFIX).toBe(E2E_QUEUE_PREFIX);
+  expect(prefixOf(3100)).toBe(E2E_QUEUE_PREFIX);
+  expect(prefixOf(3101)).toBe(E2E_NO_WORKER_PREFIX);
+  expect(E2E_NO_WORKER_PREFIX).not.toBe(E2E_QUEUE_PREFIX);
+  // The spec that needs it runs with the publish specs, not in the plain admin project.
+  expect((project('admin-publish')?.testMatch as RegExp).test('admin-ai-down.spec.ts')).toBe(true);
+  expect((project('admin')?.testIgnore as RegExp).test('admin-ai-down.spec.ts')).toBe(true);
+});

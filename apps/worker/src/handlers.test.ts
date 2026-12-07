@@ -168,25 +168,30 @@ describe('handleSuggest', () => {
     expect(await getJob(t.db, id)).toMatchObject({ status: 'FAILED', error });
   });
 
-  it('a job older than 150 s fails as timeout without calling the AI', async () => {
+  it('a job that waited long in the queue still runs: its 150 s count from its start (2026-12-07)', async () => {
     const key = `${run}/old.webp`;
     await put(key, await photo());
     ai.handler = (_req, res) => json(res, 200, { suggestion: SUGGESTION });
     const { id } = await createJob(t.db, editor.id, 'SUGGEST', subject([key]));
-    await aged(id, 151);
+    await aged(id, 20 * 60); // 20 minutes behind photos
+    const before = Date.now();
     await handleSuggest(deps, id);
-    expect(await getJob(t.db, id)).toMatchObject({ status: 'FAILED', error: 'timeout' });
-    expect(ai.seen).toHaveLength(0);
+    const job = await getJob(t.db, id);
+    expect(job).toMatchObject({ status: 'DONE', result: SUGGESTION });
+    expect(job!.startedAt!.getTime()).toBeGreaterThanOrEqual(before - 1_000); // set by the start
+    expect(JSON.parse(ai.seen[0]!.body.toString()).deadline_s).toBeGreaterThan(145);
   });
 
-  it('our own fetch gives up when the budget runs out, and that is a timeout', async () => {
+  it('our own fetch gives up when the running limit runs out, and that is a timeout', async () => {
     const key = `${run}/slow.webp`;
     await put(key, await photo());
     ai.handler = () => undefined; // never answers
     const { id } = await createJob(t.db, editor.id, 'SUGGEST', subject([key]));
-    await aged(id, 149); // about a second left
+    // The clock: the start is now, every later reading 149 s on (about a second left).
+    let readings = 0;
+    const now = () => new Date(Date.now() + (readings++ === 0 ? 0 : 149_000));
     const started = Date.now();
-    await handleSuggest(deps, id);
+    await handleSuggest({ ...deps, now }, id);
     expect(Date.now() - started).toBeLessThan(4_000);
     expect(await getJob(t.db, id)).toMatchObject({ status: 'FAILED', error: 'timeout' });
     expect(JSON.parse(ai.seen[0]!.body.toString()).deadline_s).toBeLessThanOrEqual(1.5);
@@ -235,15 +240,19 @@ describe('handleTranslate', () => {
       materialAr: 'قطن',
       colorNamesAr: ['أزرق'],
     });
-    expect(deadline_s).toBeGreaterThan(145);
+    expect(deadline_s).toBeGreaterThan(55);
+    expect(deadline_s).toBeLessThanOrEqual(60);
   });
 
-  it('a translate job older than 150 s fails as timeout, and a 503 as unavailable', async () => {
+  it('a translation gets 60 s from its start, however long it waited; a 503 is unavailable', async () => {
+    ai.handler = (_req, res) => json(res, 200, TRANSLATION);
     const old = await createJob(t.db, editor.id, 'TRANSLATE', translateSubject);
     await aged(old.id, 200);
     await handleTranslate(deps, old.id);
-    expect(await getJob(t.db, old.id)).toMatchObject({ status: 'FAILED', error: 'timeout' });
-    expect(ai.seen).toHaveLength(0);
+    expect(await getJob(t.db, old.id)).toMatchObject({ status: 'DONE', result: TRANSLATION });
+    const { deadline_s } = JSON.parse(ai.seen[0]!.body.toString());
+    expect(deadline_s).toBeGreaterThan(55);
+    expect(deadline_s).toBeLessThanOrEqual(60);
 
     ai.handler = (_req, res) => json(res, 503, { error: 'unavailable' });
     const down = await createJob(t.db, editor.id, 'TRANSLATE', translateSubject);
@@ -549,10 +558,26 @@ describe('handleStyle', () => {
     expect(site.seen).toHaveLength(0);
   });
 
-  it('the AI being down throws, so the queue retries', async () => {
+  it('the AI being down throws, so the queue retries; the photo waits again meanwhile', async () => {
     const u = await pendingUpload();
     ai.handler = (_req, res) => json(res, 503, { error: 'unavailable' });
     await expect(handleStyle(deps, { uploadId: u.id })).rejects.toThrow(/unavailable/);
-    expect((await uploadRow(u.id)).styleStatus).toBe('PENDING'); // not final yet
+    // Not final yet, and not running: its 3 minutes start again with the next attempt.
+    expect(await uploadRow(u.id)).toMatchObject({ styleStatus: 'PENDING', styleStartedAt: null });
+  });
+
+  it("marks the photo started right before the AI call, at the worker's clock; the result clears it", async () => {
+    const u = await pendingUpload();
+    const at = new Date('2026-12-07T10:00:00Z');
+    let startedDuringCall: Date | null = null;
+    ai.handler = async (req, res) => {
+      startedDuringCall = (await uploadRow(u.id)).styleStartedAt;
+      await cutoutOk(req, res);
+    };
+    await handleStyle({ ...deps, now: () => at }, { uploadId: u.id });
+    expect(startedDuringCall).toEqual(at);
+    const row = await uploadRow(u.id);
+    putKeys.push(row.styledKey!);
+    expect(row).toMatchObject({ styleStatus: 'READY', styleStartedAt: null });
   });
 });

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { DeleteObjectsCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { AI_QUEUE, jobOptionsFor, type AiQueueData } from '@newlook/core/ai';
 import { uploads, users } from '@newlook/db';
-import { createJob, getJob } from '@newlook/db/ai';
+import { createJob, getJob, queueMovedAt } from '@newlook/db/ai';
 import { createS3Client, s3ConfigFromEnv } from '@newlook/db/s3';
 import { seed } from '@newlook/db/seed';
 import { createTestDb, type TestDb } from '@newlook/db/test-utils';
@@ -12,9 +12,9 @@ import { Redis } from 'ioredis';
 import { createAiClient } from './ai-client';
 import type { Deps } from './handlers';
 import { createAiWorker } from './queue';
-import { json, photo, startFake, type Fake } from './test-support';
+import { json, photo, startFake, testRedisUrl, type Fake } from './test-support';
 
-const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:16379';
+const redisUrl = testRedisUrl(); // database 1, never the shop's 0
 const s3cfg = s3ConfigFromEnv();
 const s3 = createS3Client(s3cfg);
 const run = `worker-queue-${randomBytes(4).toString('hex')}`;
@@ -121,6 +121,23 @@ describe('the AI queue', () => {
     expect((await getJob(t.db, id))!.result).toEqual({ nameAr: 'قميص' });
   });
 
+  it("every finished item moves the queue, at the worker's clock (decision 2026-12-07)", async () => {
+    const at = new Date(Date.now() + 3_600_000); // later than any move before it: the queue only moves forward
+    ai.handler = (_req, res) => json(res, 502, { error: 'bad_output' }); // a FAILED job counts too
+    const { id } = await createJob(t.db, userId, 'TRANSLATE', {
+      kind: 'TRANSLATE',
+      nameAr: 'قميص',
+      descriptionAr: null,
+      materialAr: null,
+      colorNamesAr: [],
+    });
+    worker = createAiWorker({ connection: conn, prefix, concurrency: 1, deps: { ...deps, now: () => at } });
+    const data: AiQueueData = { kind: 'TRANSLATE', jobId: id };
+    await queue.add('x', data, jobOptionsFor(data));
+    await until(async () => (await queueMovedAt(t.db))?.getTime() === at.getTime());
+    expect(await getJob(t.db, id)).toMatchObject({ status: 'FAILED', error: 'bad_output' });
+  });
+
   it('AI down for both attempts ends FAILED', async () => {
     const k = randomBytes(4).toString('hex');
     const publicKey = `${run}/clean-${k}.webp`;
@@ -146,7 +163,8 @@ describe('the AI queue', () => {
       .returning();
     ai.seen.length = 0;
     ai.handler = (_req, res) => json(res, 503, { error: 'unavailable' });
-    worker = createAiWorker({ connection: conn, prefix, concurrency: 1, deps });
+    const at = new Date(Date.now() + 2 * 3_600_000);
+    worker = createAiWorker({ connection: conn, prefix, concurrency: 1, deps: { ...deps, now: () => at } });
 
     const data: AiQueueData = { kind: 'STYLE', target: { uploadId: u!.id } };
     // The real backoff is 30 s; shorten it so the test does not wait.
@@ -157,5 +175,7 @@ describe('the AI queue', () => {
         (await t.db.select().from(uploads).where(eq(uploads.id, u!.id)))[0]!.styleStatus === 'FAILED',
     );
     expect(ai.seen.filter((r) => r.url === '/cutout')).toHaveLength(2); // two attempts, then FAILED
+    // The final failure moved the queue as well (a first attempt that is retried does not).
+    await until(async () => (await queueMovedAt(t.db))?.getTime() === at.getTime());
   });
 });

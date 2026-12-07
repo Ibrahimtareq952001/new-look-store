@@ -300,6 +300,11 @@ export const copy = {
     rejectedHint: 'اللون مش مظبوط',
     useOriginal: 'استخدم الأصلية', // :115
     restyle: 'جرّب المعالجة تاني', // :115
+    /**
+     * "جرّب المعالجة تاني" or a photo's "جرّب تاني" with the worker down: nothing on the photo changes
+     * (approved 2026-12-07, docs/decisions.md 35110ee). A press that never got an answer stays toast.offline.
+     */
+    unavailable: 'المعالجة مش متاحة دلوقتي. جرّب تاني بعد شوية.',
     delete: 'امسح الصورة دي', // :115
     note: 'الصورة الأصلية بتتحفظ دايمًا ومابتتمسحش. النظام بيقارن لون القطعة قبل وبعد، ولو الفرق كبير بيظهر التنبيه ده.', // :116
   },

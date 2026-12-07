@@ -80,12 +80,22 @@ export async function createSizeSystemAction(nameAr: string, valuesText: string)
   }
 }
 
-export type SuggestionsResult = { ok: true; jobId: string } | { ok: false; reason: 'login' | 'error' };
+/** 'unavailable': the worker or the queue is down, and the job already FAILED: the failure, at once. */
+export type SuggestionsResult =
+  { ok: true; jobId: string } | { ok: false; reason: 'login' | 'error' | 'unavailable' };
+
+const startAnswer = (started: { jobId: string; queued: boolean } | null): SuggestionsResult =>
+  !started
+    ? { ok: false, reason: 'error' }
+    : started.queued
+      ? { ok: true, jobId: started.jobId }
+      : { ok: false, reason: 'unavailable' };
 
 /**
  * Suggestions from photos (P6): a job from the person's own uploads (the first three, in the
  * order given). The form then polls /admin/api/ai/jobs/[id]. Starting never waits for the AI: when
- * the queue is down the job is already FAILED and the form says so at once.
+ * the queue or the worker is down the job is already FAILED, and this answer says so, so the form
+ * shows the failure on it, without a poll (decision 2026-12-07).
  */
 export async function startSuggestionsAction(uploadIds: string[]): Promise<SuggestionsResult> {
   const actor = await asActor();
@@ -94,8 +104,7 @@ export async function startSuggestionsAction(uploadIds: string[]): Promise<Sugge
     return { ok: false, reason: 'error' };
   }
   try {
-    const started = await startSuggestions(getDb(), actor.id, uploadIds);
-    return started ? { ok: true, jobId: started.jobId } : { ok: false, reason: 'error' };
+    return startAnswer(await startSuggestions(getDb(), actor.id, uploadIds));
   } catch (error) {
     console.error('startSuggestionsAction', error);
     return { ok: false, reason: 'error' };
@@ -107,13 +116,13 @@ export async function startSuggestionsAction(uploadIds: string[]): Promise<Sugge
  * screen, "ترجم الناقص" on the edit screen. A TRANSLATE job from a saved product or the Arabic on
  * screen (startTranslation, in lib/admin/ai.ts); the screen then polls it as it polls suggestions.
  * Nothing is written to the product: the English comes back to the form for the person to save.
+ * With the queue or the worker down, the answer is the failure, as startSuggestionsAction.
  */
 export async function startTranslationAction(source: TranslationSource): Promise<SuggestionsResult> {
   const actor = await asActor();
   if (!actor) return { ok: false, reason: 'login' };
   try {
-    const started = await startTranslation(getDb(), actor.id, source);
-    return started ? { ok: true, jobId: started.jobId } : { ok: false, reason: 'error' };
+    return startAnswer(await startTranslation(getDb(), actor.id, source));
   } catch (error) {
     console.error('startTranslationAction', error);
     return { ok: false, reason: 'error' };

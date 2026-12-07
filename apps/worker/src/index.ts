@@ -4,13 +4,16 @@ import { Redis } from 'ioredis';
 import { createAiClient } from './ai-client';
 import { loadConfig } from './config';
 import { startStyleExpiry } from './expiry';
-import { startHeartbeat } from './heartbeat';
+import { redisHeartbeat, startHeartbeat } from './heartbeat';
 import { createAiWorker } from './queue';
 
 const cfg = loadConfig();
 const { db, pool } = createDb(cfg.databaseUrl);
 // BullMQ needs a connection that retries forever, not one that gives up per command.
 const connection = new Redis(cfg.redisUrl, { maxRetriesPerRequest: null });
+// The heartbeat's own connection: one that gives up, so a Redis outage can't pile up its beats.
+const beatConnection = new Redis(cfg.redisUrl, { maxRetriesPerRequest: 1 });
+beatConnection.on('error', () => undefined); // each beat logs its own failure
 
 const worker = createAiWorker({
   connection,
@@ -26,20 +29,26 @@ const worker = createAiWorker({
     internalToken: cfg.internalToken,
   },
 });
-// Only once Redis answers: the e2e run waits for this line before its first test.
 await worker.waitUntilReady();
+// The file for the compose healthcheck, and `<prefix>:worker-alive` in Redis for the web (2026-12-07).
+const heartbeat = startHeartbeat({
+  isAlive: () => worker.isRunning(),
+  ...redisHeartbeat(beatConnection, cfg.queuePrefix),
+});
+await heartbeat.first;
+// Only once Redis answers and the web can see the heartbeat: the e2e run waits for this line.
 console.log(`worker: queue "ai" ready, concurrency ${cfg.concurrency}`);
 
 const expiry = startStyleExpiry({ db });
-const heartbeat = startHeartbeat({ isAlive: () => worker.isRunning() });
 
 let stopping = false;
 async function stop(): Promise<void> {
   if (stopping) return;
   stopping = true;
   expiry.stop();
-  heartbeat.stop();
+  await heartbeat.stop(); // deletes the key first: the web reads "down" from now on
   await worker.close(); // lets a running job finish
+  beatConnection.disconnect();
   connection.disconnect();
   await pool.end();
   process.exit(0);

@@ -1,7 +1,13 @@
 import {
+  AI_CLIENT_GRACE_MS,
   AI_QUEUE,
-  STYLE_PENDING_LIMIT_MS,
+  AI_QUEUE_STALL_MS,
+  AI_RUNNING_LIMIT_MS,
+  WORKER_ALIVE_TTL_MS,
+  WORKER_BEAT_MS,
+  aiItemFailure,
   effectiveStyleStatus,
+  workerAliveKey,
   imageKeyOf,
   jobOptionsFor,
   mergeSuggestion,
@@ -161,11 +167,16 @@ describe('mergeSuggestion', () => {
 
 describe('imageKeyOf', () => {
   const base = { processedKey: 'p.webp', styledKey: 's.webp', useOriginal: false };
-  it('picks styled only when READY and not useOriginal', () => {
+  it('picks the styled copy whenever there is one and the family did not keep the original', () => {
     expect(imageKeyOf({ ...base, styleStatus: 'READY' })).toBe('s.webp');
     expect(imageKeyOf({ ...base, styleStatus: 'READY', useOriginal: true })).toBe('p.webp');
-    for (const styleStatus of ['NONE', 'PENDING', 'FAILED', 'COLOR_CHANGED'] as const) {
-      expect(imageKeyOf({ ...base, styleStatus })).toBe('p.webp');
+    expect(imageKeyOf({ ...base, styledKey: null, styleStatus: 'NONE' })).toBe('p.webp');
+  });
+  it('keeps the previous styled copy while a new styling runs, and when it fails (decision 2026-12-07, 35110ee)', () => {
+    // styled_key only ever holds a READY result: a restyle leaves it until the new one is READY.
+    for (const styleStatus of ['PENDING', 'FAILED', 'COLOR_CHANGED'] as const) {
+      expect(imageKeyOf({ ...base, styleStatus })).toBe('s.webp');
+      expect(imageKeyOf({ ...base, styleStatus, useOriginal: true })).toBe('p.webp');
     }
   });
   it('never picks the rejected copy of a photo whose colour moved (Task 9b)', () => {
@@ -181,30 +192,124 @@ describe('imageKeyOf', () => {
   });
 });
 
-describe('effectiveStyleStatus', () => {
-  const now = new Date('2026-12-06T12:00:00Z');
-  const ago = (ms: number) => new Date(now.getTime() - ms);
-
-  it('the limit is 10 minutes', () => {
-    expect(STYLE_PENDING_LIMIT_MS).toBe(600_000);
+describe('the AI limits (decision 2026-12-07)', () => {
+  it('running limits from the moment the worker starts: translation 60 s, suggestions 150 s, styling 3 min', () => {
+    expect(AI_RUNNING_LIMIT_MS).toEqual({ TRANSLATE: 60_000, SUGGEST: 150_000, STYLE: 180_000 });
   });
-  it('PENDING for 9 min 59 s is still PENDING', () => {
-    expect(effectiveStyleStatus({ styleStatus: 'PENDING', stylePendingAt: ago(599_000) }, now)).toBe(
+  it('a waiting item fails only after 10 minutes with no movement in the queue', () => {
+    expect(AI_QUEUE_STALL_MS).toBe(600_000);
+  });
+  it('the worker beats every 30 s and its key lives 90 s, as the compose healthcheck', () => {
+    expect(WORKER_BEAT_MS).toBe(30_000);
+    expect(WORKER_ALIVE_TTL_MS).toBe(90_000);
+  });
+  it("the phone's grace past a running limit is small: under three polls", () => {
+    expect(AI_CLIENT_GRACE_MS).toBe(5_000);
+  });
+  it("the heartbeat key is named from the queue prefix, BullMQ's `bull` when unset", () => {
+    expect(workerAliveKey('e2e')).toBe('e2e:worker-alive');
+    expect(workerAliveKey(undefined)).toBe('bull:worker-alive');
+    expect(workerAliveKey('')).toBe('bull:worker-alive');
+  });
+});
+
+describe('aiItemFailure (one rule for the worker sweep, the web reads and the jobs route)', () => {
+  const now = new Date('2026-12-07T12:00:00Z');
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const up = (movedAt: Date | null = null) => ({ alive: true, movedAt });
+
+  it('no heartbeat fails a waiting and a running item at once, as unavailable', () => {
+    const down = { alive: false, movedAt: now };
+    expect(aiItemFailure({ kind: 'TRANSLATE', queuedAt: now, startedAt: null }, down, now)).toBe(
+      'unavailable',
+    );
+    expect(aiItemFailure({ kind: 'STYLE', queuedAt: ago(1_000), startedAt: now }, down, now)).toBe(
+      'unavailable',
+    );
+  });
+
+  it('a running item fails past its own limit, counted from its start, never from its queueing', () => {
+    for (const [kind, limit] of Object.entries(AI_RUNNING_LIMIT_MS) as [
+      keyof typeof AI_RUNNING_LIMIT_MS,
+      number,
+    ][]) {
+      const queuedAt = ago(limit * 5); // waited long before it started: does not count
+      expect(aiItemFailure({ kind, queuedAt, startedAt: ago(limit - 1_000) }, up(), now), kind).toBeNull();
+      expect(aiItemFailure({ kind, queuedAt, startedAt: ago(limit + 1_000) }, up(), now), kind).toBe(
+        'timeout',
+      );
+    }
+  });
+
+  it('a running translation fails after 60 s; a running photo after 3 min', () => {
+    expect(
+      aiItemFailure({ kind: 'TRANSLATE', queuedAt: ago(61_000), startedAt: ago(61_000) }, up(), now),
+    ).toBe('timeout');
+    expect(
+      aiItemFailure({ kind: 'STYLE', queuedAt: ago(170_000), startedAt: ago(170_000) }, up(), now),
+    ).toBeNull();
+    expect(aiItemFailure({ kind: 'STYLE', queuedAt: ago(181_000), startedAt: ago(181_000) }, up(), now)).toBe(
+      'timeout',
+    );
+  });
+
+  it('a waiting item behind a moving queue never fails, however long it has waited', () => {
+    const item = { kind: 'STYLE' as const, queuedAt: ago(30 * 60_000), startedAt: null };
+    expect(aiItemFailure(item, up(ago(9 * 60_000)), now)).toBeNull();
+    expect(aiItemFailure(item, up(ago(1_000)), now)).toBeNull();
+  });
+
+  it('a waiting item fails as stalled after 10 min with no movement: from max(its queueing, the last move)', () => {
+    const item = { kind: 'SUGGEST' as const, queuedAt: ago(20 * 60_000), startedAt: null };
+    expect(aiItemFailure(item, up(ago(10 * 60_000 + 1_000)), now)).toBe('stalled');
+    expect(aiItemFailure(item, up(null), now)).toBe('stalled'); // the queue never moved
+    // Queued after the last move: its own 10 minutes.
+    const late = { kind: 'TRANSLATE' as const, queuedAt: ago(9 * 60_000), startedAt: null };
+    expect(aiItemFailure(late, up(ago(60 * 60_000)), now)).toBeNull();
+    expect(aiItemFailure({ ...late, queuedAt: ago(10 * 60_000 + 1_000) }, up(ago(60 * 60_000)), now)).toBe(
+      'stalled',
+    );
+  });
+
+  it('a waiting item with no queueing time fails (it can never be judged)', () => {
+    expect(aiItemFailure({ kind: 'STYLE', queuedAt: null, startedAt: null }, up(now), now)).toBe('stalled');
+  });
+});
+
+describe('effectiveStyleStatus (NLK-94, under the 2026-12-07 rule)', () => {
+  const now = new Date('2026-12-07T12:00:00Z');
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const up = { alive: true, movedAt: null };
+  const pending = (stylePendingAt: Date | null, styleStartedAt: Date | null = null) => ({
+    styleStatus: 'PENDING' as const,
+    stylePendingAt,
+    styleStartedAt,
+  });
+
+  it('PENDING and waiting for 9 min 59 s with no movement is still PENDING; 10 min 1 s is FAILED', () => {
+    expect(effectiveStyleStatus(pending(ago(599_000)), now, up)).toBe('PENDING');
+    expect(effectiveStyleStatus(pending(ago(601_000)), now, up)).toBe('FAILED');
+  });
+  it('PENDING and waiting for 17 min behind a queue that moved a minute ago is still PENDING', () => {
+    expect(effectiveStyleStatus(pending(ago(17 * 60_000)), now, { alive: true, movedAt: ago(60_000) })).toBe(
       'PENDING',
     );
   });
-  it('PENDING for 10 min 1 s is FAILED', () => {
-    expect(effectiveStyleStatus({ styleStatus: 'PENDING', stylePendingAt: ago(601_000) }, now)).toBe(
-      'FAILED',
-    );
+  it('PENDING and started 2 min 59 s ago is PENDING; 3 min 1 s is FAILED', () => {
+    expect(effectiveStyleStatus(pending(ago(900_000), ago(179_000)), now, up)).toBe('PENDING');
+    expect(effectiveStyleStatus(pending(ago(181_000), ago(181_000)), now, up)).toBe('FAILED');
+  });
+  it('PENDING with no worker heartbeat is FAILED at once', () => {
+    expect(effectiveStyleStatus(pending(now), now, { alive: false, movedAt: now })).toBe('FAILED');
   });
   it('PENDING with no start time is FAILED', () => {
-    expect(effectiveStyleStatus({ styleStatus: 'PENDING', stylePendingAt: null }, now)).toBe('FAILED');
+    expect(effectiveStyleStatus(pending(null), now, up)).toBe('FAILED');
   });
-  it('every other status is unchanged, however old', () => {
+  it('every other status is unchanged, however old, and with the worker down', () => {
     for (const styleStatus of ['NONE', 'READY', 'FAILED', 'COLOR_CHANGED'] as const) {
-      expect(effectiveStyleStatus({ styleStatus, stylePendingAt: ago(3_600_000) }, now)).toBe(styleStatus);
-      expect(effectiveStyleStatus({ styleStatus, stylePendingAt: null }, now)).toBe(styleStatus);
+      const s = { styleStatus, stylePendingAt: ago(3_600_000), styleStartedAt: ago(3_600_000) };
+      expect(effectiveStyleStatus(s, now, up)).toBe(styleStatus);
+      expect(effectiveStyleStatus(s, now, { alive: false, movedAt: null })).toBe(styleStatus);
     }
   });
 });
@@ -218,6 +323,12 @@ describe('the AI queue contract', () => {
       p({ kind: 'TRANSLATE', jobId: 'a' }),
       p({ kind: 'STYLE', target: { uploadId: 'a' } }),
     ]).toEqual([1, 2, 3]);
+  });
+
+  it('translations and suggestions go ahead of photo styling (decision 2026-12-07)', () => {
+    const style = jobOptionsFor({ kind: 'STYLE', target: { uploadId: 'a' } }).priority;
+    for (const kind of ['SUGGEST', 'TRANSLATE'] as const)
+      expect(jobOptionsFor({ kind, jobId: 'a' }).priority).toBeLessThan(style); // lower runs sooner
   });
 
   it('suggest and translate try once; styling twice with a 30 s backoff', () => {

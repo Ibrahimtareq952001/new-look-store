@@ -14,6 +14,13 @@ export const E2E_INTERNAL_TOKEN = 'e2e-internal-token';
  */
 export const E2E_QUEUE_PREFIX = 'e2e';
 /**
+ * The second e2e web server (the SITE_PUBLIC one) queues under this prefix, which no worker serves:
+ * its `<prefix>:worker-alive` heartbeat is never there, so on it every AI button meets a worker
+ * that is down (admin-ai-down.spec.ts, decision 2026-12-07), while the e2e worker keeps running for
+ * the first server's specs. Its own specs (sitemap, robots) queue nothing.
+ */
+export const E2E_NO_WORKER_PREFIX = 'e2e-no-worker';
+/**
  * How long a spec waits on an AI job (a poll, or a toHaveValue/toBeVisible that ends with one): the
  * worker runs one job at a time, after the photos the specs beside it uploaded. A longer wait
  * that is already in a spec (a photo through the whole pipeline) stays as it is.

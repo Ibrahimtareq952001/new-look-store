@@ -4,7 +4,7 @@
  * Listed rule: a product shows when it is visible and some colour has at least one available
  * size AND at least one READY photo with a processed_key. A colour with no ready photo is left
  * out entirely. A colour with photos and no available size stays (the sold-out colour state).
- * The display key is displayKey below: the styled photo only when READY and not use_original, else processed_key.
+ * The display key is displayKey below: the styled photo whenever there is one and not use_original, else processed_key.
  * A deleted colour (variants.deleted_at, P5) is never shown and never makes a product sellable.
  */
 import {
@@ -96,11 +96,12 @@ const contains = (s: string) => `%${s.replace(/[!%_]/g, '!$&')}%`;
 
 /**
  * The photo the site shows (the one rule, used by every query that picks an image key; core's
- * imageKeyOf has the same table): the styled one only when READY and the family did not keep
- * the original.
+ * imageKeyOf has the same table): the styled one whenever there is one and the family did not keep
+ * the original. styled_key only ever holds a READY result, so while a new styling runs, or after it
+ * fails, the site keeps the previous styled copy (decision 2026-12-07, 35110ee).
  */
 const displayKey = (i: SQL) =>
-  sql`(CASE WHEN ${i}.style_status = 'READY' AND NOT ${i}.use_original THEN ${i}.styled_key ELSE ${i}.processed_key END)`;
+  sql`(CASE WHEN ${i}.styled_key IS NOT NULL AND NOT ${i}.use_original THEN ${i}.styled_key ELSE ${i}.processed_key END)`;
 
 const readyImage = (v: SQL) =>
   sql`EXISTS (SELECT 1 FROM product_images i WHERE i.variant_id = ${v}.id AND i.deleted_at IS NULL AND i.status = 'READY' AND i.processed_key IS NOT NULL)`;

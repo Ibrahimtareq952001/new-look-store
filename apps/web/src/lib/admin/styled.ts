@@ -3,6 +3,7 @@
  * asks about. Pure, so the screens and the tests share it.
  */
 import type { StyleStatus } from '@newlook/core/ai';
+import { copy } from './copy';
 
 /** "بتتنضّف…" / "اتنضّفت" / "صورة أصلية" (AdminAddPhotos, p2-admin-copy.md:36). */
 export type PhotoTag = 'cleaning' | 'cleaned' | 'original';
@@ -27,4 +28,16 @@ export function toPoll(
   known: Readonly<Record<string, StyleStatus | null>>,
 ): string[] {
   return ids.filter((id) => known[id] === undefined || known[id] === 'PENDING');
+}
+
+/**
+ * What a photo button says when it did not go through: `network` is a press that never got its
+ * answer; the rest are the action's own reasons (EditResult). With the worker down the cleaning is
+ * "not available now" (decision 2026-12-07, 35110ee); too many photos is the limit; anything else is
+ * "try again", as before.
+ */
+export function photoFailureLine(reason: string): string {
+  if (reason === 'unavailable') return copy.styled.unavailable;
+  if (reason === 'limit') return copy.photo.limit;
+  return copy.toast.offline;
 }
