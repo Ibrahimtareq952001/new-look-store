@@ -9,6 +9,7 @@ import {
   effectiveStyleStatus,
   workerAliveKey,
   imageKeyOf,
+  siteShowsStyled,
   jobOptionsFor,
   mergeSuggestion,
   type AiQueueData,
@@ -162,6 +163,28 @@ describe('mergeSuggestion', () => {
     expect(suggested.has('nameAr')).toBe(false);
     expect(suggested.has('occasions')).toBe(false);
     expect(form.typeKey).toBe('');
+  });
+});
+
+describe('siteShowsStyled: the one rule for the styled copy on the site', () => {
+  const statuses = ['NONE', 'PENDING', 'READY', 'FAILED', 'COLOR_CHANGED'] as const;
+  it('is true exactly when there is a styled copy and the original is not kept, whatever the status', () => {
+    for (const styleStatus of statuses)
+      for (const styledKey of ['s.webp', null])
+        for (const useOriginal of [false, true]) {
+          const row = { styledKey, useOriginal, styleStatus };
+          expect(siteShowsStyled(row), `${styleStatus} ${styledKey} ${useOriginal}`).toBe(
+            styledKey !== null && !useOriginal,
+          );
+        }
+  });
+  it('agrees with imageKeyOf on every combination', () => {
+    for (const styleStatus of statuses)
+      for (const styledKey of ['s.webp', null])
+        for (const useOriginal of [false, true]) {
+          const i = { processedKey: 'p.webp', styledKey, useOriginal, styleStatus };
+          expect(imageKeyOf(i) === 's.webp').toBe(siteShowsStyled(i));
+        }
   });
 });
 

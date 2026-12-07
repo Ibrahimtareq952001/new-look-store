@@ -11,6 +11,7 @@ import {
   effectiveStyleStatus,
   expandRange,
   imageKeyOf,
+  siteShowsStyled,
   isStale,
   nextSource,
   normalizeArabic,
@@ -410,15 +411,19 @@ type ImageRow = {
 const dateOf = (s: string | null) => (s ? new Date(s) : null);
 
 function adminImage(i: ImageRow, now: Date, queue: AiQueueView): AdminImage {
-  const styleStatus = effectiveStyleStatus(
-    {
-      styleStatus: i.styleStatus,
-      stylePendingAt: dateOf(i.stylePendingAt),
-      styleStartedAt: dateOf(i.styleStartedAt),
-    },
-    now,
-    queue,
-  );
+  // The admin says what the site shows: a photo the site shows styled is READY here, whatever its
+  // stored status (a failed or running restyle leaves the earlier styled copy up, NLK-114).
+  const styleStatus: StyleStatus = siteShowsStyled(i)
+    ? 'READY'
+    : effectiveStyleStatus(
+        {
+          styleStatus: i.styleStatus,
+          stylePendingAt: dateOf(i.stylePendingAt),
+          styleStartedAt: dateOf(i.styleStartedAt),
+        },
+        now,
+        queue,
+      );
   return {
     id: i.id,
     position: i.position,
@@ -1204,17 +1209,43 @@ export async function setUseOriginal(
 }
 
 /**
+ * The code of the product whose photo the site shows styled (siteShowsStyled), else null (also for
+ * an unknown or deleted photo, which retryStyle reports). A read, so the worker check can come after it.
+ */
+export async function styledOnSite(db: Db, imageId: string): Promise<string | null> {
+  if (!isUuid(imageId)) return null;
+  const [row] = await db
+    .select({
+      code: products.code,
+      styledKey: productImages.styledKey,
+      useOriginal: productImages.useOriginal,
+    })
+    .from(productImages)
+    .innerJoin(variants, eq(variants.id, productImages.variantId))
+    .innerJoin(products, eq(products.id, variants.productId))
+    .where(and(eq(productImages.id, imageId), isNull(productImages.deletedAt)));
+  return row && siteShowsStyled(row) ? row.code : null;
+}
+
+/**
  * "جرّب المعالجة تاني", and "جرّب تاني" on a photo whose styling failed (P6): the photo is PENDING
  * again, with its clock started as setStyleResult starts it, so the worker's next result lands and
  * a dead worker still ends as FAILED. What the site shows does not change here (decision 2026-12-07,
  * 35110ee): a styled copy stays until the new result is READY (setStyleResult replaces it only then).
  * A kept original stays too: asking for the cleaned photo again lets go of the kept original and of
- * the styled copy the family turned down, so the site goes on showing the clean copy. The caller
- * checks the worker's heartbeat first and queues STYLE for `{ imageId }` after this (lib/admin/ai.ts).
+ * the styled copy the family turned down, so the site goes on showing the clean copy.
+ * A photo whose site copy is the styled one (siteShowsStyled) is left as it is: `restyled: false`.
+ * The caller checks the worker's heartbeat first and queues STYLE for `{ imageId }` after this (lib/admin/ai.ts).
  */
-export async function retryStyle(db: Db, actor: Actor, imageId: string): Promise<{ code: string }> {
+export async function retryStyle(
+  db: Db,
+  actor: Actor,
+  imageId: string,
+): Promise<{ code: string; restyled: boolean }> {
   return db.transaction(async (tx) => {
     const { img, code } = await imageForUpdate(tx, imageId);
+    // The site shows the styled copy: nothing to redo, so no write, no audit (NLK-114).
+    if (siteShowsStyled(img)) return { code, restyled: false };
     await tx
       .update(productImages)
       .set({
@@ -1231,7 +1262,7 @@ export async function retryStyle(db: Db, actor: Actor, imageId: string): Promise
       imageId,
       from: img.styleStatus,
     });
-    return { code };
+    return { code, restyled: true };
   });
 }
 

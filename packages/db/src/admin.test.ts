@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  imageKeyOf,
   isStale,
   parseCatalogQuery,
   validateProductForm,
@@ -1233,7 +1234,7 @@ test('retryStyle marks the photo PENDING with its clock started, audited, and to
     { now: string },
   ];
 
-  expect(await retryStyle(t.db, editor, a!.id)).toEqual({ code });
+  expect(await retryStyle(t.db, editor, a!.id)).toEqual({ code, restyled: true });
 
   const after = await imageRow(a!.id);
   // "جرّب المعالجة تاني" asks for the cleaned photo again, so the kept original is let go.
@@ -1255,4 +1256,69 @@ test('retryStyle marks the photo PENDING with its clock started, audited, and to
   expect((await getAdminProduct(t.db, code))!.variants[0]!.images[0]!.styleStatus).toBe('PENDING');
   await setStyleResult(t.db, { imageId: a!.id }, { status: 'READY', styledKey: 'styled/again.webp' });
   expect((await getListedProduct(t.db, code))!.variants[0]!.imageKeys[0]).toBe('styled/again.webp');
+});
+
+test('the edit screen reads a photo the site shows styled as READY, whatever its stored status (NLK-114)', async () => {
+  const { code, rows } = await productWithPhotos(5);
+  const [failed, moved, pending, keptOriginal, noCopy] = rows;
+  const styled = 'styled/earlier.webp';
+  await styleAs(failed!.id, { styleStatus: 'FAILED', styledKey: styled });
+  await styleAs(moved!.id, {
+    styleStatus: 'COLOR_CHANGED',
+    styledKey: styled,
+    colorDelta: 14,
+    rejectedKey: `rejected/${moved!.id}.webp`,
+  });
+  await styleAs(pending!.id, { styleStatus: 'PENDING', styledKey: styled, stylePendingAt: new Date() });
+  await styleAs(keptOriginal!.id, { styleStatus: 'FAILED', styledKey: styled, useOriginal: true });
+  await styleAs(noCopy!.id, { styleStatus: 'FAILED' });
+  const images = (await getAdminProduct(t.db, code, { alive: true }))!.variants[0]!.images;
+  const read = (id: string) => images.find((i) => i.id === id)!;
+  for (const r of [failed, moved, pending]) {
+    expect(read(r!.id)).toMatchObject({ styleStatus: 'READY', publicKey: styled, rejectedKey: null });
+  }
+  // A kept original, or no styled copy at all: the stored status stands.
+  expect(read(keptOriginal!.id)).toMatchObject({ styleStatus: 'FAILED', publicKey: keptOriginal!.processedKey });
+  expect(read(noCopy!.id).styleStatus).toBe('FAILED');
+});
+
+test('retryStyle does nothing for a photo the site shows styled: no write, no audit (NLK-114)', async () => {
+  const { code, rows } = await productWithPhotos(1);
+  const [a] = rows;
+  await styleAs(a!.id, { styleStatus: 'READY', styledKey: 'styled/a.webp' });
+  for (const styleStatus of ['READY', 'FAILED', 'COLOR_CHANGED', 'PENDING'] as const) {
+    await styleAs(a!.id, { styleStatus, styledKey: 'styled/a.webp' });
+    const before = await imageRow(a!.id);
+    expect(await retryStyle(t.db, editor, a!.id)).toEqual({ code, restyled: false });
+    expect(await imageRow(a!.id)).toEqual(before);
+  }
+  expect(await auditsOf(code, 'image.restyle')).toHaveLength(0);
+});
+
+test('the SQL displayKey agrees with imageKeyOf on every status x styled copy x kept original (NLK-114)', async () => {
+  const combos = (['NONE', 'PENDING', 'READY', 'FAILED', 'COLOR_CHANGED'] as const).flatMap((styleStatus) =>
+    [null, 'styled/c.webp'].flatMap((styledKey) =>
+      [false, true].map((useOriginal) => ({ styleStatus, styledKey, useOriginal })),
+    ),
+  );
+  const { code, rows } = await productWithPhotos(8);
+  // Eight photos at a time (the limit): 20 combinations in three rounds.
+  for (let from = 0; from < combos.length; from += rows.length) {
+    const round = combos.slice(from, from + rows.length);
+    await Promise.all(
+      round.map((c, n) =>
+        styleAs(rows[n]!.id, {
+          ...c,
+          // READY always has its styled copy (a table check).
+          styledKey: c.styleStatus === 'READY' ? 'styled/c.webp' : c.styledKey,
+          stylePendingAt: new Date(),
+        }),
+      ),
+    );
+    const listed = (await getListedProduct(t.db, code))!.variants[0]!.imageKeys;
+    const byPosition = await Promise.all(rows.map((r) => imageRow(r.id)));
+    round.forEach((_, n) => {
+      expect(listed[n], JSON.stringify(round[n])).toBe(imageKeyOf(byPosition[n]!));
+    });
+  }
 });

@@ -187,14 +187,13 @@ describe('with no worker heartbeat, every AI button fails at once (decision 2026
 
   it('"جرّب المعالجة تاني" touches nothing: the photo, its copies and its clocks stay, and nothing is audited (decision 2026-12-07, 35110ee)', async () => {
     const photos = [
-      await aPhoto({ styleStatus: 'READY', styledKey: 'styled/kept.webp' }),
+      await aPhoto({ styleStatus: 'FAILED' }),
       await aPhoto({
         styleStatus: 'COLOR_CHANGED',
         colorDelta: 12,
-        styledKey: 'styled/before.webp',
         rejectedKey: 'rejected/r.webp',
       }),
-      await aPhoto({ styleStatus: 'FAILED', styledKey: 'styled/older.webp' }),
+      await aPhoto({ styleStatus: 'FAILED' }),
       await aPhoto({ styleStatus: 'READY', styledKey: 'styled/turned-down.webp', useOriginal: true }),
     ];
     const row = async (id: string) =>
@@ -213,7 +212,11 @@ describe('with no worker heartbeat, every AI button fails at once (decision 2026
   });
 
   it('a Redis that does not answer counts as down: nothing is touched either', async () => {
-    const { actor, imageId } = await aPhoto({ styleStatus: 'READY', styledKey: 'styled/stays.webp' });
+    const { actor, imageId } = await aPhoto({
+      styleStatus: 'READY',
+      styledKey: 'styled/stays.webp',
+      useOriginal: true,
+    });
     const before = (await t.db.select().from(productImages).where(eq(productImages.id, imageId)))[0];
     const mute = async () => new Promise<{ alive: boolean }>(() => undefined);
     const add = vi.fn(async () => true);
@@ -369,12 +372,34 @@ describe('restyle ("جرّب المعالجة تاني" and a failed photo\'s "�
     expect(rows.filter((r) => r.entityId === code)).toHaveLength(1);
   });
 
-  it('when the add fails after the heartbeat was seen, the photo goes back to FAILED, keeping its styled copy', async () => {
-    const { actor, code, imageId } = await aPhoto({ styleStatus: 'READY', styledKey: 'styled/kept.webp' });
+  it('when the add fails after the heartbeat was seen, a kept original goes back to FAILED, with no styled copy', async () => {
+    const { actor, code, imageId } = await aPhoto({
+      styleStatus: 'READY',
+      styledKey: 'styled/kept.webp',
+      useOriginal: true,
+    });
     expect(await restyle(t.db, actor, imageId, async () => false, up)).toEqual({ code, queued: false });
     expect(await imageStyle(imageId)).toEqual({ s: 'FAILED', at: null });
     const [row] = await t.db.select().from(productImages).where(eq(productImages.id, imageId));
-    expect(row!.styledKey).toBe('styled/kept.webp');
+    expect(row).toMatchObject({ styledKey: null, useOriginal: false });
+  });
+
+  it('a photo the site shows styled is not restyled: nothing written, audited or queued, and the answer refreshes the screen (NLK-114)', async () => {
+    for (const styleStatus of ['READY', 'FAILED', 'COLOR_CHANGED'] as const) {
+      const { actor, code, imageId } = await aPhoto({ styleStatus, styledKey: 'styled/shown.webp' });
+      const before = (await t.db.select().from(productImages).where(eq(productImages.id, imageId)))[0];
+      const add = vi.fn(async () => true);
+      expect(await restyle(t.db, actor, imageId, add, up)).toEqual({ code, queued: true });
+      // Even with no heartbeat: it is not the cleaning that is asked for.
+      expect(await restyle(t.db, actor, imageId, add, async () => ({ alive: false }))).toEqual({
+        code,
+        queued: true,
+      });
+      expect(add).not.toHaveBeenCalled();
+      expect((await t.db.select().from(productImages).where(eq(productImages.id, imageId)))[0]).toEqual(before);
+      const rows = await t.db.select().from(auditLogs).where(eq(auditLogs.action, 'image.restyle'));
+      expect(rows.filter((r) => r.entityId === code)).toHaveLength(0);
+    }
   });
 });
 

@@ -15,7 +15,7 @@ import {
   type AiQueueData,
 } from '@newlook/core/ai';
 import { products, uploads, variants, type Db } from '@newlook/db';
-import { retryStyle, type Actor } from '@newlook/db/admin';
+import { retryStyle, styledOnSite, type Actor } from '@newlook/db/admin';
 import { createJob, failJob, setStyleResult } from '@newlook/db/ai';
 import { getRedis } from '@/lib/server/clients';
 
@@ -158,6 +158,8 @@ export async function queueStyling(db: Db, uploadId: string, add: Enqueue = enqu
  *   site keeps the photo it showed until the new result is READY (retryStyle, setStyleResult).
  * - If that add still fails (Redis went away in between), the photo goes back to FAILED (unless a
  *   result already landed), keeping its styled copy, so it shows its "جرّب تاني" again.
+ * - A photo the site shows styled (siteShowsStyled) is not restyled: no write, no audit, no queue, and
+ *   the answer is as for a queued one, so the screen re-renders as READY (NLK-114).
  * Throws what retryStyle throws (an unknown or deleted photo).
  */
 export async function restyle(
@@ -167,9 +169,14 @@ export async function restyle(
   add: Enqueue = enqueue,
   worker: WorkerCheck = isWorkerAlive,
 ): Promise<{ code: string | null; queued: boolean }> {
+  // The site shows the styled copy: nothing to redo, whatever the worker. The screen refreshes to
+  // READY (NLK-114).
+  const shown = await styledOnSite(db, imageId);
+  if (shown) return { code: shown, queued: true };
   const seen = await bounded(worker(), ENQUEUE_TIMEOUT_MS).catch(() => ({ alive: false }));
   if (!seen.alive) return { code: null, queued: false };
-  const { code } = await retryStyle(db, actor, imageId);
+  const { code, restyled } = await retryStyle(db, actor, imageId);
+  if (!restyled) return { code, queued: true }; // it became styled in the meantime
   if (await add({ kind: 'STYLE', target: { imageId } })) return { code, queued: true };
   try {
     await setStyleResult(db, { imageId }, { status: 'FAILED' });
