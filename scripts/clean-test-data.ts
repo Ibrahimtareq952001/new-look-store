@@ -8,6 +8,7 @@
  * the objects. Runs only on `newlook` or a test database. Prints database and bucket names,
  * never a connection string.
  */
+import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { DeleteObjectsCommand, type S3Client } from '@aws-sdk/client-s3';
 import {
@@ -26,7 +27,7 @@ import {
   walkInLogs,
   type Db,
 } from '@newlook/db';
-import { E2E_BUCKETS, E2E_DATABASE, refuseUnlessDevDatabase } from '@newlook/db/guard';
+import { E2E_DATABASE, parseUrl, refuseUnlessDevDatabase } from '@newlook/db/guard';
 import { createS3Client, s3ConfigFromEnv } from '@newlook/db/s3';
 import { and, asc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import { listBucket, parseDbUrl } from './backup';
@@ -389,52 +390,174 @@ export async function runCleanup(
 
 // ── the command ──
 
-/** `newlook_test`, or a `createTestDb` database (`t_<hex>`). */
-const TEST_DATABASE = /^(newlook_test|t_[0-9a-f]+)$/;
+/** The CLI runs only on the shop's dev stores: this database and exactly these buckets. */
+export const DEV_DATABASE = 'newlook';
+export const DEV_BUCKETS = { originals: 'originals', public: 'public' } as const;
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
 
-export function cleanupTarget(env: Record<string, string | undefined>): {
+export interface CleanupTarget {
   database: string;
   databaseUrl: string;
   buckets: CleanupBuckets;
-} {
+  /** The S3 endpoint's host and port: never its credentials. */
+  s3: { host: string; port: number };
+}
+
+/**
+ * Where the CLI may run: the database `newlook` on this machine, the buckets `originals` and
+ * `public`, and an S3 on this machine. The tests call planCleanup/runCleanup directly on their own
+ * test database and buckets; the CLI never does. Errors name what they found, never a URL.
+ */
+export function cleanupTarget(env: Record<string, string | undefined>): CleanupTarget {
   refuseUnlessDevDatabase(env.DATABASE_URL, env);
   const databaseUrl = env.DATABASE_URL!;
   const database = parseDbUrl(databaseUrl).db;
   if (database === E2E_DATABASE)
     throw new Error(
-      `clean:test-data refuses "${E2E_DATABASE}": it cleans only the shop's dev database "newlook" (or a test database)`,
+      `clean:test-data refuses "${E2E_DATABASE}": it cleans only the shop's dev database "${DEV_DATABASE}"`,
     );
-  if (database !== 'newlook' && !TEST_DATABASE.test(database))
-    throw new Error(
-      `clean:test-data refuses the database "${database}": it runs only on "newlook" or a test database`,
-    );
+  if (database !== DEV_DATABASE)
+    throw new Error(`clean:test-data refuses the database "${database}": it runs only on "${DEV_DATABASE}"`);
   const buckets = {
-    originals: env.S3_BUCKET_ORIGINALS ?? 'originals',
-    public: env.S3_BUCKET_PUBLIC ?? 'public',
+    originals: env.S3_BUCKET_ORIGINALS ?? DEV_BUCKETS.originals,
+    public: env.S3_BUCKET_PUBLIC ?? DEV_BUCKETS.public,
   };
-  for (const bucket of Object.values(buckets))
-    if (bucket === E2E_BUCKETS.originals || bucket === E2E_BUCKETS.public)
-      throw new Error(`clean:test-data refuses the bucket "${bucket}": the e2e buckets aren't its target`);
-  return { database, databaseUrl, buckets };
+  for (const [name, found, required] of [
+    ['S3_BUCKET_ORIGINALS', buckets.originals, DEV_BUCKETS.originals],
+    ['S3_BUCKET_PUBLIC', buckets.public, DEV_BUCKETS.public],
+  ] as const)
+    if (found !== required)
+      throw new Error(
+        `clean:test-data refuses the bucket "${found}" (${name}): it runs only on "${required}"`,
+      );
+  const endpoint = parseUrl('S3_ENDPOINT', s3ConfigFromEnv(env).endpoint);
+  const host = endpoint.hostname.replace(/^\[(.*)\]$/, '$1');
+  if (!LOCAL_HOSTS.has(host))
+    throw new Error(`clean:test-data refuses the S3 at "${host}": it is not on this machine`);
+  const port = endpoint.port ? Number(endpoint.port) : endpoint.protocol === 'https:' ? 443 : 80;
+  return { database, databaseUrl, buckets, s3: { host, port } };
+}
+
+/** What the dry run shows and --yes checks: names, the S3 host and port, and the counts. */
+export interface PlanSummary {
+  database: string;
+  buckets: string[];
+  s3: string;
+  rows: Record<string, number>;
+  objects: Record<string, { count: number; bytes: number }>;
+}
+
+export function planSummary(
+  target: Pick<CleanupTarget, 'database' | 'buckets' | 's3'>,
+  plan: CleanupPlan,
+): PlanSummary {
+  const host = target.s3.host.includes(':') ? `[${target.s3.host}]` : target.s3.host;
+  return {
+    database: target.database,
+    buckets: [target.buckets.originals, target.buckets.public],
+    s3: `${host}:${target.s3.port}`,
+    rows: { ...plan.rows },
+    objects: Object.fromEntries(
+      Object.entries(plan.objects).map(([b, o]) => [b, { count: o.count, bytes: o.bytes }]),
+    ),
+  };
+}
+
+/** Path -> value of every leaf, keys sorted: the stable form both the hash and the diff use. */
+function leaves(v: unknown, path = '', out: [string, unknown][] = []): [string, unknown][] {
+  if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+    for (const k of Object.keys(v).sort())
+      leaves((v as Record<string, unknown>)[k], path ? `${path}.${k}` : k, out);
+  } else out.push([path, v]);
+  return out;
+}
+
+export function summaryHash(summary: PlanSummary): string {
+  return createHash('sha256')
+    .update(JSON.stringify(leaves(summary)))
+    .digest('hex')
+    .slice(0, 16);
+}
+
+function summaryDiff(was: PlanSummary, now: PlanSummary): string[] {
+  const a = new Map(leaves(was).map(([k, v]) => [k, JSON.stringify(v)]));
+  const b = new Map(leaves(now).map(([k, v]) => [k, JSON.stringify(v)]));
+  const out: string[] = [];
+  for (const k of [...new Set([...a.keys(), ...b.keys()])].sort())
+    if (a.get(k) !== b.get(k)) out.push(`${k}: ${a.get(k) ?? 'none'} -> ${b.get(k) ?? 'none'}`);
+  return out;
+}
+
+/**
+ * Null when --yes may go ahead: the new plan has the hash the dry run printed (or the dry run's
+ * summary, passed with --expect). Otherwise what is wrong, with the difference when known.
+ */
+export function expectationProblem(
+  now: PlanSummary,
+  expectHash: string | undefined,
+  expected?: PlanSummary,
+): string | null {
+  const want = expectHash ?? (expected ? summaryHash(expected) : undefined);
+  if (!want)
+    return '--yes needs --expect-hash <hash>: run the dry run first (`pnpm clean:test-data`), check its plan, then pass the hash it printed';
+  const got = summaryHash(now);
+  if (want === got) return null;
+  const diff = expected ? summaryDiff(expected, now) : [];
+  return (
+    `the plan changed since the dry run: it printed ${want}, the plan now is ${got}` +
+    (diff.length ? ` (${diff.join('; ')})` : ' (compare the summary above with the dry run)') +
+    '. Nothing was deleted; run the dry run again and check it'
+  );
+}
+
+export interface CleanupArgs {
+  yes: boolean;
+  expectHash?: string;
+  expect?: PlanSummary;
+}
+
+export function parseArgs(argv: readonly string[]): CleanupArgs {
+  const value = (flag: string): string | undefined => {
+    const eq = argv.find((a) => a.startsWith(`${flag}=`));
+    if (eq) return eq.slice(flag.length + 1);
+    const i = argv.indexOf(flag);
+    if (i === -1) return undefined;
+    const v = argv[i + 1];
+    if (v === undefined || v.startsWith('--')) throw new Error(`${flag} needs a value`);
+    return v;
+  };
+  const args: CleanupArgs = { yes: argv.includes('--yes'), expectHash: value('--expect-hash') };
+  const json = value('--expect');
+  if (json !== undefined) {
+    try {
+      args.expect = JSON.parse(json) as PlanSummary;
+    } catch {
+      throw new Error('--expect needs the summary JSON the dry run printed');
+    }
+  }
+  return args;
 }
 
 async function main(): Promise<void> {
-  const yes = process.argv.includes('--yes');
+  const args = parseArgs(process.argv.slice(2));
   const target = cleanupTarget(process.env);
   const { db, pool } = createDb(target.databaseUrl);
   const s3 = createS3Client(s3ConfigFromEnv());
   try {
     const plan = await planCleanup(db, s3, target.buckets);
-    const where = { database: target.database, buckets: [target.buckets.originals, target.buckets.public] };
-    console.log(JSON.stringify({ ...where, mode: yes ? 'delete' : 'dry run', plan }, null, 2));
-    if (!yes) {
+    const summary = planSummary(target, plan);
+    const hash = summaryHash(summary);
+    console.log(JSON.stringify({ mode: args.yes ? 'delete' : 'dry run', summary, hash, plan }, null, 2));
+    if (!args.yes) {
       console.error(
-        'dry run: nothing was changed. `pnpm clean:test-data -- --yes` deletes exactly this plan.',
+        `dry run: nothing was changed. To delete exactly this plan: pnpm clean:test-data -- --yes --expect-hash ${hash}`,
       );
       return;
     }
+    const problem = expectationProblem(summary, args.expectHash, args.expect);
+    if (problem) throw new Error(problem);
     const deleted = await runCleanup(db, s3, plan);
-    console.log(JSON.stringify({ ...where, deleted }, null, 2));
+    console.log(JSON.stringify({ database: summary.database, buckets: summary.buckets, deleted }, null, 2));
   } finally {
     s3.destroy();
     await pool.end();

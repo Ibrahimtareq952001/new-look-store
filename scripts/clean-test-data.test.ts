@@ -22,7 +22,17 @@ import { seed } from '@newlook/db/seed';
 import { createTestDb, TEST_BUCKETS, type TestDb } from '@newlook/db/test-utils';
 import { eq } from 'drizzle-orm';
 import { listBucket } from './backup';
-import { cleanupTarget, planCleanup, runCleanup, type CleanupBuckets } from './clean-test-data';
+import {
+  cleanupTarget,
+  expectationProblem,
+  parseArgs,
+  planCleanup,
+  planSummary,
+  runCleanup,
+  summaryHash,
+  type CleanupBuckets,
+  type CleanupPlan,
+} from './clean-test-data';
 
 // The target guard: pure.
 describe('cleanupTarget', () => {
@@ -38,9 +48,48 @@ describe('cleanupTarget', () => {
     });
   });
 
-  test('accepts a test database', () => {
-    expect(cleanupTarget(env('newlook_test')).database).toBe('newlook_test');
-    expect(cleanupTarget(env('t_0123456789ab')).database).toBe('t_0123456789ab');
+  test('refuses a test database: the CLI is for newlook only (the tests call planCleanup directly)', () => {
+    expect(() => cleanupTarget(env('newlook_test'))).toThrow(/"newlook_test"/);
+    expect(() => cleanupTarget(env('t_0123456789ab'))).toThrow(/"t_0123456789ab"/);
+  });
+
+  test('refuses any buckets but originals and public', () => {
+    expect(() => cleanupTarget(env('newlook', { S3_BUCKET_PUBLIC: 'newlook-test-public' }))).toThrow(
+      /newlook-test-public/,
+    );
+    expect(() => cleanupTarget(env('newlook', { S3_BUCKET_ORIGINALS: 'archive' }))).toThrow(/"archive"/);
+    expect(
+      cleanupTarget(env('newlook', { S3_BUCKET_ORIGINALS: 'originals', S3_BUCKET_PUBLIC: 'public' })).buckets,
+    ).toEqual({ originals: 'originals', public: 'public' });
+  });
+
+  test('runs only on a local S3, and names its host and port', () => {
+    expect(cleanupTarget(env('newlook')).s3).toEqual({ host: 'localhost', port: 8333 });
+    expect(cleanupTarget(env('newlook', { S3_ENDPOINT: 'http://127.0.0.1:9000' })).s3).toEqual({
+      host: '127.0.0.1',
+      port: 9000,
+    });
+    expect(cleanupTarget(env('newlook', { S3_ENDPOINT: 'http://[::1]:8333/' })).s3).toEqual({
+      host: '::1',
+      port: 8333,
+    });
+    expect(() => cleanupTarget(env('newlook', { S3_ENDPOINT: 'https://s3.example.com' }))).toThrow(
+      /s3\.example\.com.*not on this machine/,
+    );
+    expect(() => cleanupTarget(env('newlook', { S3_ENDPOINT: 'not a url' }))).toThrow(/S3_ENDPOINT/);
+  });
+
+  test('never puts an S3 credential in an error or the target', () => {
+    const creds = { S3_ACCESS_KEY: 'key-id-xyz', S3_SECRET_KEY: 'secret-xyz' };
+    expect(JSON.stringify(cleanupTarget(env('newlook', creds)))).not.toMatch(/key-id-xyz|secret-xyz/);
+    let message = '';
+    try {
+      cleanupTarget(env('newlook', { ...creds, S3_ENDPOINT: 'http://user:secret-xyz@s3.example.com' }));
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/not on this machine/);
+    expect(message).not.toMatch(/secret-xyz|user:/);
   });
 
   test('refuses the e2e database and its buckets', () => {
@@ -60,13 +109,87 @@ describe('cleanupTarget', () => {
   });
 
   test('never puts the connection string in an error', () => {
-    for (const db of ['newlook_e2e', 'shop']) {
+    for (const db of ['newlook_e2e', 'shop', 'newlook_test']) {
       try {
         cleanupTarget(env(db));
       } catch (e) {
         expect((e as Error).message).not.toMatch(/secret-pw|postgres(ql)?:/);
       }
     }
+  });
+});
+
+// --yes needs the hash the dry run printed: pure.
+describe('the dry run hash', () => {
+  const target = {
+    database: 'newlook',
+    buckets: { originals: 'originals', public: 'public' },
+    s3: { host: 'localhost', port: 8333 },
+  };
+  const plan = (users = 3): CleanupPlan => ({
+    rows: { users, sessions: 4, products: 1 },
+    objects: { originals: { count: 6, bytes: 600, mb: 0 }, public: { count: 2, bytes: 20, mb: 0 } },
+    examples: ['user e2e-owner'],
+    delete: {
+      uploads: [],
+      aiJobs: [],
+      auditLogs: [],
+      walkInLogs: [],
+      loginAttempts: [],
+      products: ['p1'],
+      users: ['u1', 'u2', 'u3'].slice(0, users),
+      objects: { originals: ['a'], public: ['b'] },
+    },
+  });
+
+  test('reads --yes and --expect-hash', () => {
+    expect(parseArgs([])).toEqual({ yes: false, expectHash: undefined });
+    expect(parseArgs(['--', '--yes', '--expect-hash', 'abc123'])).toEqual({
+      yes: true,
+      expectHash: 'abc123',
+    });
+    expect(parseArgs(['--yes', '--expect-hash=abc123'])).toEqual({ yes: true, expectHash: 'abc123' });
+    expect(() => parseArgs(['--yes', '--expect-hash'])).toThrow(/--expect-hash/);
+    const summary = planSummary(target, plan());
+    expect(parseArgs(['--yes', '--expect', JSON.stringify(summary)])).toEqual({ yes: true, expect: summary });
+    expect(() => parseArgs(['--yes', '--expect', '{oops'])).toThrow(/--expect/);
+  });
+
+  test('the summary holds names, host, port and counts only', () => {
+    const summary = planSummary(target, plan());
+    expect(summary).toEqual({
+      database: 'newlook',
+      buckets: ['originals', 'public'],
+      s3: 'localhost:8333',
+      rows: { users: 3, sessions: 4, products: 1 },
+      objects: { originals: { count: 6, bytes: 600 }, public: { count: 2, bytes: 20 } },
+    });
+  });
+
+  test('the hash is stable and changes with any count or name', () => {
+    const h = summaryHash(planSummary(target, plan()));
+    expect(h).toMatch(/^[0-9a-f]{16}$/);
+    expect(summaryHash(planSummary(target, plan()))).toBe(h);
+    expect(summaryHash(planSummary(target, plan(4)))).not.toBe(h);
+    expect(summaryHash(planSummary({ ...target, database: 'other' }, plan()))).not.toBe(h);
+    const more = plan();
+    more.objects.public!.count = 3;
+    expect(summaryHash(planSummary(target, more))).not.toBe(h);
+  });
+
+  test('--yes refuses without the hash, with another hash, and names what changed', () => {
+    const summary = planSummary(target, plan());
+    expect(expectationProblem(summary, undefined)).toMatch(/--expect-hash/);
+    expect(expectationProblem(summary, summaryHash(summary))).toBeNull();
+    const changed = planSummary(target, plan(4));
+    const problem = expectationProblem(changed, summaryHash(summary), summary);
+    expect(problem).toMatch(new RegExp(summaryHash(summary)));
+    expect(problem).toMatch(new RegExp(summaryHash(changed)));
+    // When the dry run's summary is at hand (same process, the tests), it names the difference.
+    expect(problem).toMatch(/rows\.users: 3 -> 4/);
+    // --expect <the dry run's summary JSON> instead of the hash: the same check, with the difference.
+    expect(expectationProblem(summary, undefined, summary)).toBeNull();
+    expect(expectationProblem(changed, undefined, summary)).toMatch(/rows\.users: 3 -> 4/);
   });
 });
 
