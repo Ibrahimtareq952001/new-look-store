@@ -14,6 +14,7 @@
     "seed:demo": "tsx --env-file-if-exists=../.env seed-demo.ts",
     "backup": "tsx --env-file-if-exists=../.env backup.ts",
     "backup:check": "tsx --env-file-if-exists=../.env backup-check.ts",
+    "backup:prune": "tsx --env-file-if-exists=../.env backup-prune.ts",
     "backup:schedule": "tsx --env-file-if-exists=../.env backup-schedule.ts",
     "data:count": "tsx --env-file-if-exists=../.env data-count.ts",
     "clean:test-data": "tsx --env-file-if-exists=../.env clean-test-data.ts"
