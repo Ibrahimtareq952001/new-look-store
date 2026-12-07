@@ -210,12 +210,14 @@ test('size systems: the list says which are in use, and a new one can be added',
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('أنظمة المقاسات');
   const letters = page.getByRole('listitem').filter({ hasText: 'S, M, L' });
   await expect(letters).toContainText('النظام ده مستخدم في منتجات، فمش بيتعدّل.');
+  // Its own name each run: the systems it made before stay until global teardown removes them.
+  const name = `مقاسات تجربة ${Date.now().toString(36)}`;
   await page.getByRole('button', { name: '+ نظام جديد' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('اسم النظام').fill('مقاسات تجربة');
+  await dialog.getByLabel('اسم النظام').fill(name);
   await dialog.getByLabel('المقاسات بالترتيب، وبينهم فاصلة').fill('28, 29, 30');
   await dialog.getByRole('button', { name: 'ضيف النظام' }).click();
-  await expect(page.getByRole('listitem').filter({ hasText: 'مقاسات تجربة' })).toContainText('28, 29, 30');
+  await expect(page.getByRole('listitem').filter({ hasText: name })).toContainText('28, 29, 30');
 });
 
 test('logging out from settings goes to the login screen', async ({ page }) => {
