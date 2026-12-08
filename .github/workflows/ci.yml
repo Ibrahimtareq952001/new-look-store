@@ -98,8 +98,18 @@ jobs:
       - name: E2E (mobile, desktop journey, public sitemap)
         working-directory: apps/web
         run: pnpm test:e2e
+      # A test that passes on its retry doesn't fail the run, but its failed attempt still keeps a
+      # trace (trace: 'retain-on-failure'). Upload the report then too, so a flaky test can be read.
+      - name: Traces of failed attempts
+        id: traces
+        if: ${{ !cancelled() }}
+        working-directory: apps/web
+        run: |
+          count=$({ find playwright-report test-results -name '*.zip' 2>/dev/null || true; } | wc -l | tr -d ' ')
+          echo "Traces: $count"
+          echo "found=$([ "$count" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: ${{ failure() || steps.traces.outputs.found == 'true' }}
         with:
           name: playwright-report
           path: apps/web/playwright-report
