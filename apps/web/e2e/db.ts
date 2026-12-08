@@ -150,6 +150,91 @@ export async function holdProductPhotos() {
   };
 }
 
+/**
+ * Keep a catalog read going after it has read the photos (NLK-119). Its card queries end; its
+ * facet counts wait in the database. The styled photo's result writes neither table held here.
+ *
+ *   0. wait until no other query runs (the warming after a publish is done);
+ *   1. hold variant_sizes: every list query waits (the card query already holds size_systems);
+ *   2. keepFacets(): queue a hold of size_systems behind that card query, then let 1 go. The
+ *      card queries end; the facets query, which reaches size_systems last, waits behind 2.
+ *
+ * `waiting` counts the queries of /collection's own catalog read: an occasion's has `p.occasions`.
+ */
+export async function holdCatalogAfterPhotos() {
+  const { pool } = createDb();
+  const until = async (ok: () => Promise<boolean>, what: string, ms = 10_000) => {
+    for (const t0 = Date.now(); !(await ok());) {
+      if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  };
+  let quietSince = Date.now();
+  await until(
+    async () => {
+      const { rows } = await pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM pg_stat_activity
+         WHERE datname = current_database() AND state = 'active' AND pid <> pg_backend_pid()`,
+      );
+      if (rows[0]!.n > 0) quietSince = Date.now();
+      return Date.now() - quietSince >= 1_000;
+    },
+    'the database to be quiet',
+    30_000,
+  );
+  const sizes = await pool.connect();
+  const systems = await pool.connect();
+  await sizes.query('BEGIN');
+  await sizes.query('LOCK TABLE variant_sizes IN ACCESS EXCLUSIVE MODE');
+  let sizesHeld = true;
+  let released = false;
+  const letSizesGo = async () => {
+    if (!sizesHeld) return;
+    sizesHeld = false;
+    try {
+      await sizes.query('ROLLBACK');
+    } finally {
+      sizes.release();
+    }
+  };
+  /** How many queries whose text is like `like`, and not about an occasion, wait on a lock. */
+  const waiting = async (like: string): Promise<number> => {
+    const { rows } = await pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM pg_stat_activity
+       WHERE datname = current_database() AND wait_event_type = 'Lock'
+         AND query LIKE $1 AND query NOT LIKE '%p.occasions%'`,
+      [like],
+    );
+    return rows[0]!.n;
+  };
+  return {
+    waiting,
+    /** Called once a catalog read's card and facets queries wait on variant_sizes. */
+    async keepFacets() {
+      await systems.query('BEGIN');
+      const held = systems.query('LOCK TABLE size_systems IN ACCESS EXCLUSIVE MODE');
+      await until(
+        async () => (await waiting('LOCK TABLE size_systems%')) === 1,
+        'the size_systems hold to queue',
+      );
+      await letSizesGo();
+      await held;
+      await until(async () => (await waiting('%WITH base AS%')) > 0, 'the facets query to wait');
+    },
+    async release() {
+      if (released) return;
+      released = true;
+      try {
+        await letSizesGo();
+        await systems.query('ROLLBACK');
+      } finally {
+        systems.release();
+        await pool.end();
+      }
+    },
+  };
+}
+
 /** Accounts a spec made; their usernames start with this. Sessions go with them (cascade). */
 export const E2E_NEW_USER_PREFIX = 'e2e-new-';
 export function deleteE2eNewUsers() {
