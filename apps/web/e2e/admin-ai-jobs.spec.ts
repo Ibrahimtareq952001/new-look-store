@@ -13,7 +13,7 @@ import { AI_QUEUE, jobOptionsFor, type AiQueueData } from '@newlook/core/ai';
 import { productImages, uploads, users } from '@newlook/db';
 import { createJob } from '@newlook/db/ai';
 import { E2E_AI_URL, E2E_AI_WAIT_MS, E2E_INTERNAL_TOKEN, E2E_QUEUE_PREFIX } from './ai-env';
-import { withDb } from './db';
+import { holdCatalogAfterPhotos, withDb } from './db';
 import { e2eOrigin } from './e2e-env';
 import { E2E_USER } from './global-setup';
 import { aiOff, loginAs } from './helpers';
@@ -219,4 +219,61 @@ test('the first visit after a styled photo lands already shows it', async ({ pag
   await site.goto('/collection');
   await expect(cardPhoto(site, code)).toHaveAttribute('src', /\/styled\/[0-9a-f-]{36}\.webp$/);
   await site.close();
+});
+
+// NLK-119: the test above, flaky in CI. A catalog read that began before the styled copy landed
+// (another save's warming, or a customer) was still going when the first visit after it came. The
+// visit renders on its own (NLK-116), but its catalog read joined that one ('use cache' shares one
+// read across requests) and got its cards, the clean copy; the page it stored kept them until the
+// next product change. Held here in the database, so the overlap happens on every run.
+test('the first visit after a styled photo lands shows it while a catalog read from before it is still going', async ({
+  page,
+  request,
+}) => {
+  expect((await fetch(`${E2E_AI_URL}/__e2e/hold`, { method: 'POST' })).status).toBe(200);
+  let hold: Awaited<ReturnType<typeof holdCatalogAfterPhotos>> | null = null;
+  try {
+    let uploadId = '';
+    let code = '';
+    try {
+      await loginAs(page, 'owner');
+      ({ code, uploadId } = await publishWithPhoto(page, 'قميص تجربة أول زيارة'));
+      expect(await photoStyle(uploadId)).toMatchObject({ status: 'PENDING' });
+
+      // A product change expires the lists. A visit to /collection starts a render whose catalog
+      // read gets the cards (the clean copy) and then waits in the database for its facet counts.
+      hold = await holdCatalogAfterPhotos();
+      const changed = await request.post('/api/internal/site-changed', {
+        headers: { authorization: `Bearer ${E2E_INTERNAL_TOKEN}` },
+        data: { code },
+      });
+      expect(changed.status()).toBe(200);
+      const early = request.get('/collection');
+      await expect.poll(() => hold!.waiting('%WITH base AS%')).toBeGreaterThan(0);
+      await expect.poll(() => hold!.waiting('%count(*) OVER ()%')).toBeGreaterThan(0);
+      await hold.keepFacets();
+      await page.waitForTimeout(500); // the second card query (the covers) ends
+      expect(await hold.waiting('%WITH base AS%')).toBeGreaterThan(0);
+      expect(await photoStyle(uploadId)).toMatchObject({ status: 'PENDING' });
+
+      await fetch(`${E2E_AI_URL}/__e2e/release`, { method: 'POST' });
+      await expect.poll(() => styleJobGone(uploadId), { timeout: E2E_AI_WAIT_MS }).toBe(true);
+      const styled = (await photoStyle(uploadId))!;
+      expect(styled).toMatchObject({ status: 'READY' });
+
+      // The first visit since the styled copy landed. The read from before it may show the clean copy;
+      // this visit may not.
+      const late = request.get('/collection');
+      await page.waitForTimeout(500);
+      await hold.release();
+      await early;
+      const html = await (await late).text();
+      expect(html).toContain(code);
+      expect(html).toContain(`/${styled.key}`);
+    } finally {
+      await fetch(`${E2E_AI_URL}/__e2e/release`, { method: 'POST' });
+    }
+  } finally {
+    await hold?.release();
+  }
 });

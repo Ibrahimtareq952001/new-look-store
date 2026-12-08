@@ -97,18 +97,37 @@ index 8d629a259f07fae2f8068be40ab63ff6dbe184c6..2b4de99b30334f235d8172301d47a932
                  }
                  return incrementalResponseCacheEntry;
 diff --git a/dist/esm/server/use-cache/use-cache-wrapper.js b/dist/esm/server/use-cache/use-cache-wrapper.js
-index df1e00a93f13e851561484f63a3c359725068fe2..8f976f948c4568353691838c4b1691de612172e8 100644
+index df1e00a93f13e851561484f63a3c359725068fe2..6a79e677884ea5e83199959174d2e1176689013a 100644
 --- a/dist/esm/server/use-cache/use-cache-wrapper.js
 +++ b/dist/esm/server/use-cache/use-cache-wrapper.js
 @@ -1,6 +1,7 @@
  /* eslint-disable import/no-extraneous-dependencies */ import { renderToReadableStream, decodeReply, decodeReplyFromAsyncIterable, createTemporaryReferenceSet as createServerTemporaryReferenceSet } from 'react-server-dom-webpack/server';
  import { createFromReadableStream, encodeReply, createTemporaryReferenceSet as createClientTemporaryReferenceSet } from 'react-server-dom-webpack/client';
  import { prerender } from 'react-server-dom-webpack/static';
-+import { areTagsExpired as __nlAreTagsExpired } from '../lib/incremental-cache/tags-manifest.external';
++import { areTagsExpired as __nlAreTagsExpired, tagsManifest as __nlTagsManifest } from '../lib/incremental-cache/tags-manifest.external';
  import { workAsyncStorage } from '../app-render/work-async-storage.external';
  import { getHmrRefreshHash, getResumeDataCache, getVaryParamsAccumulator, workUnitAsyncStorage, getDraftModeProviderForCacheScope, getCacheSignal, isHmrRefresh, getServerComponentsHmrCache, willConsumerServerCache } from '../app-render/work-unit-async-storage.external';
  import { accumulateVaryParam } from '../app-render/vary-params';
-@@ -1770,6 +1771,18 @@ export async function cache(kind, id, boundArgsLength, originalFn, args) {
+@@ -116,6 +117,18 @@ function ignoreReject() {}
+  * (specific key on warm path, coarse key on cold path). Entries live only for
+  * the duration of the leader's invocation.
+  */ const crossRequestPendingCacheInvocations = new Map();
++// NEW LOOK PATCH (NLK-119): the time of the latest tag expiry on this server, as in ResponseCache
++// (NLK-116). It ends the key of a pending cross-request read, so a 'use cache' read that starts
++// after a tag expired never joins one that began before it: it reads for itself. Reads between two
++// expiries still share one.
++const __nlLatestExpiry = ()=>{
++    const now = performance.timeOrigin + performance.now();
++    let latest = 0;
++    for (const { expired } of __nlTagsManifest.values()){
++        if (typeof expired === 'number' && expired <= now && expired > latest) latest = expired;
++    }
++    return latest;
++};
+ // Prevent duplicate background revalidations for the same key until generation
+ // and cache writes finish.
+ const backgroundRevalidations = new Map();
+@@ -1770,6 +1783,18 @@ export async function cache(kind, id, boundArgsLength, originalFn, args) {
                      debug == null ? void 0 : debug(logPrefix, 'discarding RDC entry due to recently revalidated tags', serializedCacheKey);
                      rdcResult = undefined;
                  }
@@ -127,6 +146,28 @@ index df1e00a93f13e851561484f63a3c359725068fe2..8f976f948c4568353691838c4b1691de
              }
              if (rdcResult !== undefined) {
                  if (rdcResult.entry.revalidate === 0 || rdcResult.entry.expire < MIN_PRERENDERABLE_EXPIRE) {
+@@ -2134,8 +2159,11 @@ export async function cache(kind, id, boundArgsLength, originalFn, args) {
+             // from its own, it retries with a recomputed cacheHandlerKey. The loop
+             // exits when stream is assigned (cross-request joiner match or leader
+             // path) or via early return (prerender-dynamic).
++            // NEW LOOK PATCH (NLK-119): taken once, when this read starts; every key of this read's
++            // pending cross-request entry ends with it, the root-param retry's too.
++            const __nlExpiry = __nlLatestExpiry();
+             while(stream === undefined){
+-                const crossRequestPendingCacheInvocation = skipCrossRequestDedupe ? undefined : crossRequestPendingCacheInvocations.get(cacheHandlerKey);
++                const crossRequestPendingCacheInvocation = skipCrossRequestDedupe ? undefined : crossRequestPendingCacheInvocations.get(`${cacheHandlerKey}-${__nlExpiry}`);
+                 if (crossRequestPendingCacheInvocation) {
+                     const cacheSignal = getCacheSignal(workUnitStore);
+                     cacheSignal == null ? void 0 : cacheSignal.beginRead();
+@@ -2216,7 +2244,7 @@ export async function cache(kind, id, boundArgsLength, originalFn, args) {
+                 // No pending cross-request invocation — become the leader.
+                 if (!skipCrossRequestDedupe) {
+                     debug == null ? void 0 : debug(logPrefix, 'registering as cross-request invocation leader', cacheHandlerKey);
+-                    resolvableSharedCacheResult.registerIn(crossRequestPendingCacheInvocations, cacheHandlerKey);
++                    resolvableSharedCacheResult.registerIn(crossRequestPendingCacheInvocations, `${cacheHandlerKey}-${__nlExpiry}`);
+                 }
+                 const cacheSignal = getCacheSignal(workUnitStore);
+                 if (cacheSignal) {
 diff --git a/dist/server/lib/incremental-cache/file-system-cache.js b/dist/server/lib/incremental-cache/file-system-cache.js
 index 46931dbf6996b2d6503e405128c450a0b185a96e..5b2db200c21f7b15af1e2bb6dfd40d710078cdfa 100644
 --- a/dist/server/lib/incremental-cache/file-system-cache.js
@@ -203,18 +244,37 @@ index c8008b7fbb187cb0c1d56a9637362944497ea9f6..14a38ed1b6197206da5218c765fc711f
                  }
                  return incrementalResponseCacheEntry;
 diff --git a/dist/server/use-cache/use-cache-wrapper.js b/dist/server/use-cache/use-cache-wrapper.js
-index 227adc68b612d10824ffe463a3b7ee169f4119ee..d7f9a667d3cc0c0b7c85a8a8b10989b7786b8d23 100644
+index 227adc68b612d10824ffe463a3b7ee169f4119ee..388837dd8d1a5fa8a5e95576d2afcd362ad914c4 100644
 --- a/dist/server/use-cache/use-cache-wrapper.js
 +++ b/dist/server/use-cache/use-cache-wrapper.js
 @@ -11,6 +11,7 @@ Object.defineProperty(exports, "cache", {
  const _server = require("react-server-dom-webpack/server");
  const _client = require("react-server-dom-webpack/client");
  const _static = require("react-server-dom-webpack/static");
-+const { areTagsExpired: __nlAreTagsExpired } = require("../lib/incremental-cache/tags-manifest.external");
++const { areTagsExpired: __nlAreTagsExpired, tagsManifest: __nlTagsManifest } = require("../lib/incremental-cache/tags-manifest.external");
  const _workasyncstorageexternal = require("../app-render/work-async-storage.external");
  const _workunitasyncstorageexternal = require("../app-render/work-unit-async-storage.external");
  const _varyparams = require("../app-render/vary-params");
-@@ -1826,6 +1827,18 @@ async function cache(kind, id, boundArgsLength, originalFn, args) {
+@@ -172,6 +173,18 @@ function ignoreReject() {}
+  * (specific key on warm path, coarse key on cold path). Entries live only for
+  * the duration of the leader's invocation.
+  */ const crossRequestPendingCacheInvocations = new Map();
++// NEW LOOK PATCH (NLK-119): the time of the latest tag expiry on this server, as in ResponseCache
++// (NLK-116). It ends the key of a pending cross-request read, so a 'use cache' read that starts
++// after a tag expired never joins one that began before it: it reads for itself. Reads between two
++// expiries still share one.
++const __nlLatestExpiry = ()=>{
++    const now = performance.timeOrigin + performance.now();
++    let latest = 0;
++    for (const { expired } of __nlTagsManifest.values()){
++        if (typeof expired === 'number' && expired <= now && expired > latest) latest = expired;
++    }
++    return latest;
++};
+ // Prevent duplicate background revalidations for the same key until generation
+ // and cache writes finish.
+ const backgroundRevalidations = new Map();
+@@ -1826,6 +1839,18 @@ async function cache(kind, id, boundArgsLength, originalFn, args) {
                      debug == null ? void 0 : debug(logPrefix, 'discarding RDC entry due to recently revalidated tags', serializedCacheKey);
                      rdcResult = undefined;
                  }
@@ -233,3 +293,25 @@ index 227adc68b612d10824ffe463a3b7ee169f4119ee..d7f9a667d3cc0c0b7c85a8a8b10989b7
              }
              if (rdcResult !== undefined) {
                  if (rdcResult.entry.revalidate === 0 || rdcResult.entry.expire < _constants.MIN_PRERENDERABLE_EXPIRE) {
+@@ -2190,8 +2215,11 @@ async function cache(kind, id, boundArgsLength, originalFn, args) {
+             // from its own, it retries with a recomputed cacheHandlerKey. The loop
+             // exits when stream is assigned (cross-request joiner match or leader
+             // path) or via early return (prerender-dynamic).
++            // NEW LOOK PATCH (NLK-119): taken once, when this read starts; every key of this read's
++            // pending cross-request entry ends with it, the root-param retry's too.
++            const __nlExpiry = __nlLatestExpiry();
+             while(stream === undefined){
+-                const crossRequestPendingCacheInvocation = skipCrossRequestDedupe ? undefined : crossRequestPendingCacheInvocations.get(cacheHandlerKey);
++                const crossRequestPendingCacheInvocation = skipCrossRequestDedupe ? undefined : crossRequestPendingCacheInvocations.get(`${cacheHandlerKey}-${__nlExpiry}`);
+                 if (crossRequestPendingCacheInvocation) {
+                     const cacheSignal = (0, _workunitasyncstorageexternal.getCacheSignal)(workUnitStore);
+                     cacheSignal == null ? void 0 : cacheSignal.beginRead();
+@@ -2272,7 +2300,7 @@ async function cache(kind, id, boundArgsLength, originalFn, args) {
+                 // No pending cross-request invocation — become the leader.
+                 if (!skipCrossRequestDedupe) {
+                     debug == null ? void 0 : debug(logPrefix, 'registering as cross-request invocation leader', cacheHandlerKey);
+-                    resolvableSharedCacheResult.registerIn(crossRequestPendingCacheInvocations, cacheHandlerKey);
++                    resolvableSharedCacheResult.registerIn(crossRequestPendingCacheInvocations, `${cacheHandlerKey}-${__nlExpiry}`);
+                 }
+                 const cacheSignal = (0, _workunitasyncstorageexternal.getCacheSignal)(workUnitStore);
+                 if (cacheSignal) {
